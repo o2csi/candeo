@@ -9,17 +9,12 @@
       content="Light your keyboard your way: twenty-six effects, lights that follow your music, rules and signals from your other tools — without the maker's software, an account or anything sent anywhere. Free and open source."
     />
     <link rel="icon" href="assets/icon.png" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      rel="stylesheet"
-      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap"
-    />
     <link rel="stylesheet" href="style.css" />
     <script src="copy.js" defer></script>
     <script src="live.js" type="module"></script>
   </head>
   <body>
+{{nav}}
     <header>
       <img src="assets/icon.png" alt="" width="96" height="96" />
       <div>
@@ -49,7 +44,14 @@
           <a class="download" href="https://apps.microsoft.com/detail/9MXFM8QT1X7P">Get it from the Microsoft Store</a>
           <a href="install.html">Other ways to install →</a>
         </div>
-        <p class="note">Free and open source. Windows today, Linux on its way.</p>
+        <ul class="facts">
+          <li>Twenty-six effects</li>
+          <li>No account</li>
+          <li>No administrator rights</li>
+          <li>Nothing sent anywhere</li>
+          <li>Free and open source</li>
+        </ul>
+        <p class="note">Windows today, Linux on its way.</p>
 
         <figure>
           <img
@@ -158,6 +160,16 @@
             <a href="games.html">Connect a game →</a>
           </div>
         </div>
+        <figure>
+          <img
+            src="assets/rules.png"
+            alt="The Automations view with three rules: the clock for ten seconds every hour, the keyboard off at 22:00 for nine hours, and off after ten minutes idle until someone is back."
+            width="1440"
+            height="900"
+            loading="lazy"
+          />
+          <figcaption>A rule reads as a sentence: when, on which device, what to show, for how long.</figcaption>
+        </figure>
       </section>
 
       <section>
@@ -173,6 +185,16 @@
           A laptop's lights split into regions, each with its own effect: the keyboard to the
           music, the lid to how hot the computer runs.
         </p>
+        <figure>
+          <img
+            src="assets/regions.png"
+            alt="The Effects view with a laptop's lighting zones split into two regions, Ring and Logo, and the Logo region selected on the drawing of the machine."
+            width="1440"
+            height="900"
+            loading="lazy"
+          />
+          <figcaption>Two regions of one laptop, each with its effect and its brightness.</figcaption>
+        </figure>
         <p>
           More keyboards and laptops — Razer, ASUS, SteelSeries, Logitech, HyperX, and seventeen
           Alienware and Dell machines — have a definition waiting for someone to try it.
@@ -207,6 +229,16 @@ export default defineEffect({
           right. Devices, signals and settings are just as open.
           <a href="sdk.html">Build on Candeo →</a>
         </p>
+        <figure>
+          <img
+            src="assets/editor-store.png"
+            alt="The effect editor: the TypeScript of the Diagonal wave effect on the left, and the effect running on a drawing of the keyboard on the right."
+            width="1440"
+            height="900"
+            loading="lazy"
+          />
+          <figcaption>The editor: the code on the left, your keyboard on the right.</figcaption>
+        </figure>
         <p>
           Or ask your AI assistant: Claude, Codex, GitHub Copilot, Cursor or VS Code can read your
           devices and effects through MCP, and write one for your keyboard. Off until you turn it
@@ -221,6 +253,71 @@ export default defineEffect({
           Nothing. No account, no telemetry, no identifier — read the
           <a href="privacy.html">privacy policy</a>.
         </p>
+      </section>
+
+      <section>
+        <h2>Questions</h2>
+        <div class="faq">
+          <details>
+            <summary>What exactly does Candeo send?</summary>
+            <p>
+              By itself, nothing. One setting, <em>Check for new versions</em>, asks GitHub once
+              per launch whether a newer version exists, with no identifier; it never runs in the
+              Microsoft Store version, and you can turn it off. Signals and assistants only
+              listen, on your computer, and only once you turn them on.
+              <a href="privacy.html">The whole policy →</a>
+            </p>
+          </details>
+          <details>
+            <summary>Does it need administrator rights or a driver?</summary>
+            <p>
+              No. Candeo runs as an ordinary user and installs no driver on Windows. On Linux, the
+              package installs a udev rule so your account can talk to the device.
+              <a href="install.html">Install →</a>
+            </p>
+          </details>
+          <details>
+            <summary>My device is not in the list. What now?</summary>
+            <p>
+              Look first among the <a href="devices.html#to-verify">definitions waiting to be
+              tried</a>: yours may be one download away. Otherwise Candeo shows it as detected,
+              with a report filled in for you, and a device is a JSON file you can
+              <a href="devices-guide.html">write yourself</a>.
+            </p>
+          </details>
+          <details>
+            <summary>Does the effect stop when I close the window?</summary>
+            <p>
+              No. Candeo stays in the notification area and the effect keeps running. Quit it
+              from there, or <em>Release</em> a device to hand it back.
+            </p>
+          </details>
+          <details>
+            <summary>Does it work on Linux?</summary>
+            <p>
+              Candeo runs on Linux and ships as <code>.deb</code> and <code>.rpm</code> packages,
+              but support for real devices there is still being finished. Sound, key presses and
+              idle rules are Windows only today.
+              <a href="install.html">Install on Linux →</a>
+            </p>
+          </details>
+          <details>
+            <summary>Is it really free?</summary>
+            <p>
+              Yes: no paid tier, no account, no ads. The source is published under the GNU
+              General Public License, version 3 only.
+              <a href="{{repository}}">Read the source →</a>
+            </p>
+          </details>
+        </div>
+      </section>
+
+      <section class="closing">
+        <h2>Light your keyboard</h2>
+        <div class="cta">
+          <a class="download" href="https://apps.microsoft.com/detail/9MXFM8QT1X7P">Get it from the Microsoft Store</a>
+          <a href="install.html">Other ways to install →</a>
+        </div>
       </section>
     </main>
 
