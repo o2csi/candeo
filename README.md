@@ -61,6 +61,12 @@ the same effects, the same settings.
 Split a device into regions and give each its own effect: the number row as an
 equalizer, the rest as a slow wave.
 
+### Layers: a second effect over the first
+
+Put a second effect over the first on the keys you choose: a spectrum along
+the number row, the movement keys in red. Each layer has its keys, its blend
+mode and its opacity.
+
 ### Lights that dance to your music
 
 <img src="site/assets/sound.png" width="850" alt="An effect following the sound the computer plays.">
