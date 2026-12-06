@@ -237,15 +237,17 @@ const PAGES = [
   ['devices-guide.html', 'Describe a device'],
 ]
 
-/** The bar at the top of every page but the landing one, the page itself marked. */
+/**
+ * The bar at the top of every page, the page itself marked. The landing page
+ * has no way back to itself to offer.
+ */
 function nav(name) {
   const links = PAGES.map(
     ([page, title]) =>
       `        <a href="${page}"${page === name ? ' aria-current="page"' : ''}>${title}</a>`,
   ).join('\n')
   return `      <nav class="docs" aria-label="Candeo">
-        <a class="home" href="./">← Candeo</a>
-${links}
+${name === 'index.html' ? '' : '        <a class="home" href="./">← Candeo</a>\n'}${links}
       </nav>`
 }
 
@@ -259,6 +261,10 @@ const footer = `    <footer>
       <a href="${repo}/issues">Issues</a>
       <span class="spacer"></span>
       <span>GPL-3.0-only · <a href="https://www.o2csi.com">O2CSI</a></span>
+      <p class="legal">
+        Razer, Alienware, Dell and every other product name belong to their owners. Candeo is
+        affiliated with none of them.
+      </p>
     </footer>`
 
 /**
@@ -338,6 +344,39 @@ function highlighted(page, name) {
     })
 }
 
+/** Where the site is served: the project page of the repository's owner. */
+const [, owner, project] = /github\.com\/([^/]+)\/([^/]+)$/.exec(repo)
+const SITE = `https://${owner}.github.io/${project}/`
+
+/** A page's address, the landing page being the folder itself. */
+const address = (name) => SITE + (name === 'index.html' ? '' : name)
+
+/**
+ * What a link to the page shows where it is shared, and the one address a
+ * search engine should keep for it. Read from the page's own title and
+ * description, so the card never says something the page does not.
+ */
+function shared(page, name) {
+  const title = /<title>([^<]+)<\/title>/.exec(page)?.[1]
+  const description = /<meta\s+name="description"\s+content="([^"]+)"/.exec(page)?.[1]
+  if (!title || !description) {
+    throw new Error(`${name}: a page needs a title and a description`)
+  }
+  const tags = `    <link rel="canonical" href="${address(name)}" />
+    <meta name="theme-color" content="#14131a" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Candeo" />
+    <meta property="og:title" content="${title}" />
+    <meta property="og:description" content="${description}" />
+    <meta property="og:url" content="${address(name)}" />
+    <meta property="og:image" content="${SITE}assets/social.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+`
+  return page.replace('  </head>', `${tags}  </head>`)
+}
+
 /** One page, with what it asks for filled in. */
 function render(name) {
   const own = { ...values, nav: nav(name) }
@@ -347,7 +386,7 @@ function render(name) {
     }
     return own[key]
   })
-  writeFileSync(join(out, name), highlighted(page, name))
+  writeFileSync(join(out, name), shared(highlighted(page, name), name))
 }
 
 /**
@@ -394,7 +433,8 @@ render('assistants.html')
 const policy = marked.parse(readFileSync(join(root, 'PRIVACY.md'), 'utf8'))
 writeFileSync(
   join(out, 'privacy.html'),
-  `<!doctype html>
+  shared(
+    `<!doctype html>
 <html lang="en">
   <head>
     <meta charset="utf-8" />
@@ -402,12 +442,6 @@ writeFileSync(
     <title>Candeo — privacy policy</title>
     <meta name="description" content="Candeo collects nothing, sends nothing, and has no accounts." />
     <link rel="icon" href="assets/icon.png" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      rel="stylesheet"
-      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap"
-    />
     <link rel="stylesheet" href="style.css" />
   </head>
   <body>
@@ -419,6 +453,20 @@ ${policy}
 ${footer}
   </body>
 </html>
+`,
+    'privacy.html',
+  ),
+)
+
+// The pages, for a search engine given this address. No `robots.txt`: one is
+// only read at the root of a host, and this site is a folder of its owner's.
+const served = ['index.html', ...PAGES.map(([page]) => page), 'privacy.html']
+writeFileSync(
+  join(out, 'sitemap.xml'),
+  `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+${served.map((name) => `  <url><loc>${address(name)}</loc></url>`).join('\n')}
+</urlset>
 `,
 )
 
@@ -457,5 +505,29 @@ cpSync(join(here, 'copy.js'), join(out, 'copy.js'))
 cpSync(join(here, 'live.js'), join(out, 'live.js'))
 cpSync(join(here, 'filter.js'), join(out, 'filter.js'))
 cpSync(join(here, 'assets'), join(out, 'assets'), { recursive: true })
+
+// The Store's screenshots, shown on the landing page too: one capture of a
+// screen, not two that age apart.
+const SHOTS = join(root, 'packaging/store/screenshots/en-us')
+for (const [shot, name] of [
+  ['03-regions.png', 'regions.png'],
+  ['04-automations.png', 'rules.png'],
+  ['07-editor.png', 'editor-store.png'],
+]) {
+  cpSync(join(SHOTS, shot), join(out, 'assets', name))
+}
+
+// The typefaces, served from here: a page that says nothing is sent anywhere
+// asks no other host for its fonts. `style.css` names these files.
+mkdirSync(join(out, 'fonts'), { recursive: true })
+for (const [family, weights] of [
+  ['ibm-plex-sans', [400, 500, 600]],
+  ['jetbrains-mono', [400, 500]],
+]) {
+  for (const weight of weights) {
+    const file = `${family}-latin-${weight}-normal.woff2`
+    cpSync(join(root, 'node_modules/@fontsource', family, 'files', file), join(out, 'fonts', file))
+  }
+}
 
 console.log(`${out} — ${values.version}`)
