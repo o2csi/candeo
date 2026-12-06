@@ -14,7 +14,7 @@ repository.workspace = true
 # Pinned to the version #364 compared, frame by frame, with the window's
 # TypeScript. Oxc 0.x changes its API between minor versions: an upgrade reruns
 # that comparison (`tools/transpile-poc`) before it lands.
-oxc = { version = "=0.157.0", features = ["semantic", "transformer", "codegen", "ast_visit"] }
+oxc = { version = "=0.161.0", features = ["semantic", "transformer", "codegen", "ast_visit"] }
 
 [dev-dependencies]
 # To read back the source map the compiler writes. Already in the tree through
