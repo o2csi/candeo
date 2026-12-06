@@ -109,7 +109,7 @@ tokio-util = "0.7"
 # presses through Raw Input (`src/runtime/presses.rs`) and the display language
 # (`src/language.rs`). Already in the tree through Tauri.
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = [
+windows-sys = { version = "0.101", features = [
   # Devices plugged in and unplugged (`src/hotplug.rs`).
   "Win32_Devices_DeviceAndDriverInstallation",
   "Win32_Devices_HumanInterfaceDevice",
