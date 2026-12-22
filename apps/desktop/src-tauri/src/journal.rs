@@ -1230,7 +1230,7 @@ pub fn log_from_webview(level: WebviewLevel, source: String, message: String) {
 // ---------------------------------------------------------------- tests
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     // -------------------------------------------------------- priority
@@ -1409,10 +1409,35 @@ mod tests {
 
     /// A buffer that keeps what the subscriber writes, so it can be read back.
     #[derive(Clone, Default)]
-    struct CaptureBuffer(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+    pub(crate) struct CaptureBuffer(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+
+    /// Everything the tests of this process log from the first call on, at the
+    /// most verbose level.
+    ///
+    /// The process's own subscriber, as the application has one: a subscriber
+    /// set on one thread misses the loops', and events other tests met first,
+    /// `tracing` caching their interest for every thread. No other test installs
+    /// a global one. Other tests log meanwhile: look for one's own lines.
+    pub(crate) fn captured() -> CaptureBuffer {
+        static CAPTURE: std::sync::OnceLock<CaptureBuffer> = std::sync::OnceLock::new();
+        let capture = CAPTURE.get_or_init(|| {
+            let buffer = CaptureBuffer::default();
+            let subscriber = tracing_subscriber::registry()
+                .with(EnvFilter::new(directives(LogLevel::Trace)))
+                .with(
+                    fmt_layer::layer()
+                        .with_ansi(false)
+                        .with_writer(buffer.clone()),
+                );
+            tracing::subscriber::set_global_default(subscriber)
+                .expect("no other test installs a global subscriber");
+            buffer
+        });
+        capture.clone()
+    }
 
     impl CaptureBuffer {
-        fn text(&self) -> String {
+        pub(crate) fn text(&self) -> String {
             String::from_utf8_lossy(&self.0.lock().unwrap()).into_owned()
         }
     }

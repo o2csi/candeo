@@ -1,10 +1,17 @@
 //! Automations: rules that interrupt the effect applied on a device for a while,
 //! then give it back (#106, `docs/design/inputs-and-automations.md` §3).
 //!
-//! A device still runs exactly one effect. The one someone applied, remembered
-//! in `activeEffects`, is its resting state; a rule replaces it for the length
-//! of an occurrence and never rewrites that record, so when the rule ends the
-//! device goes back to what someone chose.
+//! The effect someone applied, remembered in `activeEffects`, is a device's
+//! resting state; a rule replaces it for the length of an occurrence and never
+//! rewrites that record, so when the rule ends the device goes back to what
+//! someone chose.
+//!
+//! A rule may instead draw a **layer** over what the device runs
+//! (`docs/design/composition.md` §3.6). Nothing is replaced then, so nothing is
+//! given back: the scheduler hands the engine the list of overlays wanted on
+//! each device, and the engine draws them over whatever it draws. In the rules'
+//! order, those above the first that interrupts are drawn, the first on top,
+//! [`MAX_OVERLAYS`] at most; those under it are hidden.
 //!
 //! # Two halves
 //!
@@ -33,16 +40,20 @@ pub mod resolver;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use candeo_device::Layout;
+use chrono::{DateTime, TimeZone};
 use serde::Serialize;
 use tauri::{AppHandle, Manager};
 
-use crate::runtime::{DeviceEngineStatus, EngineStatus};
+use crate::runtime::composition::LayerStart;
+use crate::runtime::overlays::{Overlay, MAX_OVERLAYS};
+use crate::runtime::{DeviceEngineStatus, Engine, EngineStatus};
 use crate::signals::store::Held;
 use crate::{AppState, CmdResult, DeviceRef, Failure};
-use resolver::{Context, Interruption, Rule};
+use resolver::{Context, Occurrence, Rule, RuleLayer, What};
 
 /// How late an occurrence may start after the last one ended and still continue
 /// its run: one tick and a half. The scheduler wakes every second, and a tick
@@ -68,6 +79,24 @@ pub struct InterruptionStatus {
     pub until: Option<i64>,
 }
 
+/// What the window and the assistants show of a rule's layer on a device.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct OverlayStatus {
+    /// The rule's id.
+    pub rule: String,
+    /// The rule's name, as someone wrote it; empty when they did not.
+    pub name: String,
+    /// The effect it draws.
+    pub effect: String,
+    /// When it ends, as [`InterruptionStatus::until`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub until: Option<i64>,
+    /// In the frames the device's loop composes; false while it waits for an
+    /// effect Candeo draws.
+    pub drawn: bool,
+}
+
 /// The scheduler's state, managed by Tauri beside [`AppState`].
 #[derive(Default)]
 pub struct Automations {
@@ -87,14 +116,41 @@ struct Tables {
     tried: HashMap<String, i64>,
     /// What the scheduler put on each device.
     running: HashMap<DeviceRef, Running>,
+    /// The overlays of each device, the first on top. The engine's table says
+    /// which are still wanted: *Resume*, a deletion or the closing of a device
+    /// empties it without coming here.
+    listed: HashMap<DeviceRef, Vec<Listed>>,
     /// Occurrences that did not start — an effect deleted since the rule was
-    /// written, a device gone mid-write — so that one is reported once, not once
-    /// a second until it ends.
-    failed: HashSet<(DeviceRef, String, i64)>,
+    /// written, a device gone mid-write — or whose layer stopped on its own, so
+    /// that one is reported once, not once a second until it ends.
+    failed: HashMap<(DeviceRef, String, i64), Failed>,
+    /// Layers waiting for the library to be readable, said once in the log.
+    unread: HashSet<(DeviceRef, String)>,
+    /// What the window was last told of the overlays.
+    told: HashMap<DeviceRef, Vec<OverlayStatus>>,
+}
+
+struct Failed {
+    /// The layer that failed, `None` for an interruption: another one, once the
+    /// rule is corrected, is worth another try.
+    layer: Option<RuleLayer>,
+    /// When its occurrence was last under way, in epoch milliseconds.
+    seen: i64,
+}
+
+/// An overlay as the scheduler listed it.
+#[derive(Clone)]
+struct Listed {
+    occurrence: Occurrence,
+    name: String,
+    /// As [`Running::continued`].
+    continued: bool,
+    /// None while its effect could not be read: it waits.
+    overlay: Option<Arc<Overlay>>,
 }
 
 struct Running {
-    interruption: Interruption,
+    interruption: Occurrence,
     name: String,
     resting: Resting,
     /// A later occurrence continued this run: its end is no longer known.
@@ -124,9 +180,46 @@ enum Resting {
 #[derive(Debug, PartialEq)]
 enum Change {
     /// Show this — the first interruption, or a switch to another rule.
-    Interrupt(Interruption),
+    Interrupt(Box<Occurrence>),
     /// No rule applies any more: back to the resting state.
     GiveBack,
+}
+
+/// What the rules under way ask of a device, whatever runs there.
+#[derive(Debug, Default, PartialEq)]
+struct Answer {
+    interruption: Option<Occurrence>,
+    /// The first on top.
+    overlays: Vec<Occurrence>,
+}
+
+/// What a tick reads, once for every device: idleness is the session's, not a
+/// keyboard's, and so are the signals.
+struct Moment<'a, Tz: TimeZone> {
+    now: DateTime<Tz>,
+    rules: &'a [Rule],
+    paused: bool,
+    idle: Option<i64>,
+    signals: &'a BTreeMap<String, Held>,
+}
+
+/// What came of a tick.
+#[derive(Debug, Default, PartialEq)]
+struct Ticked {
+    /// What the window shows of the rules changed.
+    changed: bool,
+    /// Something ended overlays while this tick was deciding: it stopped there,
+    /// and the next one is due at once.
+    late: bool,
+}
+
+/// Where a tick looks and acts besides the engine: the application's side,
+/// which the tests stand in for.
+struct Hands<'a> {
+    layout: &'a dyn Fn(DeviceRef) -> Option<&'static Layout>,
+    /// Reads a rule's layer from the library, ready to start on a device.
+    prepare: &'a mut dyn FnMut(&str, &RuleLayer, &'static Layout) -> CmdResult<LayerStart>,
+    act: &'a mut dyn FnMut(DeviceRef, Change),
 }
 
 /// Starts the scheduler: a thread of its own, for as long as the process runs,
@@ -179,6 +272,13 @@ fn until_next_second(epoch_ms: i64) -> Duration {
 
 /// One decision: what each open device should show, then acting on it.
 fn tick(app: &AppHandle) {
+    let (Some(automations), Some(state)) =
+        (app.try_state::<Automations>(), app.try_state::<AppState>())
+    else {
+        return;
+    };
+    // Before anything is read: see [`crate::runtime::overlays`].
+    let epoch = state.engine.overlays().epoch();
     let (rules, paused) = match read_rules(app) {
         Ok(read) => read,
         Err(e) => {
@@ -186,61 +286,215 @@ fn tick(app: &AppHandle) {
             return;
         }
     };
-    let now = chrono::Local::now();
-    // Read once, for every device: idleness is the session's, not a keyboard's,
-    // and so are the signals.
-    let idle = crate::idle::idle_ms();
     let signals = crate::signals::held(app);
-    let (Some(automations), Some(state)) =
-        (app.try_state::<Automations>(), app.try_state::<AppState>())
-    else {
-        return;
+    let moment = Moment {
+        now: chrono::Local::now(),
+        rules: &rules,
+        paused,
+        idle: crate::idle::idle_ms(),
+        signals: &signals,
     };
-    let open = state.open_devices();
+    // Read once a tick, and only when a layer is new.
+    let mut library = None;
+    let mut hands = Hands {
+        layout: &|device| crate::find_layout(device).ok(),
+        prepare: &mut |rule, layer, layout| {
+            let library = library.get_or_insert_with(|| crate::storage::store(app)?.list_effects());
+            let library = library.as_ref().map_err(Clone::clone)?;
+            crate::layers::rule_layer_start(app, rule, layer, library, layout)
+        },
+        act: &mut |device, change| match change {
+            Change::Interrupt(occurrence) => interrupt(app, device, *occurrence, &rules),
+            Change::GiveBack => give_back(app, device),
+        },
+    };
+    let ticked = automations.tick(
+        &state.engine,
+        epoch,
+        &moment,
+        &state.open_devices(),
+        &mut hands,
+    );
+    if ticked.late {
+        wake(app);
+    }
+    if ticked.changed {
+        crate::tray::refresh(app);
+        crate::tray::notify_state_changed(app);
+    }
+}
 
-    let plan: Vec<(DeviceRef, Change)> = {
-        let mut guard = automations.tables.lock().unwrap();
-        let tables = &mut *guard;
-        tables.forget_old(&rules, now.timestamp_millis());
-        // A device that closed keeps nothing. Reopened, it resumes its applied
-        // effect, and the next tick interrupts it again if a rule still applies.
-        tables.running.retain(|device, _| open.contains(device));
+impl Automations {
+    /// What [`tick`] does, given what it read.
+    fn tick<Tz: TimeZone>(
+        &self,
+        engine: &Engine,
+        epoch: u64,
+        moment: &Moment<Tz>,
+        open: &HashSet<DeviceRef>,
+        hands: &mut Hands,
+    ) -> Ticked {
+        let now = moment.now.timestamp_millis();
+        let plan = self.tables.lock().unwrap().plan(moment, open, hands.layout);
+        let mut ticked = Ticked::default();
+        for (device, change, overlays) in plan {
+            let Some(layout) = (hands.layout)(device) else {
+                continue;
+            };
+            let current = self.tables.lock().unwrap().current(engine, device);
+            let listed: Vec<Listed> = overlays
+                .into_iter()
+                .filter_map(|occurrence| {
+                    self.list(
+                        &current,
+                        device,
+                        layout,
+                        occurrence,
+                        moment.rules,
+                        now,
+                        hands,
+                    )
+                })
+                .collect();
+            if let Some(change) = change {
+                // Those that go do so before the device changes hands, those
+                // that come do so after: no frame shows one over an effect it
+                // is not to be drawn on.
+                let staying = listed
+                    .iter()
+                    .filter_map(|l| l.overlay.clone())
+                    .filter(|o| current.iter().any(|c| c.is(o)))
+                    .collect();
+                if !engine.overlays().set(epoch, device, staying) {
+                    ticked.late = true;
+                    break;
+                }
+                (hands.act)(device, change);
+                ticked.changed = true;
+            }
+            let wanted = listed.iter().filter_map(|l| l.overlay.clone()).collect();
+            if !engine.overlays().set(epoch, device, wanted) {
+                ticked.late = true;
+                break;
+            }
+            self.tables.lock().unwrap().listed.insert(device, listed);
+        }
+        ticked.changed |= self.tables.lock().unwrap().tell(engine);
+        ticked
+    }
 
-        let mut plan = Vec::new();
-        for &device in &open {
-            let under_way = resolver::active(
-                &Context {
-                    now,
-                    rules: &rules,
-                    paused,
-                    tried: &tables.tried,
-                    idle,
-                    signals: &signals,
-                },
-                device,
-            )
-            .into_iter()
-            .filter(|i| !tables.failed.contains(&(device, i.rule.clone(), i.since)))
-            .collect();
-            let answer = choose(under_way, device, &mut tables.dismissed);
-            if let Some(change) = decide(tables.running.get_mut(&device), answer) {
-                plan.push((device, change));
+    /// `occurrence` as the device's list holds it: the overlay there already
+    /// when its rule's layer did not change, a new one otherwise, or none yet
+    /// when the library could not be read. `None`, with why in the log, for one
+    /// that cannot start.
+    #[allow(clippy::too_many_arguments)]
+    fn list(
+        &self,
+        current: &[Listed],
+        device: DeviceRef,
+        layout: &'static Layout,
+        occurrence: Occurrence,
+        rules: &[Rule],
+        now: i64,
+        hands: &mut Hands,
+    ) -> Option<Listed> {
+        let name = name_of(rules, &occurrence.rule);
+        let same = current
+            .iter()
+            .find(|l| l.occurrence.rule == occurrence.rule && l.occurrence.what == occurrence.what);
+        // A try is another occurrence, not the next one of the run.
+        let continued = same.is_some_and(|same| {
+            let (before, after) = (&same.occurrence, &occurrence);
+            before.tried == after.tried && (same.continued || after.since > before.since)
+        });
+        if let Some(same) = same.filter(|l| l.overlay.is_some()) {
+            if !same.failed() {
+                return Some(Listed {
+                    overlay: same.overlay.clone(),
+                    continued,
+                    occurrence,
+                    name,
+                });
+            }
+            if same.occurrence.since == occurrence.since {
+                // Stopped since this tick planned: the next one gives its place.
+                self.tables.lock().unwrap().fail(device, &occurrence, now);
+                return None;
             }
         }
-        plan
-    };
 
-    if plan.is_empty() {
-        return;
-    }
-    for (device, change) in plan {
-        match change {
-            Change::Interrupt(interruption) => interrupt(app, device, interruption, &rules),
-            Change::GiveBack => give_back(app, device),
+        let layer = occurrence.layer()?;
+        // Outside the tables' lock: this reads the library.
+        let made = (hands.prepare)(&occurrence.rule, layer, layout)
+            .and_then(|start| Overlay::new(layout, start).map_err(crate::layers::refusal_failure));
+        let mut tables = self.tables.lock().unwrap();
+        let waiting = (device, occurrence.rule.clone());
+        match made {
+            Ok(overlay) => {
+                tables.unread.remove(&waiting);
+                Some(Listed {
+                    occurrence,
+                    name,
+                    continued,
+                    overlay: Some(overlay),
+                })
+            }
+            // The disk said no, not the effect: the next second asks again.
+            Err(e) if e.code == "unexpected" => {
+                if tables.unread.insert(waiting) {
+                    tracing::warn!(
+                        device = %device,
+                        rule = %occurrence.rule,
+                        effect = %layer.effect,
+                        "a rule's layer waits, its effect was not read: {e}"
+                    );
+                }
+                Some(Listed {
+                    occurrence,
+                    name,
+                    continued,
+                    overlay: None,
+                })
+            }
+            Err(e) => {
+                tracing::warn!(
+                    device = %device,
+                    rule = %occurrence.rule,
+                    effect = %layer.effect,
+                    "a rule's layer cannot be drawn on the device: {e}"
+                );
+                tables.unread.remove(&waiting);
+                tables.fail(device, &occurrence, now);
+                None
+            }
         }
     }
-    crate::tray::refresh(app);
-    crate::tray::notify_state_changed(app);
+
+    /// *Resume*: ends every run under way on `device`, overlays included, and
+    /// says whether a rule interrupted it.
+    fn end_all(&self, engine: &Engine, device: DeviceRef, under_way: Vec<Occurrence>) -> bool {
+        let interrupted = {
+            let mut tables = self.tables.lock().unwrap();
+            // Those listed too: `under_way` is empty when the rules could not
+            // be read.
+            let listed = tables.current(engine, device);
+            tables.listed.remove(&device);
+            let drawn = listed.into_iter().map(|l| l.occurrence);
+            dismiss_runs(&mut tables, device, under_way.into_iter().chain(drawn))
+        };
+        // After the dismissals: a list made without them is refused from here.
+        engine.overlays().clear(device);
+        interrupted
+    }
+}
+
+/// The name of the rule `id`, empty when nobody gave it one.
+fn name_of(rules: &[Rule], id: &str) -> String {
+    rules
+        .iter()
+        .find(|r| r.id == id)
+        .map(|r| r.name.clone())
+        .unwrap_or_default()
 }
 
 /// The rules that can run, and whether automations are paused.
@@ -260,17 +514,22 @@ fn continues(since: i64, until: i64) -> bool {
     since <= until + CHAIN_MS
 }
 
-/// The occurrence that should run on a device: the first under way whose run
-/// nobody dismissed.
+/// What the occurrences under way ask of a device: the first with a `show`
+/// interrupts it, and the layers listed before that one are drawn over it, or
+/// all of them when none interrupts. Each rule counts once, at its first place;
+/// a layer lighting nothing there, which `lights` tells, takes none.
 ///
 /// A dismissed run follows its rule while occurrences keep touching: each pushes
 /// the dismissal's end further, so Resume on "every second for a second" holds.
 /// After a gap the rule comes back — the hour, the next hour.
 fn choose(
-    under_way: Vec<Interruption>,
+    under_way: Vec<Occurrence>,
     device: DeviceRef,
     dismissed: &mut HashMap<(DeviceRef, String), i64>,
-) -> Option<Interruption> {
+    lights: impl Fn(&RuleLayer) -> bool,
+) -> Answer {
+    let mut answer = Answer::default();
+    let mut counted = HashSet::new();
     for occurrence in under_way {
         let key = (device, occurrence.rule.clone());
         if let Some(until) = dismissed.get_mut(&key) {
@@ -280,9 +539,22 @@ fn choose(
             }
             dismissed.remove(&key);
         }
-        return Some(occurrence);
+        if !counted.insert(occurrence.rule.clone()) {
+            continue;
+        }
+        match &occurrence.what {
+            What::Show(_) => {
+                answer.interruption = Some(occurrence);
+                break;
+            }
+            What::Layer(layer) => {
+                if answer.overlays.len() < MAX_OVERLAYS && lights(layer) {
+                    answer.overlays.push(occurrence);
+                }
+            }
+        }
     }
-    None
+    answer
 }
 
 /// What changes on a device, given what runs there and what should.
@@ -290,7 +562,7 @@ fn choose(
 /// An occurrence of the running rule that continues its run changes nothing but
 /// the run's end: that is what keeps "every second for a second" from restarting
 /// its effect every second.
-fn decide(current: Option<&mut Running>, answer: Option<Interruption>) -> Option<Change> {
+fn decide(current: Option<&mut Running>, answer: Option<Occurrence>) -> Option<Change> {
     match (current, answer) {
         (None, None) => None,
         (Some(running), Some(answer))
@@ -303,12 +575,122 @@ fn decide(current: Option<&mut Running>, answer: Option<Interruption>) -> Option
             running.interruption.until = running.interruption.until.max(answer.until);
             None
         }
-        (_, Some(answer)) => Some(Change::Interrupt(answer)),
+        (_, Some(answer)) => Some(Change::Interrupt(Box::new(answer))),
         (Some(_), None) => Some(Change::GiveBack),
     }
 }
 
 impl Tables {
+    /// What each open device needs: a change of what interrupts it, and the
+    /// overlays it should have.
+    fn plan<Tz: TimeZone>(
+        &mut self,
+        moment: &Moment<Tz>,
+        open: &HashSet<DeviceRef>,
+        layout: &dyn Fn(DeviceRef) -> Option<&'static Layout>,
+    ) -> Vec<(DeviceRef, Option<Change>, Vec<Occurrence>)> {
+        let now = moment.now.timestamp_millis();
+        self.note_stopped(now);
+        self.forget_old(moment.rules, now);
+        // A device that closed keeps nothing. Reopened, it resumes its applied
+        // effect, and the next tick interrupts it again if a rule still applies.
+        self.running.retain(|device, _| open.contains(device));
+        self.listed.retain(|device, _| open.contains(device));
+        self.unread.retain(|(device, _)| open.contains(device));
+
+        open.iter()
+            .map(|&device| {
+                let under_way = resolver::active(
+                    &Context {
+                        now: moment.now.clone(),
+                        rules: moment.rules,
+                        paused: moment.paused,
+                        tried: &self.tried,
+                        idle: moment.idle,
+                        signals: moment.signals,
+                    },
+                    device,
+                )
+                .into_iter()
+                .filter(|o| !self.has_failed(device, o, now))
+                .collect();
+                let answer = choose(under_way, device, &mut self.dismissed, |layer| {
+                    layout(device).is_some_and(|l| layer.mask().resolve(l, None).is_ok())
+                });
+                let change = decide(self.running.get_mut(&device), answer.interruption);
+                (device, change, answer.overlays)
+            })
+            .collect()
+    }
+
+    /// The overlays listed on `device` that the engine still wants there.
+    fn current(&self, engine: &Engine, device: DeviceRef) -> Vec<Listed> {
+        let wanted = engine.overlays().of(device);
+        let listed = self.listed.get(&device).into_iter().flatten();
+        listed
+            .filter(|l| l.overlay.is_none() || wanted.iter().any(|o| l.is(o)))
+            .cloned()
+            .collect()
+    }
+
+    /// Notes the occurrences whose layer stopped since the last tick: the one
+    /// each overlay stood for then.
+    fn note_stopped(&mut self, now: i64) {
+        let stopped: Vec<(DeviceRef, Occurrence)> = self
+            .listed
+            .iter()
+            .flat_map(|(device, listed)| listed.iter().map(|l| (*device, l)))
+            .filter(|(_, l)| l.failed())
+            .map(|(device, l)| (device, l.occurrence.clone()))
+            .collect();
+        for (device, occurrence) in stopped {
+            self.fail(device, &occurrence, now);
+        }
+    }
+
+    fn fail(&mut self, device: DeviceRef, occurrence: &Occurrence, now: i64) {
+        self.failed.insert(
+            (device, occurrence.rule.clone(), occurrence.since),
+            Failed {
+                layer: occurrence.layer().cloned(),
+                seen: now,
+            },
+        );
+    }
+
+    fn has_failed(&mut self, device: DeviceRef, occurrence: &Occurrence, now: i64) -> bool {
+        let key = (device, occurrence.rule.clone(), occurrence.since);
+        match self.failed.get_mut(&key) {
+            Some(failed) if failed.layer.as_ref() == occurrence.layer() => {
+                failed.seen = now;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// The overlays of each device that has some, as they are shown.
+    fn overlays(&self, engine: &Engine) -> HashMap<DeviceRef, Vec<OverlayStatus>> {
+        self.listed
+            .keys()
+            .map(|&device| {
+                let listed = self.current(engine, device);
+                // One that stopped is out of the list from the next tick on.
+                let running = listed.iter().filter(|l| !l.failed());
+                (device, running.map(Listed::status).collect::<Vec<_>>())
+            })
+            .filter(|(_, overlays)| !overlays.is_empty())
+            .collect()
+    }
+
+    /// Whether what is shown of the overlays changed since it was last asked.
+    fn tell(&mut self, engine: &Engine) -> bool {
+        let overlays = self.overlays(engine);
+        let changed = overlays != self.told;
+        self.told = overlays;
+        changed
+    }
+
     /// Tries whose occurrence is over — or whose rule is gone — are dropped, and
     /// so are dismissals and failures older than a day.
     fn forget_old(&mut self, rules: &[Rule], now: i64) {
@@ -319,7 +701,7 @@ impl Tables {
                 .is_some_and(|r| now < *since + i64::from(r.lasts.seconds) * 1000)
         });
         self.dismissed.retain(|_, until| now - *until < DAY_MS);
-        self.failed.retain(|(_, _, since)| now - since < DAY_MS);
+        self.failed.retain(|_, failed| now - failed.seen < DAY_MS);
     }
 }
 
@@ -334,7 +716,10 @@ fn hardware(id: &str) -> Option<&str> {
 }
 
 /// Puts a rule's effect on a device.
-fn interrupt(app: &AppHandle, device: DeviceRef, interruption: Interruption, rules: &[Rule]) {
+fn interrupt(app: &AppHandle, device: DeviceRef, interruption: Occurrence, rules: &[Rule]) {
+    let What::Show(show) = interruption.what.clone() else {
+        return;
+    };
     let (Some(automations), Some(state)) =
         (app.try_state::<Automations>(), app.try_state::<AppState>())
     else {
@@ -358,35 +743,31 @@ fn interrupt(app: &AppHandle, device: DeviceRef, interruption: Interruption, rul
     // On a split device the rule's effect runs over all of it, the regions set
     // aside and their follows still scaling their lights: see
     // [`crate::runtime::run_effect`].
-    let started = match hardware(&interruption.effect) {
+    let started = match hardware(&show.effect) {
         Some(effect) => {
             // The loop stops first, and is awaited: its next frame would light
             // up again what the firmware was just told to do.
             state.engine.stop(device);
-            let colours = crate::colours_of(&interruption.params);
+            let colours = crate::colours_of(&show.params);
             crate::with_keyboard(&state, device, |kb| Ok(kb.set_effect(effect, &colours)?))
         }
         None => crate::runtime::run_with(
             app,
             device,
-            &interruption.effect,
-            Some(&interruption.params),
-            interruption.bindings.clone(),
+            &show.effect,
+            Some(&show.params),
+            show.bindings.clone(),
         ),
     };
 
-    let name = rules
-        .iter()
-        .find(|r| r.id == interruption.rule)
-        .map(|r| r.name.clone())
-        .unwrap_or_default();
+    let name = name_of(rules, &interruption.rule);
     let mut tables = automations.tables.lock().unwrap();
     match started {
         Ok(()) => {
             tracing::info!(
                 device = %device,
                 rule = %interruption.rule,
-                effect = %interruption.effect,
+                effect = %show.effect,
                 "a rule interrupts the device"
             );
             tables.running.insert(
@@ -403,12 +784,11 @@ fn interrupt(app: &AppHandle, device: DeviceRef, interruption: Interruption, rul
             tracing::warn!(
                 device = %device,
                 rule = %interruption.rule,
-                effect = %interruption.effect,
+                effect = %show.effect,
                 "a rule could not interrupt the device: {e}"
             );
-            tables
-                .failed
-                .insert((device, interruption.rule, interruption.since));
+            let now = chrono::Local::now().timestamp_millis();
+            tables.fail(device, &interruption, now);
         }
     }
 }
@@ -512,7 +892,7 @@ fn under_way_now(
     device: DeviceRef,
     read: CmdResult<(Vec<Rule>, bool)>,
     signals: &BTreeMap<String, Held>,
-) -> Vec<Interruption> {
+) -> Vec<Occurrence> {
     match read {
         Ok((rules, paused)) => resolver::active(
             &Context {
@@ -535,13 +915,17 @@ fn under_way_now(
     }
 }
 
-/// Dismisses every run under way on `device`, and returns whether a rule was on
-/// screen there.
+/// Dismisses the runs `under_way` on `device` and the one on screen, and
+/// returns whether there was one.
 ///
 /// Every run, not the one on screen: a lower rule under way — the night under
 /// the hourly clock — would otherwise take the device back at the next tick, a
 /// second after someone acted on it.
-fn dismiss_runs(tables: &mut Tables, device: DeviceRef, under_way: Vec<Interruption>) -> bool {
+fn dismiss_runs(
+    tables: &mut Tables,
+    device: DeviceRef,
+    under_way: impl IntoIterator<Item = Occurrence>,
+) -> bool {
     let on_screen = tables
         .running
         .get(&device)
@@ -555,9 +939,16 @@ fn dismiss_runs(tables: &mut Tables, device: DeviceRef, under_way: Vec<Interrupt
     was_on_screen
 }
 
+/// [`dismiss_runs`] for the rules that interrupt, their layers left alone.
+fn dismiss_shown(tables: &mut Tables, device: DeviceRef, under_way: Vec<Occurrence>) -> bool {
+    let shown = under_way.into_iter().filter(|o| o.layer().is_none());
+    dismiss_runs(tables, device, shown)
+}
+
 /// Ends the interruption on `device` because someone acted on it — applied an
 /// effect, stopped it, turned it off. It gives nothing back: what they did takes
-/// its place. The rules come back after their runs.
+/// its place. The rules come back after their runs. A rule's layer is no
+/// interruption: it goes on, over what they did.
 pub(crate) fn dismiss(app: &AppHandle, device: DeviceRef) {
     let Some(automations) = app.try_state::<Automations>() else {
         return;
@@ -567,7 +958,7 @@ pub(crate) fn dismiss(app: &AppHandle, device: DeviceRef) {
     let signals = crate::signals::held(app);
     let mut tables = automations.tables.lock().unwrap();
     let under_way = under_way_now(&tables, device, read, &signals);
-    if dismiss_runs(&mut tables, device, under_way) {
+    if dismiss_shown(&mut tables, device, under_way) {
         if let Some(running) = tables.running.remove(&device) {
             tracing::info!(
                 device = %device,
@@ -596,54 +987,100 @@ impl Running {
         InterruptionStatus {
             rule: self.interruption.rule.clone(),
             name: self.name.clone(),
-            effect: self.interruption.effect.clone(),
-            until: (!self.continued && !self.interruption.open).then_some(self.interruption.until),
+            effect: self.interruption.effect().to_owned(),
+            until: end_of(&self.interruption, self.continued),
         }
     }
 }
 
-/// Adds the interruptions to an engine report. A device a firmware effect
-/// interrupts may have no loop, hence no entry yet: it gets one, so the window
-/// can still say what happens to it.
+impl Listed {
+    fn is(&self, overlay: &Arc<Overlay>) -> bool {
+        self.overlay
+            .as_ref()
+            .is_some_and(|o| Arc::ptr_eq(o, overlay))
+    }
+
+    /// It stopped on its own.
+    fn failed(&self) -> bool {
+        self.overlay.as_ref().is_some_and(|o| o.failed())
+    }
+
+    fn status(&self) -> OverlayStatus {
+        OverlayStatus {
+            rule: self.occurrence.rule.clone(),
+            name: self.name.clone(),
+            effect: self.overlay.as_ref().map_or_else(
+                || self.occurrence.effect().to_owned(),
+                |overlay| overlay.effect(),
+            ),
+            until: end_of(&self.occurrence, self.continued),
+            drawn: self.overlay.as_ref().is_some_and(|o| o.drawn()),
+        }
+    }
+}
+
+/// When a run ends, for whoever reads it: unknown while occurrences keep
+/// following one another, or while its trigger holds.
+fn end_of(occurrence: &Occurrence, continued: bool) -> Option<i64> {
+    (!continued && !occurrence.open).then_some(occurrence.until)
+}
+
+/// Adds what the rules do to an engine report. A device a firmware effect
+/// interrupts, or where a layer waits, may have no loop, hence no entry yet: it
+/// gets one, so the window can still say what happens to it.
 pub(crate) fn annotate(app: &AppHandle, devices: &mut Vec<DeviceEngineStatus>) {
     let Some(automations) = app.try_state::<Automations>() else {
         return;
     };
+    let state = app.state::<AppState>();
     let tables = automations.tables.lock().unwrap();
-    for (device, running) in &tables.running {
-        match devices.iter_mut().find(|d| d.device == *device) {
-            Some(entry) => entry.status.interruption = Some(running.status()),
-            None => devices.push(DeviceEngineStatus {
-                device: *device,
-                status: EngineStatus {
-                    interruption: Some(running.status()),
-                    ..EngineStatus::default()
-                },
-            }),
+    tables.annotate(&state.engine, devices);
+}
+
+impl Tables {
+    fn annotate(&self, engine: &Engine, devices: &mut Vec<DeviceEngineStatus>) {
+        for (&device, running) in &self.running {
+            entry(devices, device).interruption = Some(running.status());
+        }
+        for (device, overlays) in self.overlays(engine) {
+            entry(devices, device).overlays = overlays;
         }
     }
 }
 
+/// The status of `device` in a report, added when it has none.
+fn entry(devices: &mut Vec<DeviceEngineStatus>, device: DeviceRef) -> &mut EngineStatus {
+    let at = devices.iter().position(|d| d.device == device);
+    let at = at.unwrap_or_else(|| {
+        devices.push(DeviceEngineStatus {
+            device,
+            status: EngineStatus::default(),
+        });
+        devices.len() - 1
+    });
+    &mut devices[at].status
+}
+
 // ---------------------------------------------------------------- commands
 
-/// Resume: ends the interruption on a device now and gives it back its resting
-/// state. The rules under way come back after their runs.
+/// Resume: ends what the rules do on a device now, the layers they draw
+/// included, and gives it back its resting state if one interrupted it. The
+/// rules under way come back after their runs.
 #[tauri::command]
 pub fn resume_device(app: AppHandle, device: DeviceRef) {
     if let Some(automations) = app.try_state::<Automations>() {
         let read = read_rules(&app);
         let signals = crate::signals::held(&app);
-        let mut tables = automations.tables.lock().unwrap();
-        let under_way = under_way_now(&tables, device, read, &signals);
-        dismiss_runs(&mut tables, device, under_way);
+        let under_way = under_way_now(&automations.tables.lock().unwrap(), device, read, &signals);
+        automations.end_all(&app.state::<AppState>().engine, device, under_way);
     }
     give_back(&app, device);
     crate::tray::refresh(&app);
     crate::tray::notify_state_changed(&app);
 }
 
-/// Pause automations, or turn them back on. Paused, every interruption under way
-/// ends at the next tick — now, since the scheduler is woken.
+/// Pause automations, or turn them back on. Paused, whatever the rules do ends at
+/// the next tick — now, since the scheduler is woken.
 #[tauri::command]
 pub fn set_automations_paused(app: AppHandle, paused: bool) -> CmdResult<()> {
     let store = crate::storage::store(&app)?;
@@ -668,9 +1105,18 @@ pub fn set_automations_paused(app: AppHandle, paused: bool) -> CmdResult<()> {
 pub fn set_rules(app: AppHandle, rules: Vec<serde_json::Value>) -> CmdResult<()> {
     let store = crate::storage::store(&app)?;
     let mut settings = store.read_settings()?;
-    let already: HashSet<String> = settings.rules.iter().map(ToString::to_string).collect();
+    check_rules(&rules, &settings.rules)?;
+    settings.rules = rules;
+    store.write_settings(&settings)?;
+    wake(&app);
+    Ok(())
+}
 
-    for (raw, parsed) in rules.iter().zip(resolver::parse(&rules)) {
+/// Whether `rules` may take the place of those `kept` in the file: see
+/// [`set_rules`].
+fn check_rules(rules: &[serde_json::Value], kept: &[serde_json::Value]) -> CmdResult<()> {
+    let already: HashSet<String> = kept.iter().map(ToString::to_string).collect();
+    for (raw, parsed) in rules.iter().zip(resolver::parse(rules)) {
         if let Err(error) = parsed {
             if already.contains(&raw.to_string()) {
                 continue;
@@ -686,9 +1132,6 @@ pub fn set_rules(app: AppHandle, rules: Vec<serde_json::Value>) -> CmdResult<()>
                 .with("error", error));
         }
     }
-    settings.rules = rules;
-    store.write_settings(&settings)?;
-    wake(&app);
     Ok(())
 }
 
@@ -715,24 +1158,37 @@ pub fn try_rule(app: AppHandle, id: String) -> CmdResult<()> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
+    use super::resolver::Show;
     use super::*;
 
-    const KEYBOARD: DeviceRef = DeviceRef {
+    pub(crate) const KEYBOARD: DeviceRef = DeviceRef {
         vid: 0x1532,
         pid: 0x0292,
     };
 
-    fn occurrence(rule: &str, since: i64, until: i64) -> Interruption {
-        Interruption {
+    fn occurrence(rule: &str, since: i64, until: i64) -> Occurrence {
+        Occurrence {
             rule: rule.into(),
-            effect: "shipped:Clock".into(),
-            params: serde_json::Map::new(),
-            bindings: crate::runtime::Bindings::new(),
+            what: What::Show(Show {
+                effect: "shipped:Clock".into(),
+                params: serde_json::Map::new(),
+                bindings: crate::runtime::Bindings::new(),
+            }),
             since,
             until,
             open: false,
+            tried: false,
         }
+    }
+
+    /// The rule interrupting [`KEYBOARD`] given these occurrences.
+    fn interrupting(
+        under_way: Vec<Occurrence>,
+        dismissed: &mut HashMap<(DeviceRef, String), i64>,
+    ) -> Option<String> {
+        let answer = choose(under_way, KEYBOARD, dismissed, |_| true);
+        answer.interruption.map(|o| o.rule)
     }
 
     fn running(rule: &str, since: i64, until: i64) -> Running {
@@ -744,6 +1200,473 @@ mod tests {
         }
     }
 
+    /// Every light of its layout in `params.r`, `params.g` and `params.b`.
+    const PAINTS: &str = r#"export default {
+        params: { r: { kind: 'number', label: 'Red', min: 0, max: 255, default: 0 } },
+        render({ layout, frame, params }) {
+            const colour = { r: Number(params.r ?? 0), g: Number(params.g ?? 0), b: Number(params.b ?? 0) }
+            for (const key of layout.keys) frame.set(key, colour)
+        },
+    }"#;
+
+    /// A scheduler with its engine, and what the application would give it:
+    /// rules, signals and a clock, turned by the test. [`KEYBOARD`] is open.
+    pub(crate) struct Desk {
+        pub automations: Automations,
+        pub engine: Engine,
+        pub rules: Vec<Rule>,
+        pub signals: BTreeMap<String, Held>,
+        pub now: i64,
+        pub open: HashSet<DeviceRef>,
+        /// The code of the effects rules name; any other one is [`PAINTS`].
+        pub effects: HashMap<&'static str, &'static str>,
+        /// Effects read since the last look, by the rule asking.
+        pub read: Vec<String>,
+        /// What was asked of the devices.
+        acted: Vec<Change>,
+    }
+
+    /// A rule under way while the signal of its name is held, with `branch`.
+    pub(crate) fn held(id: &str, branch: serde_json::Value) -> Rule {
+        let mut raw = serde_json::json!({
+            "id": id, "name": id, "enabled": true,
+            "devices": [{ "vid": KEYBOARD.vid, "pid": KEYBOARD.pid }],
+            "when": { "kind": "signal", "name": id, "equals": "" },
+            "for": { "seconds": 5 }
+        });
+        for (key, value) in branch.as_object().unwrap() {
+            raw[key] = value.clone();
+        }
+        let rule = resolver::parse(&[raw]).remove(0);
+        rule.unwrap_or_else(|e| panic!("{branch}: {e}"))
+    }
+
+    pub(crate) fn drawing(id: &str) -> Rule {
+        held(id, serde_json::json!({ "layer": { "effect": "paints" } }))
+    }
+
+    fn showing(id: &str) -> Rule {
+        held(id, serde_json::json!({ "show": { "effect": "paints" } }))
+    }
+
+    impl Desk {
+        /// `rules`, each with its signal held since the first second.
+        pub fn new(rules: Vec<Rule>) -> Self {
+            let mut desk = Self {
+                automations: Automations::default(),
+                engine: Engine::default(),
+                rules: Vec::new(),
+                signals: BTreeMap::new(),
+                now: 1_000,
+                open: HashSet::from([KEYBOARD]),
+                effects: HashMap::new(),
+                read: Vec::new(),
+                acted: Vec::new(),
+            };
+            for rule in &rules {
+                desk.hold(&rule.id, 1_000);
+            }
+            desk.rules = rules;
+            desk
+        }
+
+        pub fn hold(&mut self, signal: &str, since: i64) {
+            let held = Held {
+                value: crate::signals::store::Scalar::Flag(true),
+                since,
+                received: since,
+                expires: None,
+            };
+            self.signals.insert(signal.into(), held);
+        }
+
+        fn tick(&mut self) -> Ticked {
+            let epoch = self.engine.overlays().epoch();
+            self.tick_from(epoch, |_, _| {})
+        }
+
+        /// A second later, a tick that began at `epoch`; `meanwhile` happens
+        /// while it reads an effect.
+        fn tick_from(&mut self, epoch: u64, meanwhile: impl Fn(&Automations, &Engine)) -> Ticked {
+            self.now += 1_000;
+            let Self {
+                automations,
+                engine,
+                rules,
+                signals,
+                now,
+                open,
+                effects,
+                read,
+                acted,
+            } = self;
+            let moment = Moment {
+                now: chrono::Utc.timestamp_millis_opt(*now).unwrap(),
+                rules,
+                paused: false,
+                idle: None,
+                signals,
+            };
+            read.clear();
+            automations.tick(
+                engine,
+                epoch,
+                &moment,
+                open,
+                &mut Hands {
+                    layout: &|device| crate::find_layout(device).ok(),
+                    prepare: &mut |rule, layer, _| {
+                        read.push(rule.to_owned());
+                        meanwhile(automations, engine);
+                        match layer.effect.as_str() {
+                            "broken" => return Err(Failure::new("effectBroken")),
+                            "unread" => return Err(Failure::unexpected("disk")),
+                            _ => {}
+                        }
+                        let spec = crate::layers::LayerSpec::from(layer);
+                        Ok(LayerStart {
+                            id: rule.to_owned(),
+                            start: crate::runtime::EffectStart {
+                                effect_id: layer.effect.clone(),
+                                js: effects
+                                    .get(&*layer.effect)
+                                    .copied()
+                                    .unwrap_or(PAINTS)
+                                    .into(),
+                                params: serde_json::to_string(&layer.params).unwrap(),
+                                bindings: layer.bindings.clone(),
+                            },
+                            mask: layer.mask(),
+                            look: spec.look().checked().expect("a look"),
+                        })
+                    },
+                    // What `interrupt` and `give_back` keep, without a device.
+                    act: &mut |device, change| {
+                        let mut tables = automations.tables.lock().unwrap();
+                        match &change {
+                            Change::Interrupt(occurrence) => {
+                                let running = Running {
+                                    interruption: (**occurrence).clone(),
+                                    name: String::new(),
+                                    resting: Resting::Applied,
+                                    continued: false,
+                                };
+                                tables.running.insert(device, running);
+                            }
+                            Change::GiveBack => {
+                                tables.running.remove(&device);
+                            }
+                        }
+                        acted.push(change);
+                    },
+                },
+            )
+        }
+
+        /// A tick, for a test of the engine.
+        pub fn next(&mut self) {
+            assert!(!self.tick().late);
+        }
+
+        /// The occurrences under way, as a gesture reads them.
+        fn under_way(&self) -> Vec<Occurrence> {
+            let tables = self.automations.tables.lock().unwrap();
+            resolver::active(
+                &Context {
+                    now: chrono::Utc.timestamp_millis_opt(self.now).unwrap(),
+                    rules: &self.rules,
+                    paused: false,
+                    tried: &tables.tried,
+                    idle: None,
+                    signals: &self.signals,
+                },
+                KEYBOARD,
+            )
+        }
+
+        /// What [`resume_device`] does to the tables and the engine.
+        pub fn resume(&self) {
+            let under_way = self.under_way();
+            self.automations.end_all(&self.engine, KEYBOARD, under_way);
+        }
+
+        pub fn try_rule(&self, id: &str) {
+            let mut tables = self.automations.tables.lock().unwrap();
+            tables.tried.insert(id.into(), self.now);
+        }
+
+        fn status(&self) -> EngineStatus {
+            let mut devices = self.engine.device_status();
+            let tables = self.automations.tables.lock().unwrap();
+            tables.annotate(&self.engine, &mut devices);
+            devices
+                .into_iter()
+                .find(|d| d.device == KEYBOARD)
+                .map(|d| d.status)
+                .unwrap_or_default()
+        }
+
+        /// The rules listed as drawing over [`KEYBOARD`], the first on top.
+        fn listed(&self) -> Vec<String> {
+            let overlays = self.status().overlays;
+            overlays.into_iter().map(|o| o.rule).collect()
+        }
+
+        fn interrupted_by(&self) -> Option<String> {
+            self.status().interruption.map(|i| i.rule)
+        }
+
+        pub fn overlays(&self) -> Vec<Arc<Overlay>> {
+            self.engine.overlays().of(KEYBOARD)
+        }
+    }
+
+    /// In the rules' order: what is above the first that interrupts is drawn,
+    /// what is under it is hidden, and without one all are, the first on top.
+    #[test]
+    fn an_overlay_draws_over_the_rules_listed_below_it() {
+        let mut desk = Desk::new(vec![drawing("a"), showing("b"), drawing("c")]);
+        assert!(desk.tick().changed);
+        assert_eq!(desk.listed(), ["a"]);
+        assert_eq!(desk.interrupted_by(), Some("b".into()));
+
+        desk.signals.remove("b");
+        desk.tick();
+        assert_eq!(desk.listed(), ["a", "c"]);
+        assert_eq!(desk.interrupted_by(), None);
+        assert_eq!(desk.acted.last(), Some(&Change::GiveBack));
+        // As the engine composes them.
+        let effects: Vec<String> = desk.overlays().iter().map(|o| o.effect()).collect();
+        assert_eq!(effects, ["paints", "paints"]);
+
+        // Nothing changed: no effect is read again, and nobody is told.
+        assert_eq!(desk.tick(), Ticked::default());
+        assert!(desk.read.is_empty());
+        // Waiting: nothing runs on the keyboard.
+        assert!(desk.status().overlays.iter().all(|o| !o.drawn));
+    }
+
+    /// Four at most, and only those that can be drawn take a place: not one that
+    /// failed, not one with no light there, and one tried by hand once.
+    #[test]
+    fn four_overlays_at_most_each_rule_once() {
+        let mut desk = Desk::new(["a", "b", "c", "d", "e"].map(drawing).to_vec());
+        desk.tick();
+        assert_eq!(desk.listed(), ["a", "b", "c", "d"]);
+
+        // One that stops, while it draws or before: the fifth from the next tick.
+        desk.overlays()[0].fail();
+        assert_eq!(desk.listed(), ["b", "c", "d"]);
+        assert!(desk.tick().changed);
+        assert_eq!(desk.listed(), ["b", "c", "d", "e"]);
+        assert_eq!(desk.read, ["e"], "the one that failed is not started again");
+
+        // One that does not start at all.
+        let broken = held("a", serde_json::json!({ "layer": { "effect": "broken" } }));
+        let mut desk = Desk::new(vec![
+            broken,
+            drawing("b"),
+            drawing("c"),
+            drawing("d"),
+            drawing("e"),
+        ]);
+        desk.tick();
+        assert_eq!(desk.listed(), ["b", "c", "d"]);
+        desk.tick();
+        assert_eq!(desk.listed(), ["b", "c", "d", "e"]);
+        desk.tick();
+        assert!(desk.read.is_empty(), "tried once");
+
+        // Tried by hand while under way: first, and once.
+        let mut desk = Desk::new(["a", "b", "c", "d", "e"].map(drawing).to_vec());
+        desk.try_rule("d");
+        desk.tick();
+        assert_eq!(desk.listed(), ["d", "a", "b", "c"]);
+
+        // A mask with none of the keyboard's lights.
+        let mut desk = Desk::new(["a", "b", "c", "d", "e"].map(drawing).to_vec());
+        desk.rules[0] = held(
+            "a",
+            serde_json::json!({ "layer": { "effect": "paints", "mask": { "keys": ["e07f"] } } }),
+        );
+        desk.tick();
+        assert_eq!(desk.listed(), ["b", "c", "d", "e"]);
+        assert!(!desk.read.contains(&"a".into()));
+    }
+
+    /// An effect that could not be read is another matter than one that is
+    /// broken: it waits, and is read again at the next tick.
+    #[test]
+    fn an_overlay_waits_for_its_effect_to_be_readable() {
+        let unread = held("a", serde_json::json!({ "layer": { "effect": "unread" } }));
+        let mut desk = Desk::new(vec![unread]);
+        assert!(desk.tick().changed);
+        assert_eq!(
+            desk.status().overlays,
+            [OverlayStatus {
+                rule: "a".into(),
+                name: "a".into(),
+                effect: "unread".into(),
+                until: None,
+                drawn: false,
+            }]
+        );
+        assert!(!desk.tick().changed);
+        assert_eq!(desk.read, ["a"]);
+        desk.resume();
+        assert!(desk.listed().is_empty());
+    }
+
+    /// A rule corrected on the same held signal is worth another try, and one
+    /// left as it was is not.
+    #[test]
+    fn a_corrected_overlay_is_tried_again() {
+        let layer = |effect: &str| held("a", serde_json::json!({ "layer": { "effect": effect } }));
+        let mut desk = Desk::new(vec![layer("broken")]);
+        desk.tick();
+        desk.tick();
+        assert!(desk.read.is_empty() && desk.listed().is_empty());
+
+        desk.rules = vec![layer("paints")];
+        desk.tick();
+        assert_eq!(desk.listed(), ["a"]);
+
+        // Another occurrence of a rule that failed is another try.
+        desk.rules = vec![layer("broken")];
+        desk.tick();
+        desk.hold("a", desk.now);
+        desk.tick();
+        assert_eq!(desk.read, ["a"]);
+    }
+
+    /// Turned from a layer to a `show` and back while its signal is held: it
+    /// interrupts, then draws over what the person has. A `show` edited under
+    /// way goes on as it was.
+    #[test]
+    fn a_rule_turned_to_the_other_branch_follows_at_the_next_tick() {
+        let mut desk = Desk::new(vec![drawing("a")]);
+        desk.tick();
+        assert_eq!((desk.listed().len(), desk.acted.len()), (1, 0));
+
+        desk.rules = vec![showing("a")];
+        desk.tick();
+        assert!(desk.listed().is_empty());
+        assert_eq!(desk.interrupted_by(), Some("a".into()));
+
+        desk.rules = vec![held(
+            "a",
+            serde_json::json!({ "show": { "effect": "other" } }),
+        )];
+        assert_eq!(desk.tick(), Ticked::default());
+        assert_eq!(desk.acted.len(), 1, "edited, it goes on as it was");
+
+        desk.rules = vec![drawing("a")];
+        desk.tick();
+        assert_eq!(desk.interrupted_by(), None);
+        assert_eq!(desk.acted.last(), Some(&Change::GiveBack));
+        assert_eq!(desk.listed(), ["a"]);
+    }
+
+    /// Applying an effect, stopping, turning off or splitting ends the rules
+    /// that interrupt, those hidden by another included, and leaves the layers.
+    /// *Resume* ends both.
+    #[test]
+    fn a_gesture_leaves_overlays_and_resume_ends_them() {
+        let rules = || vec![drawing("over"), showing("first"), showing("second")];
+        let mut desk = Desk::new(rules());
+        desk.tick();
+        assert_eq!(desk.interrupted_by(), Some("first".into()));
+
+        let under_way = desk.under_way();
+        {
+            let mut tables = desk.automations.tables.lock().unwrap();
+            assert!(dismiss_shown(&mut tables, KEYBOARD, under_way));
+        }
+        desk.tick();
+        assert_eq!(desk.interrupted_by(), None, "nor the second");
+        assert_eq!(desk.listed(), ["over"]);
+
+        let mut desk = Desk::new(rules());
+        desk.tick();
+        desk.resume();
+        assert!(desk.listed().is_empty(), "at once, not at the next tick");
+        assert!(desk.overlays().is_empty());
+        desk.tick();
+        assert_eq!((desk.listed().len(), desk.interrupted_by()), (0, None));
+
+        // The rules not read: what the engine holds is ended all the same.
+        let mut desk = Desk::new(rules());
+        desk.tick();
+        desk.automations.end_all(&desk.engine, KEYBOARD, Vec::new());
+        desk.tick();
+        assert_eq!(desk.listed().len(), 0);
+    }
+
+    /// A tick that read the rules before *Resume*, and hands its list over
+    /// after: nothing of it is taken, and the next tick knows.
+    #[test]
+    fn a_list_computed_before_resume_is_not_drawn() {
+        let mut desk = Desk::new(vec![drawing("a"), showing("b")]);
+        let under_way = desk.under_way();
+        let epoch = desk.engine.overlays().epoch();
+        let ticked = desk.tick_from(epoch, |automations, engine| {
+            automations.end_all(engine, KEYBOARD, under_way.clone());
+        });
+        assert!(ticked.late);
+        assert!(desk.overlays().is_empty());
+        assert!(desk.listed().is_empty());
+        assert!(desk.acted.is_empty(), "nor does what it decided interrupt");
+
+        assert!(!desk.tick().late);
+        assert!(desk.overlays().is_empty());
+        assert_eq!(desk.interrupted_by(), None);
+    }
+
+    /// A gap ends a run and starts the next; an end is said while it is known.
+    #[test]
+    fn an_overlay_says_when_it_ends() {
+        let mut flash = drawing("a");
+        flash.when = resolver::Trigger::Signal {
+            name: "a".into(),
+            equals: String::new(),
+            hold: false,
+        };
+        let mut desk = Desk::new(vec![flash]);
+        desk.hold("a", 1_500);
+        desk.tick();
+        assert_eq!(desk.status().overlays[0].until, Some(6_500));
+        let first = desk.overlays();
+        // Received again before the end: one run, whose end nobody knows.
+        desk.hold("a", 2_500);
+        desk.tick();
+        assert_eq!(desk.status().overlays[0].until, None);
+        assert!(Arc::ptr_eq(&first[0], &desk.overlays()[0]));
+    }
+
+    /// A layer that cannot draw is refused when it is new, and kept when it was
+    /// already in the file, so that another rule can be edited.
+    #[test]
+    fn a_broken_layer_is_refused_when_it_is_new() {
+        let good = |id: &str| {
+            serde_json::json!({
+                "id": id, "enabled": true,
+                "devices": [{ "vid": KEYBOARD.vid, "pid": KEYBOARD.pid }],
+                "when": { "kind": "idle", "minutes": 10 },
+                "layer": { "effect": "shipped:Clock" }
+            })
+        };
+        let mut broken = good("broken");
+        broken["layer"]["opacity"] = 101.into();
+        let file = [good("a"), broken.clone()];
+
+        assert!(check_rules(&[good("a"), good("b")], &file).is_ok());
+        assert!(check_rules(&[good("edited"), broken.clone()], &file).is_ok());
+        let refused = check_rules(&[good("a"), broken.clone()], &[good("a")]).unwrap_err();
+        assert!(refused.to_string().contains("0 to 100"), "{refused}");
+        broken["layer"]["opacity"] = 102.into();
+        assert!(check_rules(&[broken], &file).is_err());
+    }
+
     /// Nothing, then a rule: interrupt. Another rule: interrupt again. No rule:
     /// give back.
     #[test]
@@ -751,7 +1674,7 @@ mod tests {
         assert_eq!(decide(None, None), None);
         assert_eq!(
             decide(None, Some(occurrence("hourly", 0, 10_000))),
-            Some(Change::Interrupt(occurrence("hourly", 0, 10_000)))
+            Some(Change::Interrupt(Box::new(occurrence("hourly", 0, 10_000))))
         );
         assert!(matches!(
             decide(
@@ -793,7 +1716,7 @@ mod tests {
     /// ahead. It is one run, never restarted, and the card announces no end.
     #[test]
     fn an_idle_stretch_is_one_run_with_no_end_announced() {
-        let idle = |until| Interruption {
+        let idle = |until| Occurrence {
             open: true,
             ..occurrence("away", 0, until)
         };
@@ -812,15 +1735,14 @@ mod tests {
     fn a_dismissed_run_stays_dismissed_while_it_continues() {
         let mut dismissed = HashMap::from([((KEYBOARD, "steady".to_string()), 1_000)]);
 
-        let answer = choose(
+        let answer = interrupting(
             vec![
                 occurrence("steady", 1_000, 2_000),
                 occurrence("rain", 1_000, 30_000),
             ],
-            KEYBOARD,
             &mut dismissed,
         );
-        assert_eq!(answer.map(|a| a.rule), Some("rain".into()));
+        assert_eq!(answer, Some("rain".into()));
         assert_eq!(
             dismissed[&(KEYBOARD, "steady".to_string())],
             2_000,
@@ -828,12 +1750,8 @@ mod tests {
         );
 
         // After a gap, the rule comes back, and its dismissal is gone.
-        let answer = choose(
-            vec![occurrence("steady", 60_000, 61_000)],
-            KEYBOARD,
-            &mut dismissed,
-        );
-        assert_eq!(answer.map(|a| a.rule), Some("steady".into()));
+        let answer = interrupting(vec![occurrence("steady", 60_000, 61_000)], &mut dismissed);
+        assert_eq!(answer, Some("steady".into()));
         assert!(dismissed.is_empty());
     }
 
@@ -841,15 +1759,9 @@ mod tests {
     #[test]
     fn a_dismissed_hour_comes_back_the_next_hour() {
         let mut dismissed = HashMap::from([((KEYBOARD, "hourly".to_string()), 10_000)]);
-        assert!(choose(
-            vec![occurrence("hourly", 0, 10_000)],
-            KEYBOARD,
-            &mut dismissed
-        )
-        .is_none());
-        assert!(choose(
+        assert!(interrupting(vec![occurrence("hourly", 0, 10_000)], &mut dismissed).is_none());
+        assert!(interrupting(
             vec![occurrence("hourly", 3_600_000, 3_610_000)],
-            KEYBOARD,
             &mut dismissed
         )
         .is_some());
@@ -874,18 +1786,18 @@ mod tests {
             vec![hourly(1), night(0)]
         ));
         let dismissed = &mut tables.dismissed;
-        assert!(choose(vec![hourly(1), night(0)], KEYBOARD, dismissed).is_none());
+        assert!(interrupting(vec![hourly(1), night(0)], dismissed).is_none());
         assert!(
-            choose(vec![night(0)], KEYBOARD, dismissed).is_none(),
+            interrupting(vec![night(0)], dismissed).is_none(),
             "the night stays dismissed once the hour ends"
         );
         assert_eq!(
-            choose(vec![hourly(2), night(0)], KEYBOARD, dismissed).map(|a| a.rule),
+            interrupting(vec![hourly(2), night(0)], dismissed),
             Some("hourly".into()),
             "the next hour"
         );
         assert_eq!(
-            choose(vec![night(1)], KEYBOARD, dismissed).map(|a| a.rule),
+            interrupting(vec![night(1)], dismissed),
             Some("night".into()),
             "the next night"
         );
@@ -907,9 +1819,8 @@ mod tests {
                 occurrence("steady", 5_000, 6_000),
             ],
         );
-        assert!(choose(
+        assert!(interrupting(
             vec![occurrence("steady", 6_000, 7_000)],
-            KEYBOARD,
             &mut tables.dismissed
         )
         .is_none());

@@ -504,9 +504,15 @@ impl AppState {
         guard.as_ref().map(|kb| kb.inspection().clone())
     }
 
-    /// Opens — or closes, with `None` — this device.
+    /// Opens — or closes, with `None` — this device. Closed, it has nothing
+    /// rules draw left: what ended while it was away must not show when it opens
+    /// again, and the next look at the rules fills it.
     fn set_open(&self, device: DeviceRef, keyboard: Option<Keyboard>) {
+        let closes = keyboard.is_none();
         *self.handle(device).lock().unwrap() = keyboard;
+        if closes {
+            self.engine.overlays().clear(device);
+        }
     }
 
     /// The devices actually open right now.
@@ -2592,6 +2598,37 @@ mod tests {
             ..inspection
         };
         assert_eq!(known_serial(Some(&unreadable), None), None);
+    }
+
+    /// A device that closes has nothing rules draw left, nor will it from what
+    /// was read before.
+    #[test]
+    fn a_closed_device_forgets_what_rules_draw() {
+        let state = AppState::default();
+        let layout = default_layout();
+        let device = DeviceRef::of(layout);
+        let overlays = state.engine.overlays();
+        let start = runtime::composition::LayerStart {
+            id: "rule".into(),
+            start: runtime::EffectStart {
+                effect_id: "a".into(),
+                js: String::new(),
+                params: "{}".into(),
+                bindings: runtime::Bindings::new(),
+            },
+            mask: runtime::composition::Mask::default(),
+            look: runtime::composition::Look {
+                blend: runtime::composition::Blend::Cover,
+                opacity: 100,
+                follows: None,
+            },
+        };
+        let drawn = runtime::overlays::Overlay::new(layout, start).expect("lights");
+        let before = overlays.epoch();
+        assert!(overlays.set(before, device, vec![Arc::clone(&drawn)]));
+        state.set_open(device, None);
+        assert!(overlays.of(device).is_empty());
+        assert!(!overlays.set(before, device, vec![drawn]));
     }
 
     /// The table is keyed on VID/PID: two devices from the same vendor must

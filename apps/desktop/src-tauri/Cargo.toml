@@ -177,6 +177,9 @@ libc = "0.2"
 # Storage is tested in a temporary folder, never in the user's — and without
 # starting Tauri.
 tempfile = "3"
+# The published schema of a rule is checked against rules (`resolver.rs`), with
+# the validator `candeo-device` reads definitions with.
+jsonschema = { version = "0.58.6", default-features = false }
 # The MCP server is tested through rmcp's own client, over an in-memory stream.
 rmcp = { version = "3.9", default-features = false, features = ["server", "base64", "client"] }
 tokio = { version = "1", features = ["io-std", "io-util", "macros", "net", "rt", "rt-multi-thread", "sync", "time"] }

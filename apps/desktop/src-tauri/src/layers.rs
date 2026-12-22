@@ -20,6 +20,7 @@ use candeo_device::{Layout, Region};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, State};
 
+use crate::automations::resolver::RuleLayer;
 use crate::failure::Failure;
 use crate::runtime::composition::{
     self, Blend, LayerStart, Look, Mask, MaskError, Refusal, StackStart, MAX_EFFECTS,
@@ -419,8 +420,34 @@ pub(crate) fn positions(
         .map_err(mask_failure)
 }
 
+impl From<&RuleLayer> for LayerSpec {
+    fn from(layer: &RuleLayer) -> Self {
+        Self {
+            effect: layer.effect.clone(),
+            values: layer.params.clone(),
+            bindings: layer.bindings.clone(),
+            mask: layer.mask.as_ref().map(|mask| MaskRecord {
+                group: mask.group.clone(),
+                keys: mask.keys.clone(),
+                ..MaskRecord::default()
+            }),
+            blend: layer.blend.map(|blend| {
+                match blend {
+                    Blend::Cover => "cover",
+                    Blend::Add => "add",
+                    Blend::Screen => "screen",
+                    Blend::Multiply => "multiply",
+                }
+                .to_owned()
+            }),
+            opacity: layer.opacity.map(i64::from),
+            ..Self::default()
+        }
+    }
+}
+
 impl LayerSpec {
-    fn look(&self) -> LookRecord {
+    pub(crate) fn look(&self) -> LookRecord {
         LookRecord {
             blend: self.blend.clone(),
             opacity: self.opacity,
@@ -1133,8 +1160,8 @@ impl Aim {
 
 /// The ids of the layers the target's loop runs, bottom to top, while it runs
 /// the target's own stack; `None` otherwise — nothing runs, a firmware effect
-/// does, or a rule's effect over the whole device, which carries no layer
-/// (overlays are step 3's) — and only the file changes.
+/// does, or a rule's effect instead of it, which carries no layer — and only
+/// the file changes. What a rule draws over the stack changes nothing here.
 fn running(app: &AppHandle, aim: &Aim) -> Option<Vec<String>> {
     if crate::automations::interrupts(app, aim.device) {
         return None;
@@ -1144,22 +1171,40 @@ fn running(app: &AppHandle, aim: &Aim) -> Option<Vec<String>> {
         .layers_of(aim.device, aim.region())
 }
 
-/// Starts `planned` as layer `id` of the running target, in place of its
-/// namesake or on top. One that does not load leaves the stack as it was.
-fn start_live(app: &AppHandle, aim: &Aim, id: &str, planned: Planned) -> CmdResult<()> {
+/// `planned` with its effect's code, ready to start as layer `id`.
+fn layer_start(app: &AppHandle, id: &str, planned: Planned) -> CmdResult<LayerStart> {
     let start = crate::runtime::effect_start(
         app,
         &planned.effect,
         &serde_json::Value::Object(planned.params),
         planned.bindings,
     )?;
-    let effect = start.effect_id.clone();
-    let layer = LayerStart {
+    Ok(LayerStart {
         id: id.to_owned(),
         start,
         mask: planned.mask,
         look: planned.look,
-    };
+    })
+}
+
+/// What `rule` draws over `device`, ready to start: checked as any layer is
+/// ([`check_layer`]), on the whole device and with no stack of its own.
+pub(crate) fn rule_layer_start(
+    app: &AppHandle,
+    rule: &str,
+    layer: &RuleLayer,
+    library: &[EffectEntry],
+    device: &'static Layout,
+) -> CmdResult<LayerStart> {
+    let planned = check_layer(&layer.into(), library, &[], device, None)?;
+    layer_start(app, rule, planned)
+}
+
+/// Starts `planned` as layer `id` of the running target, in place of its
+/// namesake or on top. One that does not load leaves the stack as it was.
+fn start_live(app: &AppHandle, aim: &Aim, id: &str, planned: Planned) -> CmdResult<()> {
+    let layer = layer_start(app, id, planned)?;
+    let effect = layer.start.effect_id.clone();
     match app
         .state::<AppState>()
         .engine
@@ -1220,20 +1265,7 @@ pub(crate) fn starts(
     planned(settings, &library, device, target)
         .into_iter()
         .filter_map(|(id, planned)| {
-            let started = planned.and_then(|p| {
-                let start = crate::runtime::effect_start(
-                    app,
-                    &p.effect,
-                    &serde_json::Value::Object(p.params),
-                    p.bindings,
-                )?;
-                Ok(LayerStart {
-                    id: id.clone(),
-                    start,
-                    mask: p.mask,
-                    look: p.look,
-                })
-            });
+            let started = planned.and_then(|p| layer_start(app, &id, p));
             match started {
                 Ok(layer) => Some(layer),
                 // Its row says *nothing to light here*: no incident.

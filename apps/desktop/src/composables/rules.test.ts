@@ -13,11 +13,13 @@ import {
   holds,
   moved,
   readSimple,
+  ruleEffect,
   ruleValues,
   signalTrigger,
   switchedOn,
   validSignalName,
   whileItHolds,
+  withRuleEffect,
   withoutSettings,
   writeSimple,
 } from './rules'
@@ -99,10 +101,10 @@ describe('new rules', () => {
   it('offers the hourly clock and the night off as disabled examples', () => {
     const [hourly, night] = examples(KEYBOARD, names, false)
     expect(hourly.when).toEqual({ kind: 'cron', expr: '0 * * * *' })
-    expect(hourly.show.effect).toBe('shipped:Clock')
+    expect(hourly.show?.effect).toBe('shipped:Clock')
     expect(night.when).toEqual({ kind: 'cron', expr: '0 22 * * *' })
     expect(night.for.seconds).toBe(9 * 3600)
-    expect(night.show.effect).toBe('hardware:off')
+    expect(night.show?.effect).toBe('hardware:off')
     expect([hourly.enabled, night.enabled]).toEqual([false, false])
   })
 
@@ -110,7 +112,7 @@ describe('new rules', () => {
     expect(examples(KEYBOARD, names, false)).toHaveLength(2)
     const away = examples(KEYBOARD, names, true)[2]
     expect(away.when).toEqual({ kind: 'idle', minutes: 10 })
-    expect(away.show.effect).toBe('hardware:off')
+    expect(away.show?.effect).toBe('hardware:off')
     expect(away.enabled).toBe(false)
   })
 })
@@ -123,6 +125,30 @@ describe('expression', () => {
   })
 })
 
+describe('withRuleEffect', () => {
+  const { show: _, ...bare } = blankRule(KEYBOARD, 'x')
+  const look = { mask: { group: 'wasd' }, blend: 'cover' as const, opacity: 40 }
+  const layer = { effect: 'a', params: { speed: 2 }, bindings: { hue: 'signal:x' }, ...look }
+  const drawing: Rule = { ...bare, layer }
+
+  it('reads the effect and changes its settings, a layer staying where and how it draws', () => {
+    expect(ruleEffect(drawing)).toEqual(layer)
+    const slower = withRuleEffect(drawing, (e) => ({ ...e, params: { speed: 1 } }))
+    expect(slower.layer).toEqual({ ...layer, params: { speed: 1 } })
+    // Settings given back to the effect: no binding stays.
+    expect(withRuleEffect(drawing, withoutSettings).layer).toEqual({ effect: 'a', params: {}, ...look })
+    const showing = withRuleEffect(blankRule(KEYBOARD, 'x'), () => ({ effect: 'b', params: {} }))
+    expect(showing.show).toEqual({ effect: 'b', params: {} })
+    expect('layer' in showing).toBe(false)
+  })
+
+  it('shows a firmware effect, which cannot be a layer', () => {
+    const off = withRuleEffect(drawing, () => ({ effect: 'hardware:off', params: {} }))
+    expect(off.show).toEqual({ effect: 'hardware:off', params: {} })
+    expect('layer' in off).toBe(false)
+  })
+})
+
 describe('editable', () => {
   it('accepts a rule the tab built, and refuses what a hand edit turned into something else', () => {
     expect(editable(blankRule(KEYBOARD, 'shipped:Clock'))).toBe(true)
@@ -131,6 +157,15 @@ describe('editable', () => {
     expect(editable({ ...blankRule(KEYBOARD, 'x'), when: { kind: 'schedule', every: 60 } })).toBe(false)
     expect(editable({ ...blankRule(KEYBOARD, 'x'), when: { kind: 'idle' } })).toBe(false)
     expect(editable(null)).toBe(false)
+  })
+
+  it('accepts a rule with a layer, and refuses one with both or neither', () => {
+    const { show, ...bare } = blankRule(KEYBOARD, 'x')
+    expect(editable({ ...bare, layer: show })).toBe(true)
+    expect(editable({ ...bare, show: null, layer: show })).toBe(true)
+    expect(editable({ ...bare, show, layer: null })).toBe(true)
+    expect(editable({ ...bare, show, layer: show })).toBe(false)
+    expect(editable(bare)).toBe(false)
   })
 
   it('accepts a signal rule with or without `hold`, as Rust reads it', () => {

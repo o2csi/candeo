@@ -3120,6 +3120,9 @@ pub fn delete_effect(app: AppHandle, state: State<'_, AppState>, id: String) -> 
     store.check_deletable(&key)?;
     state.engine.stop_everywhere(&id);
     store.delete_effect(&key)?;
+    // A rule's layer may have been made from the file between the two lines
+    // above; from here on, none can be.
+    state.engine.stop_everywhere(&id);
 
     let mut settings = store.read_settings()?;
     if settings.forget_effect(&id) {
@@ -6420,21 +6423,34 @@ mod tests {
         };
         mirror("Preferences", &preferences);
         // A rule with every part present.
-        let rule: crate::automations::resolver::Rule = serde_json::from_value(serde_json::json!({
-            "id": "night", "name": "Night", "enabled": true,
-            "devices": [{ "vid": 5426, "pid": 658 }],
-            "when": { "kind": "cron", "expr": "0 22 * * *" },
-            "show": {
-                "effect": "hardware:off", "params": {},
-                "bindings": { "colour": "signal:status" }
-            },
-            "for": { "seconds": 32400 },
-            "game": "cs2"
-        }))
-        .expect("a rule");
-        mirror("Rule", &rule);
-        mirror("RuleShow", &rule.show);
+        let mut rule: crate::automations::resolver::Rule =
+            serde_json::from_value(serde_json::json!({
+                "id": "night", "name": "Night", "enabled": true,
+                "devices": [{ "vid": 5426, "pid": 658 }],
+                "when": { "kind": "cron", "expr": "0 22 * * *" },
+                "show": {
+                    "effect": "hardware:off", "params": {},
+                    "bindings": { "colour": "signal:status" }
+                },
+                "for": { "seconds": 32400 },
+                "game": "cs2"
+            }))
+            .expect("a rule");
+        mirror("RuleShow", rule.show.as_ref().expect("a show"));
         mirror("RuleDuration", &rule.lasts);
+        let layer: crate::automations::resolver::RuleLayer =
+            serde_json::from_value(serde_json::json!({
+                "effect": "shipped:Counter-Strike 2", "params": {},
+                "bindings": { "colour": "signal:status" },
+                "mask": { "group": "functionRow", "keys": ["29"] },
+                "blend": "cover", "opacity": 40
+            }))
+            .expect("a layer");
+        mirror("RuleLayer", &layer);
+        mirror("RuleMask", &layer.mask);
+        // A rule has one or the other; its type names both.
+        rule.layer = Some(layer);
+        mirror("Rule", &rule);
         let serialized = serde_json::to_value(&rule).expect("serialization");
         mirror("CronTrigger", &serialized["when"]);
         let idle = crate::automations::resolver::Trigger::Idle { minutes: 10 };
