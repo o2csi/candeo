@@ -40,6 +40,22 @@ app.config.errorHandler = (e, _instance, info) => {
   error('vue', `${info}: ${message(e, 'en')}`, e)
 }
 
+/**
+ * A file dropped on the window does nothing.
+ *
+ * `dragDropEnabled` is off in `tauri.conf.json`: on Windows, Tauri's own handler
+ * takes every drag, and the grips that put rules and layers in order never see
+ * theirs. Without that handler, the webview opens a dropped file in place of the
+ * application.
+ */
+for (const type of ['dragover', 'drop'] as const) {
+  window.addEventListener(type, (e) => {
+    if (!e.dataTransfer?.types.includes('Files')) return
+    e.preventDefault()
+    e.dataTransfer.dropEffect = 'none'
+  })
+}
+
 // The language and the theme first, so that the window does not show English or
 // the other theme for a moment before switching. If Rust cannot answer, English
 // and the system's theme: the window must still open.
