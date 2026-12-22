@@ -6806,6 +6806,31 @@ mod tests {
         out
     }
 
+    /// Ended while a frame renders, an overlay is not in that frame.
+    #[test]
+    fn an_overlay_ended_during_a_frame_is_not_in_it() {
+        let engine = Engine::default();
+        let red = covering("red", solid("red", [200, 0, 0]), mask_group("wasd"));
+        want(&engine, FIRST, &[&red]);
+        // Half of the time a frame may take: long enough to land inside one.
+        let slow = "export default { render({ frame }) {
+            const until = Date.now() + 100
+            while (Date.now() < until) {}
+            frame.fill({ r: 0, g: 0, b: 200 })
+        } }";
+        let out = Arc::new(Output::default());
+        start_stack(&engine, FIRST, layout(), &out, based(effect("slow", slow)));
+        let w = key_at(0x11);
+        wait_for("the overlay was not drawn", || colour(&out, w).r == 200);
+        next_frames(&out, 1);
+        std::thread::sleep(Duration::from_millis(40));
+        out.first.lock().unwrap().clear();
+        engine.overlays().clear(FIRST);
+        wait_for("too few frames", || !out.first.lock().unwrap().is_empty());
+        assert_eq!(out.first.lock().unwrap()[0][w], Rgb::new(0, 0, 200));
+        engine.stop(FIRST);
+    }
+
     /// Stopped with nothing in its place, a loop leaves its stacks alone on the
     /// device, even one that takes ten frames a second. With a layer left, the
     /// loop goes on, the overlay with it.
@@ -6892,6 +6917,16 @@ mod tests {
                 .all(|&c| c == Rgb::default())
         });
         assert!(!red.drawn());
+        engine.stop(FIRST);
+
+        // Without a rule too, the last effect gone leaves nothing lit.
+        want(&engine, FIRST, &[]);
+        let out = start_paced(&engine, based(solid("blue", [0, 0, 200])));
+        wait_for("nothing was drawn", || colour(&out, key_at(0x11)).b == 200);
+        engine.stop_base(FIRST, None);
+        wait_for("its colours stayed", || {
+            colour(&out, key_at(0x11)) == Rgb::default()
+        });
         engine.stop(FIRST);
     }
 
