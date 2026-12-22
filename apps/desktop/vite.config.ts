@@ -1,16 +1,37 @@
 import { defineConfig } from "vite";
 import vue from "@vitejs/plugin-vue";
 // @ts-expect-error type error without @types/node package
+import { execFileSync } from "node:child_process";
+// @ts-expect-error type error without @types/node package
+import { readFileSync } from "node:fs";
+// @ts-expect-error type error without @types/node package
 import process from "node:process";
 const host = process.env.TAURI_DEV_HOST;
+
+/**
+ * What the window title says is running: the version, then the commit it was
+ * built from. A release is one commit, its tag: the release workflow sets
+ * `CANDEO_RELEASE`, and the version is enough. Without git, the version alone.
+ */
+function build(): string {
+  const { version } = JSON.parse(readFileSync("src-tauri/tauri.conf.json", "utf8"));
+  if (process.env.CANDEO_RELEASE) return version;
+  try {
+    const commit = execFileSync("git", ["rev-parse", "--short", "HEAD"], { encoding: "utf8" });
+    return `${version} · ${commit.trim()}`;
+  } catch {
+    return version;
+  }
+}
 
 // https://vite.dev/config/
 export default defineConfig(() => ({
   plugins: [vue()],
 
-  // vue-i18n's bundler build reads these flags: the Composition API only, no
+  // `__BUILD__` is ours. vue-i18n's bundler build reads the other flags: the Composition API only, no
   // devtools hook in production.
   define: {
+    __BUILD__: JSON.stringify(build()),
     __VUE_I18N_FULL_INSTALL__: true,
     __VUE_I18N_LEGACY_API__: false,
     __INTLIFY_PROD_DEVTOOLS__: false,
