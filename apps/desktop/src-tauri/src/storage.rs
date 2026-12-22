@@ -2039,17 +2039,19 @@ impl Store {
                 let Some(record) = self.read_cache(&key) else {
                     continue;
                 };
+                let old = record.format < CACHE_FORMAT;
                 // Read only for a record that may be out of date.
                 let ours = shipped.get(&key.name).cloned().flatten();
                 let ours = ours.filter(|h| source == Source::Shipped && *h != record.hash);
-                if record.format >= CACHE_FORMAT && ours.is_none() {
+                if !old && ours.is_none() {
                     continue;
                 }
                 let Ok(bytes) = fs::read(self.source_path(&key)) else {
                     continue;
                 };
                 let hash = sha256_hex(&bytes);
-                if hash != record.hash && ours.as_ref() != Some(&hash) {
+                let updated = ours.as_ref() == Some(&hash);
+                if !updated && !(old && hash == record.hash) {
                     continue;
                 }
                 let written = compile_record(&hash, &bytes).and_then(|fresh| {
@@ -3755,8 +3757,10 @@ mod tests {
 
         fs::write(shipped_dir(&tmp).join("Livré.ts"), solid_effect("ff0000")).unwrap();
         assert_eq!(store.recompile_cache(), 0);
-        let state = &store.list_effects().unwrap()[0].state;
-        assert_eq!(*state, EffectState::Stale);
+        let changed = store.list_effects().unwrap().remove(0);
+        assert_eq!(changed.state, EffectState::Stale);
+        store.compile_effect(&livre, &changed.hash).unwrap();
+        assert_eq!(store.recompile_cache(), 0, "compiled already");
     }
 
     /// An old record of a file changed since describes no file any more: it

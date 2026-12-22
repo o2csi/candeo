@@ -1256,9 +1256,9 @@ fn follow_mask(app: &AppHandle, settings: &Settings, id: &str) {
     });
 }
 
-/// Starts the layers left out of a running stack because `effect` was not
-/// compiled: called once it is, as for the applied effect
-/// ([`crate::runtime::resume_waiting`]).
+/// Starts the layers of `effect` that a running stack lacks, now that it is
+/// compiled: those left out because it was not, and those the version before
+/// kept from starting.
 pub(crate) fn resume_waiting(app: &AppHandle, settings: &Settings, effect: &str) {
     start_again(app, settings, |layer, running| {
         layer.spec.effect == effect && !running.contains(&layer.id)
