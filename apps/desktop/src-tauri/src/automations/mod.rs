@@ -386,8 +386,8 @@ impl Automations {
     }
 
     /// `occurrence` as the device's list holds it: the overlay there already
-    /// when its rule's layer did not change, a new one otherwise, or none yet
-    /// when the library could not be read. `None`, with why in the log, for one
+    /// when its rule's layer did not change and its run goes on, a new one
+    /// otherwise, or none yet when the library could not be read. `None`, with why in the log, for one
     /// that cannot start.
     #[allow(clippy::too_many_arguments)]
     fn list(
@@ -403,7 +403,8 @@ impl Automations {
         let name = name_of(rules, &occurrence.rule);
         let same = current
             .iter()
-            .find(|l| l.occurrence.rule == occurrence.rule && l.occurrence.what == occurrence.what);
+            .find(|l| l.occurrence.rule == occurrence.rule && l.occurrence.what == occurrence.what)
+            .filter(|l| continues(occurrence.since, l.occurrence.until));
         // A try is another occurrence, not the next one of the run.
         let continued = same.is_some_and(|same| {
             let (before, after) = (&same.occurrence, &occurrence);
@@ -1561,6 +1562,34 @@ pub(crate) mod tests {
         assert_eq!(desk.read, ["a"]);
         desk.resume();
         assert!(desk.listed().is_empty());
+    }
+
+    /// Every second for a second is one run, whose end nobody knows. The next
+    /// hour, reached with no tick between, as after the computer slept, is
+    /// another: its effect starts again and its end is known.
+    #[test]
+    fn an_overlay_starts_again_with_another_run() {
+        let mut rule = drawing("a");
+        rule.when = resolver::Trigger::Cron {
+            expr: "0 * * * *".into(),
+        };
+        let mut desk = Desk::new(vec![rule]);
+        desk.tick();
+        assert_eq!(desk.read, ["a"]);
+        assert_eq!(desk.status().overlays[0].until, Some(5_000));
+
+        desk.now = 3_600_000;
+        desk.tick();
+        assert_eq!(desk.read, ["a"]);
+        assert_eq!(desk.status().overlays[0].until, Some(3_605_000));
+
+        desk.rules[0].when = resolver::Trigger::Cron {
+            expr: "* * * * * *".into(),
+        };
+        desk.tick();
+        desk.tick();
+        assert!(desk.read.is_empty());
+        assert_eq!(desk.status().overlays[0].until, None);
     }
 
     /// A rule corrected on the same held signal is worth another try, and one
