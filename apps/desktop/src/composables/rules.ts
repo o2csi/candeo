@@ -212,7 +212,6 @@ export function editable(rule: unknown): rule is Rule {
   return (
     typeof r.id === 'string' &&
     Array.isArray(r.devices) &&
-    r.devices.every((d) => typeof d?.vid === 'number' && typeof d.pid === 'number') &&
     typeof r.when === 'object' &&
     r.when !== null &&
     ((r.when.kind === 'cron' && typeof r.when.expr === 'string') ||

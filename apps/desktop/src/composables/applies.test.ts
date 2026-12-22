@@ -74,6 +74,7 @@ describe('choosing devices', () => {
       'ring',
     ])
     expect(listedDevices(named, [a, away, away], [])).toHaveLength(3)
+    expect(listedDevices(named, [a, { vid: 1 } as typeof a], [])).toHaveLength(2)
     expect(listedDevices(named, [a, away], [])[2]).toEqual({ ...away, name: '0001:0002' })
   })
 })

@@ -59,7 +59,8 @@ const sameDevice = (a: DeviceRef, b: DeviceRef) => a.vid === b.vid && a.pid === 
 /**
  * The devices a picker lists: those `offered`, then those chosen and offered no
  * more, a device released since or one the effect does not suit, so that they
- * can be taken away. `known` names them; one it does not know shows its numbers.
+ * can be taken away. `known` names them; one it does not know shows its numbers,
+ * and one without them, from a file edited by hand, is left out.
  */
 export function listedDevices(
   offered: readonly (DeviceRef & { name: string })[],
@@ -67,8 +68,9 @@ export function listedDevices(
   known: readonly (DeviceRef & { name: string })[],
 ): (DeviceRef & { name: string })[] {
   const hex = (n: number) => n.toString(16).padStart(4, '0')
-  const lost = chosen.filter(
-    (c, i) => !offered.some((o) => sameDevice(o, c)) && chosen.findIndex((d) => sameDevice(d, c)) === i,
+  const readable = chosen.filter((c) => typeof c?.vid === 'number' && typeof c.pid === 'number')
+  const lost = readable.filter(
+    (c, i) => !offered.some((o) => sameDevice(o, c)) && readable.findIndex((d) => sameDevice(d, c)) === i,
   )
   return [
     ...offered.map(({ vid, pid, name }) => ({ vid, pid, name })),
