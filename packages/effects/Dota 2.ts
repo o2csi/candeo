@@ -1,8 +1,8 @@
 import { BLACK, defineEffect, mix } from '@candeo/effects-api'
 
 // What Dota 2 says of your hero, once connected in the Games tab
-// (`docs/design/game-state-integration.md`): health on the number row, mana on
-// the function row, the day or the night under them, a stun flickering yellow,
+// (`docs/design/game-state-integration.md`): health on the number keys, mana on
+// the function keys, the day or the night under them, a stun flickering yellow,
 // smoke dimming everything, and the keyboard breathing red while you wait to
 // respawn. Before the game says anything, both bars glow faintly: waiting, not
 // broken.
@@ -51,17 +51,30 @@ export default defineEffect({
     const low = params.healthLow ?? HEALTH_LOW
     const ground = daytime === 'day' ? (params.day ?? DAY) : daytime === 'night' ? (params.night ?? NIGHT) : BLACK
 
-    // The two top rows carry the bars: the function row, then the numbers.
-    const rows = [...new Set(layout.keys.map((key) => key.row))].sort((a, b) => a - b)
-    const bars = new Map()
-    bars.set(rows[0], { level: mana, colour: params.mana ?? MANA })
-    if (rows.length > 1) {
-      bars.set(rows[1], { level: health, colour: health === null ? full : mix(low, full, health) })
+    // The keys highest on the keyboard carry the bars: the function keys, then
+    // the numbers under them. By where they sit, not by how the board is wired:
+    // some keyboards put keys of one line on several wiring rows.
+    const lines = new Map()
+    let top = -Infinity
+    for (const key of [...layout.keys].sort((a, b) => a.y - b.y)) {
+      if (key.y - top >= key.h / 2) {
+        top = key.y
+        lines.set(lines.size, [])
+      }
+      lines.get(lines.size - 1).push(key)
     }
-    const inRow = new Map()
-    for (const key of [...layout.keys].sort((a, b) => a.col - b.col)) {
-      inRow.set(key.row, [...(inRow.get(key.row) ?? []), key.index])
-    }
+    const bars = [
+      { level: mana, colour: params.mana ?? MANA },
+      { level: health, colour: health === null ? full : mix(low, full, health) },
+    ]
+    const lit = new Map()
+    bars.forEach((bar, i) => {
+      const keys = [...(lines.get(i) ?? [])].sort((a, b) => a.x - b.x)
+      keys.forEach((key, at) => {
+        const on = bar.level !== null && (at + 1) / keys.length <= bar.level
+        lit.set(key.index, on ? bar.colour : mix(ground, bar.colour, 0.08))
+      })
+    })
 
     const breath = 0.2 + 0.5 * (0.5 + 0.5 * Math.sin(time * Math.PI))
     const flicker = 0.5 + 0.5 * Math.sin(time * Math.PI * 12)
@@ -70,13 +83,7 @@ export default defineEffect({
       if (dead) {
         colour = mix(BLACK, params.dead ?? DEAD, breath)
       } else {
-        const bar = bars.get(key.row)
-        if (bar) {
-          const row = inRow.get(key.row) ?? []
-          const at = (row.indexOf(key.index) + 1) / row.length
-          const lit = bar.level !== null && at <= bar.level
-          colour = lit ? bar.colour : mix(ground, bar.colour, 0.08)
-        }
+        colour = lit.get(key.index) ?? ground
         if (stunned) colour = mix(colour, params.stun ?? STUN, 0.3 + 0.4 * flicker)
       }
       if (smoked) colour = mix(colour, SMOKE, 0.5)
