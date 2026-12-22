@@ -2057,6 +2057,7 @@ const stackRows = computed<Array<StackRowView | { kind: 'removed' }>>(() => {
       swatch: swatchOf(effect),
       state: rowState(engine, positions),
       position: item.position,
+      fixed: library.value.some((e) => e.id === l.effect && e.game != null),
     }
   })
 })

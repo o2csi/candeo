@@ -411,6 +411,22 @@ export interface StackRowView {
   state: RowState
   /** 1 for the layer just over the base. */
   position: number
+  /** A game's effect, kept from before rules drew it: it keeps its place, and can be removed. */
+  fixed: boolean
+}
+
+/**
+ * Whether the layer at `from` can go to `to`: both exist, and no fixed one is
+ * between them, ends included, which would lose its place.
+ */
+export function canMove(
+  layers: ReadonlyArray<Pick<StackRowView, 'position' | 'fixed'>>,
+  from: number,
+  to: number,
+): boolean {
+  const [low, high] = from < to ? [from, to] : [to, from]
+  const crossed = layers.filter((l) => l.position >= low && l.position <= high)
+  return low >= 1 && high <= layers.length && crossed.every((l) => !l.fixed)
 }
 
 /** A saved layer in the gallery, as the view words it for `SavedLayers`. */

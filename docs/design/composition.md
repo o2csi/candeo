@@ -314,7 +314,8 @@ top of what runs, for as long as it is under way, and takes it away after:
   function and number keys, where the games' effects draw their bars, when every
   keyboard it goes to has both groups, and replaces the lighting otherwise. A rule
   made before is left as it is. A game's effect is not offered as a layer: it would
-  show out of a match too.
+  show out of a match too. One already in a stack keeps its place, and can only be
+  removed.
 
 **In the file, an overlay rule carries `layer` instead of `show`**, never both. Its
 `mask`, `blend` and `opacity` are a layer's (§3.1), with nothing its opacity
