@@ -1251,10 +1251,31 @@ pub(crate) fn starts(
 /// saved mask `id`, on every device; one it no longer lights anything for
 /// there stops (`layers-ui.md` §5.4).
 fn follow_mask(app: &AppHandle, settings: &Settings, id: &str) {
+    start_again(app, settings, |layer, _| {
+        names_mask(layer.spec.mask.as_ref(), id)
+    });
+}
+
+/// Starts the layers left out of a running stack because `effect` was not
+/// compiled: called once it is, as for the applied effect
+/// ([`crate::runtime::resume_waiting`]).
+pub(crate) fn resume_waiting(app: &AppHandle, settings: &Settings, effect: &str) {
+    start_again(app, settings, |layer, running| {
+        layer.spec.effect == effect && !running.contains(&layer.id)
+    });
+}
+
+/// Starts, over every stack running, the layers `which` picks, given those
+/// already there; one that cannot start any more stops.
+fn start_again(
+    app: &AppHandle,
+    settings: &Settings,
+    which: impl Fn(&LayerRecord, &[String]) -> bool,
+) {
     let library = match crate::storage::store(app).and_then(|s| s.list_effects()) {
         Ok(library) => library,
         Err(e) => {
-            tracing::warn!("layers not given their new mask: {e}");
+            tracing::warn!("layers not started again: {e}");
             return;
         }
     };
@@ -1281,11 +1302,7 @@ fn follow_mask(app: &AppHandle, settings: &Settings, id: &str) {
         let Some(running_now) = running(app, &aim) else {
             continue;
         };
-        for layer in stack
-            .stack
-            .iter()
-            .filter(|l| names_mask(l.spec.mask.as_ref(), id))
-        {
+        for layer in stack.stack.iter().filter(|l| which(l, &running_now)) {
             let started = check_layer(&layer.spec, &library, &settings.saved_masks, layout, target)
                 .and_then(|planned| start_live(app, &aim, &layer.id, planned));
             if let Err(e) = started {
@@ -1294,7 +1311,7 @@ fn follow_mask(app: &AppHandle, settings: &Settings, id: &str) {
                         .engine
                         .stop_layer(device, aim.region(), &layer.id);
                 }
-                tracing::info!(device = %device, region = aim.region(), layer = layer.id, "layer stopped with its mask: {e}");
+                tracing::info!(device = %device, region = aim.region(), layer = layer.id, "layer not started again: {e}");
             }
         }
         order_live(app, &aim, settings);

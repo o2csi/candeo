@@ -3858,7 +3858,7 @@ fn regions_to_resume(
 }
 
 /// Resumes, on every open device, `effect` if it is the one applied there, or
-/// on one of its regions: called once it is compiled.
+/// on one of its regions, and the layers running it: called once it is compiled.
 pub(crate) fn resume_waiting(app: &AppHandle, effect: &str) {
     let Ok(settings) = crate::storage::store(app).and_then(|s| s.read_settings()) else {
         return;
@@ -3871,6 +3871,7 @@ pub(crate) fn resume_waiting(app: &AppHandle, effect: &str) {
             resume_applied(app, device);
         }
     }
+    crate::layers::resume_waiting(app, &settings, effect);
 }
 
 /// The parameters as the loop reads them.
