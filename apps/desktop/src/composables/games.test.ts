@@ -100,6 +100,7 @@ describe('games', () => {
     for (const make of [withNewGameRule, withGameConnected]) {
       expect(make(rules, 'cs2', 'While playing', null, [])).toBe(rules)
       expect(make(rules, 'cs2', 'While playing', { ...onFull, devices: [] }, [])).toBe(rules)
+      expect(make(rules, 'cs2', 'While playing', { ...onFull, effect: '' }, [full])).toBe(rules)
     }
   })
 
@@ -131,7 +132,7 @@ describe('games', () => {
 
   it('keeps the place, the name and the trigger when its devices or its effect change', () => {
     const { show, ...rest } = changed
-    const layer = { ...show!, mask: topKeys, blend: 'cover' as const, opacity: 40 }
+    const layer = { ...show!, mask: { group: 'wasd' }, blend: 'cover' as const, opacity: 40 }
     const rule: Rule = { ...rest, layer }
     const devices = [{ vid: 3, pid: 4 }]
     const change = (effect: string) =>

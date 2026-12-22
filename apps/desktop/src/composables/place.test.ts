@@ -112,6 +112,7 @@ describe('place', () => {
       layered({ mask: { group: 'functionRow', keys: ['29'] } }),
       layered({ mask: { group: 'keypad' } }),
       layered({ mask: { keys: ['29', '02'] } }),
+      layered({ mask: { group: 'wasd', region: 'lid' } as RuleLayer['mask'] }),
       layered({ mask: topKeys, blend: 'glow' as RuleLayer['blend'] }),
     ]
     for (const rule of kept) {
@@ -121,6 +122,7 @@ describe('place', () => {
       const edited = withRuleEffect(rule, (e) => ({ ...e, params: { size: 3 } }))
       expect(edited.layer).toEqual({ ...rule.layer, params: { size: 3 } })
     }
+    expect(withPlace(clock, 'byHand')).toBe(clock)
   })
 
   it('knows the function and number keys in any order and case', () => {
