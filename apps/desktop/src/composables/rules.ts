@@ -339,11 +339,12 @@ export function moved<T>(list: readonly T[], from: number, to: number): T[] {
  */
 export function ruleValues(
   manifest: Pick<EffectManifest, 'params'> | undefined,
-  kept: EffectParams,
+  // Absent from a rule written by hand, whose effect keeps its own values.
+  kept: EffectParams | undefined,
 ): EffectParams {
   if (!manifest) return {}
   const values = startingParams(manifest)
-  for (const [id, value] of Object.entries(kept)) {
+  for (const [id, value] of Object.entries(kept ?? {})) {
     if (manifest.params && id in manifest.params) values[id] = value
   }
   return values
