@@ -83,7 +83,7 @@ chrono = { version = "0.4", default-features = false, features = ["clock", "std"
 # fields or six with seconds, found backwards from now across daylight-saving
 # changes. One trigger that says "the hour", "weekdays at 9" and "at 22:00", rather
 # than a schedule of our own grown one option at a time.
-croner = "4"
+croner = "5"
 # The signals API (#108): a blocking HTTP server in a thread of its own, since
 # nothing else in the application runs on an async runtime; the interfaces it
 # may listen on; and the token's randomness. See `src/signals/`.
