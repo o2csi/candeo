@@ -39,10 +39,11 @@ export function ruleLines(
 ): RuleLine[] {
   return rules
     .filter(editable)
-    .filter((r) => r.layer && switchedOn(r))
-    .filter((r) => r.devices.some((d) => d.vid === device.vid && d.pid === device.pid))
-    .map((rule) => {
-      const listed = overlays.find((o) => o.rule === rule.id)
+    .filter((r) => r.layer && r.devices.some((d) => d.vid === device.vid && d.pid === device.pid))
+    .map((rule) => ({ rule, listed: overlays.find((o) => o.rule === rule.id) }))
+    // One switched off shows while it is tried.
+    .filter(({ rule, listed }) => switchedOn(rule) || listed)
+    .map(({ rule, listed }) => {
       return {
         rule,
         name: rule.name || effectName(ruleEffect(rule).effect),

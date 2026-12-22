@@ -52,8 +52,8 @@ const dragging = ref<string | null>(null)
 const layers = computed(() => props.rows.filter((r): r is StackRowView => r.kind === 'layer'))
 const layerCount = () => layers.value.length
 
-/** Whether a layer can trade effects with the base: a fixed one keeps its own. */
-const swaps = (layer: StackRowView) => props.baseSwappable && !layer.fixed
+/** Whether a layer can trade effects with the base: no fixed one from the base up to it. */
+const swaps = (layer: StackRowView) => props.baseSwappable && canMove(layers.value, 1, layer.position)
 
 function isSelected(selection: Selection): boolean {
   return sameSelection(selection, props.selection)

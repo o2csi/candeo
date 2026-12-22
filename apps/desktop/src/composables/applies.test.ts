@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { applies, devicesFor, offeredFor, wants } from './applies'
+import { applies, devicesFor, offeredFor, wants, withDeviceToggled } from './applies'
 
 const keyboard = { lights: 'keys' as const, capabilities: ['matrix', 'geometry'] }
 const zones = { lights: 'zones' as const, capabilities: ['geometry'] }
@@ -49,5 +49,18 @@ describe('pickers', () => {
     expect(names(devicesFor(wants(clock), [ring], [board, ring]))).toEqual(['board'])
     expect(names(devicesFor(wants(pulse), [ring], [board, ring]))).toEqual(['ring'])
     expect(names(devicesFor(null, [ring], [board, ring]))).toEqual(['ring'])
+  })
+})
+
+describe('choosing devices', () => {
+  const [a, away, c] = [1, 2, 3].map((pid) => ({ vid: 1, pid }))
+
+  it('keeps one that Candeo no longer controls', () => {
+    expect(withDeviceToggled([a, away], [a, c], c)).toEqual([a, away, c])
+    expect(withDeviceToggled([a, away, c], [a, c], a)).toEqual([away, c])
+  })
+
+  it('leaves at least one of those offered', () => {
+    expect(withDeviceToggled([a, away], [a, c], a)).toBeNull()
   })
 })

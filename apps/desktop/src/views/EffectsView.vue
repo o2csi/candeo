@@ -721,8 +721,11 @@ const selectedEffect = computed<Choice | null>(() => {
   const found = choices.value.find((c) => c.id === chosenEffect.value)
   if (found) return found
   // The base falls back on the first effect; a new layer waits for one to be
-  // chosen (*Choose an effect*), and a layer runs the effect it names.
-  return selection.value.kind === 'base' ? (choices.value[0] ?? null) : null
+  // chosen (*Choose an effect*), and a layer runs the effect it names, a game's
+  // included with games off.
+  if (selection.value.kind === 'base') return choices.value[0] ?? null
+  const entry = selection.value.kind === 'layer' && library.value.find((e) => e.id === chosenEffect.value)
+  return entry ? fromEntry(entry) : null
 })
 
 /** The effects column's body, to bring the selected entry into view. */
@@ -3527,16 +3530,15 @@ onBeforeUnmount(() => {
         :saveable="canSaveLayer"
         @save="dialog = { kind: 'layer' }"
       >
-        <!-- What concerns the base alone: the device's loop, and a rule interrupting it. -->
-        <template v-if="selection.kind === 'base'" #actions>
+        <template #actions>
           <!--
             Stops the **device**'s loop, not the selected effect's: it is the one
-            that writes, whatever effect is being watched.
+            that writes, whatever effect is being watched. The base's alone.
           -->
-          <button v-if="runningHere" type="button" class="ghost" :disabled="working" @click="halt">
+          <button v-if="selection.kind === 'base' && runningHere" type="button" class="ghost" :disabled="working" @click="halt">
             {{ t('effects.stop') }}
           </button>
-          <!-- A rule interrupts the device, or draws over it: the gesture that ends it now. -->
+          <!-- A rule interrupts the device, or draws over it: the gesture that ends it now, whatever row is selected. -->
           <button
             v-if="status?.interruption || status?.overlays?.length"
             type="button"
@@ -3546,10 +3548,13 @@ onBeforeUnmount(() => {
           >
             {{ t('effects.resume') }}
           </button>
-        </template>
-        <!-- A layer from before games had a rule of their own shows out of a match too. -->
-        <template v-else-if="selection.kind === 'layer' && selectedEffect?.game" #actions>
-          <button type="button" class="ghost" @click="router.push({ name: 'games' })">
+          <!-- A layer from before games had a rule of their own shows out of a match too. -->
+          <button
+            v-if="selection.kind === 'layer' && selectedEffect?.game && valveGames"
+            type="button"
+            class="ghost"
+            @click="router.push({ name: 'games' })"
+          >
             {{ t('layers.card.duringMatch') }}
           </button>
         </template>

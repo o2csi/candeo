@@ -48,7 +48,7 @@ function sameKeys(a: readonly unknown[], b: readonly string[]): boolean {
 function placeOfMask(mask: RuleMask | null | undefined): Place {
   if (!mask) return 'whole'
   const { group, keys = [], ...others } = mask
-  if (group === undefined || Object.keys(others).length > 0) return 'byHand'
+  if (group === undefined || !Array.isArray(keys) || Object.keys(others).length > 0) return 'byHand'
   if (keys.length === 0) return isKeyGroup(group) ? `group:${group}` : 'byHand'
   return group === TOP_KEYS.group && sameKeys(keys, TOP_KEYS.keys!) ? 'topKeys' : 'byHand'
 }

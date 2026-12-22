@@ -41,7 +41,7 @@ import {
   type SignalTrigger,
 } from '../api/candeo'
 import { message } from '../api/journal'
-import type { DeviceInfo, LayoutInfo } from '../api/types'
+import type { DeviceInfo, DeviceRef, LayoutInfo } from '../api/types'
 import DaysChip from '../components/DaysChip.vue'
 import DevicesChip from '../components/DevicesChip.vue'
 import DurationChip from '../components/DurationChip.vue'
@@ -306,8 +306,8 @@ function typeExpression(index: number, event: Event): void {
 
 const deviceKey = (d: { vid: number; pid: number }) => `${d.vid}:${d.pid}`
 
-function chooseDevices(index: number, chosen: readonly DeviceInfo[]): void {
-  update(index, (r) => ({ ...r, devices: chosen.map(({ vid, pid }) => ({ vid, pid })) }))
+function chooseDevices(index: number, devices: DeviceRef[]): void {
+  update(index, (r) => ({ ...r, devices }))
 }
 
 function chooseEffect(index: number, event: Event): void {

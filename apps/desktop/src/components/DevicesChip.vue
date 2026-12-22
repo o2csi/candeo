@@ -13,6 +13,7 @@
 import { computed } from 'vue'
 
 import type { DeviceInfo, DeviceRef } from '../api/types'
+import { withDeviceToggled } from '../composables/applies'
 import { ids } from '../composables/devicesPage'
 import { t } from '../i18n'
 
@@ -24,7 +25,7 @@ const props = defineProps<{
   disabled?: boolean
 }>()
 
-const emit = defineEmits<{ change: [devices: DeviceInfo[]] }>()
+const emit = defineEmits<{ change: [devices: DeviceRef[]] }>()
 
 const picked = computed(() => props.devices.filter((d) => props.chosen.some((c) => ids(c) === ids(d))))
 
@@ -37,10 +38,8 @@ const text = computed(() => {
 })
 
 function toggle(device: DeviceInfo): void {
-  const next = picked.value.some((d) => ids(d) === ids(device))
-    ? picked.value.filter((d) => ids(d) !== ids(device))
-    : [...picked.value, device]
-  if (next.length) emit('change', next)
+  const next = withDeviceToggled(props.chosen, props.devices, device)
+  if (next) emit('change', next)
 }
 </script>
 

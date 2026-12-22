@@ -5,6 +5,8 @@
  * in Rust, which the tray reads.
  */
 
+import type { DeviceRef } from '../api/types'
+
 /** What an effect says of where it goes. */
 export interface Wants {
   /** `keys`, `zones`, or `all`. */
@@ -50,6 +52,22 @@ export function offeredFor<E extends Parameters<typeof wants>[0] & { id: string 
   chosen?: string,
 ): E[] {
   return effects.filter((e) => e.id === chosen || devices.every((d) => applies(wants(e), d)))
+}
+
+/**
+ * The devices chosen once one of those `offered` is ticked, or unticked. One
+ * chosen and not offered, a device Candeo no longer controls, stays: nobody
+ * touched it. `null` when none of those offered would be left.
+ */
+export function withDeviceToggled(
+  chosen: readonly DeviceRef[],
+  offered: readonly DeviceRef[],
+  { vid, pid }: DeviceRef,
+): DeviceRef[] | null {
+  const same = (a: DeviceRef) => a.vid === vid && a.pid === pid
+  if (!chosen.some(same)) return [...chosen, { vid, pid }]
+  const left = chosen.filter((c) => !same(c))
+  return left.some((c) => offered.some((o) => o.vid === c.vid && o.pid === c.pid)) ? left : null
 }
 
 /**

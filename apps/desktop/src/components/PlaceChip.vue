@@ -38,9 +38,14 @@ const drawings = computed(() =>
 const chip = ref<HTMLDetailsElement | null>(null)
 /** A choice right under the window's edge is brought into view when it opens. */
 const open = ref(false)
-watch(open, (now) => {
-  if (now) chip.value?.querySelector('.choice')?.scrollIntoView({ block: 'nearest' })
-})
+watch(
+  open,
+  (now) => {
+    if (now) chip.value?.querySelector('.choice')?.scrollIntoView({ block: 'nearest' })
+  },
+  // The choice is mounted by the same change.
+  { flush: 'post' },
+)
 </script>
 
 <template>

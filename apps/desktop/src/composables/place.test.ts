@@ -114,6 +114,7 @@ describe('place', () => {
     const kept = [
       layered({ mask: { group: 'functionRow', keys: ['29'] } }),
       layered({ mask: { group: 'functionRow', keys: [29] as unknown as string[] } }),
+      layered({ mask: { group: 'functionRow', keys: null } as unknown as RuleLayer['mask'] }),
       layered({ mask: { group: 'keypad' } }),
       layered({ mask: { keys: ['29', '02'] } }),
       layered({ mask: { group: 'wasd', region: 'lid' } as RuleLayer['mask'] }),

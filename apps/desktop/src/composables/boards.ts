@@ -58,6 +58,8 @@ export function useBoards() {
 /**
  * What masks set by hand light, each on its keyboard, `null` until Rust
  * answered; an entry with nothing to ask is `null` too. No mask is every light.
+ * Asked again only when a mask or a keyboard changes, not each time a view reads
+ * the engine's status.
  */
 export function useHandMask(
   asked: () => ReadonlyArray<{ mask: RuleMask | null | undefined; board: Board } | null>,
@@ -65,9 +67,12 @@ export function useHandMask(
   const lit = ref<ReadonlyArray<readonly number[] | null>>([])
   let latest = 0
   watch(
-    asked,
-    async (now) => {
+    () => JSON.stringify(asked().map((a) => a && [a.board.vid, a.board.pid, a.board.layout !== null, a.mask])),
+    async () => {
+      const now = asked()
       const mine = ++latest
+      // What was lit belongs to other masks or keyboards.
+      lit.value = []
       const answers = await Promise.all(
         now.map((a) => {
           if (!a) return null

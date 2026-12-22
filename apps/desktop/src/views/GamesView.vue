@@ -26,7 +26,7 @@ import {
   type Rule,
 } from '../api/candeo'
 import { message } from '../api/journal'
-import type { DeviceInfo } from '../api/types'
+import type { DeviceInfo, DeviceRef } from '../api/types'
 import DevicesChip from '../components/DevicesChip.vue'
 import FailureNote from '../components/FailureNote.vue'
 import PlacePicker from '../components/PlacePicker.vue'
@@ -205,14 +205,17 @@ function ruleDevices(rule: Rule): DeviceInfo[] {
   return controlled.value.filter((d) => rule.devices.some((r) => r.vid === d.vid && r.pid === d.pid))
 }
 
-function setEffect(game: GameView, rule: Rule, effect: string): Promise<void> {
-  return change(game, (r) =>
-    playingOn(r, { effect, devices: refs(whereItGoes(effect, ruleDevices(rule))) }),
-  )
+function setEffect(game: GameView, effect: string): Promise<void> {
+  return change(game, (r) => {
+    const here = ruleDevices(r)
+    // A device Candeo no longer controls stays in the rule: nobody touched it.
+    const away = r.devices.filter((d) => !here.some((h) => h.vid === d.vid && h.pid === d.pid))
+    return playingOn(r, { effect, devices: [...away, ...refs(whereItGoes(effect, here))] })
+  })
 }
 
-function setDevices(game: GameView, devices: DeviceInfo[]): Promise<void> {
-  return change(game, (r) => playingOn(r, { effect: ruleEffect(r).effect, devices: refs(devices) }))
+function setDevices(game: GameView, devices: DeviceRef[]): Promise<void> {
+  return change(game, (r) => playingOn(r, { effect: ruleEffect(r).effect, devices }))
 }
 
 /** Shows the rule for a moment, as in Automations, once what was just changed is saved. */
@@ -310,7 +313,7 @@ onBeforeUnmount(() => unlisten?.())
               <select
                 :value="ruleEffect(rule).effect"
                 :disabled="busy"
-                @change="setEffect(game, rule, ($event.target as HTMLSelectElement).value)"
+                @change="setEffect(game, ($event.target as HTMLSelectElement).value)"
               >
                 <option v-if="otherEffect(game.id, rule)" :value="otherEffect(game.id, rule)!.id">
                   {{ otherEffect(game.id, rule)!.name }}

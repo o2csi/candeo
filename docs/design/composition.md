@@ -314,8 +314,8 @@ top of what runs, for as long as it is under way, and takes it away after:
   function and number keys, where the games' effects draw their bars, when every
   keyboard it goes to has both groups, and replaces the lighting otherwise. A rule
   made before is left as it is. A game's effect is not offered as a layer: it would
-  show out of a match too. One already in a stack keeps its place, and can only be
-  removed. The rule is set on the game's card alone: its effect, devices, place, blend,
+  show out of a match too. One already in a stack keeps its place, which no other
+  layer crosses, and can be removed. The rule is set on the game's card alone: its effect, devices, place, blend,
   opacity and settings. Automations keeps its order, trigger and name, and opens the card.
 
 **In the file, an overlay rule carries `layer` instead of `show`**, never both. Its

@@ -19,7 +19,7 @@ POINTS FORTS
 • Chaque touche, sa couleur : toute la matrice, des dégradés, et les effets intégrés au micrologiciel de votre appareil.
 • Un appareil, plusieurs effets : scindez les lumières d'un portable en régions, chacune avec son effet — le clavier qui danse sur la musique pendant que le capot montre la chaleur de l'ordinateur.
 • Des effets par-dessus : posez un deuxième effet sur celui qui tourne, sur les touches de votre choix — un spectre sur les touches des chiffres, les touches de déplacement en rouge sur vos vagues. Enregistrez un calque ou des touches, et réutilisez-les sur n'importe quel clavier.
-• Vos jeux sur votre clavier : votre santé, vos munitions, les flashs et la bombe dans Counter-Strike 2, la vie, le mana et les étourdissements de votre héros dans Dota 2 — par-dessus votre éclairage ou à sa place, et seulement pendant une partie.
+• Vos jeux sur votre clavier : votre santé, vos munitions, les flashs et la bombe dans Counter-Strike 2, la vie, le mana et les étourdissements de votre héros dans Dota 2 — par-dessus votre éclairage ou à sa place, puis votre éclairage seul après la partie.
 • Votre ordinateur d'un coup d'œil : la charge du processeur et de la carte graphique, la mémoire et les températures peuvent piloter n'importe quel paramètre ou la luminosité.
 • Un éclairage qui suit votre journée : l'heure à chaque heure pile, le clavier éteint la nuit ou quand vous vous absentez — puis votre effet revient tout seul.
 • Écrivez les vôtres : un effet est un petit fichier TypeScript, prévisualisé en direct sur un simulateur de clavier avant d'atteindre le matériel. Modifiez-le dans Candeo ou dans l'éditeur dont vous avez l'habitude.

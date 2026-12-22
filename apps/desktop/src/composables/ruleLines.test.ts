@@ -67,6 +67,13 @@ describe('rule lines', () => {
     expect(states([overlay('match', true), overlay('clock', false)])).toEqual(['drawn', 'waiting'])
   })
 
+  it('lists a rule switched off while it is tried', () => {
+    const off = { ...clock, enabled: false }
+    const states = (overlays: OverlayStatus[]) => ruleLines([off], device, overlays, named, true).map((l) => l.state)
+    expect(states([])).toEqual([])
+    expect(states([overlay('clock', true)])).toEqual(['drawn'])
+  })
+
   it('names the rule adding a layer, or says what it waits for', () => {
     expect(overlaySentence({ ...overlay('a', true), name: 'While playing' }, named)).toBe('While playing adds a layer')
     expect(overlaySentence(overlay('a', false), named)).toBe('Clock waits for one of Candeo’s effects')

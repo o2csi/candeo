@@ -1204,8 +1204,12 @@ mod tests {
             until: None,
         });
         assert_eq!(
-            lines(&status, Language::Fr)[..2],
-            ["Interrompu par Clock", "Match ajoute un calque"]
+            lines(&status, Language::Fr),
+            [
+                "Interrompu par Clock",
+                "Match ajoute un calque",
+                "Éteint attend un effet de Candeo"
+            ]
         );
     }
 
