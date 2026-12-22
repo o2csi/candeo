@@ -2035,12 +2035,17 @@ impl Store {
     }
 
     /// Compiles again, from their file, the cache records written in an older
-    /// [`CACHE_FORMAT`], and returns how many were.
+    /// [`CACHE_FORMAT`], and those of shipped effects this version updated, and
+    /// returns how many were.
     ///
-    /// A record whose file changed since describes no file any more: it is left
-    /// as it is, stale, for the next Refresh. A record that cannot be rewritten
-    /// stays too — it still runs, and shows what it showed before.
+    /// The second are compiled here rather than by the window: what was lit with
+    /// one resumes before the window opens, or without it.
+    ///
+    /// A record whose file somebody else changed since describes no file any more:
+    /// it is left as it is, stale, for the next Refresh. A record that cannot be
+    /// rewritten stays too — it still runs, and shows what it showed before.
     pub fn recompile_cache(&self) -> usize {
+        let shipped = self.shipped_records();
         let mut recompiled = 0;
         for source in Source::ALL {
             let Ok(names) = self.names(source) else {
@@ -2051,16 +2056,20 @@ impl Store {
                 let Some(record) = self.read_cache(&key) else {
                     continue;
                 };
-                if record.format >= CACHE_FORMAT {
+                // Read only for a record that may be out of date.
+                let ours = shipped.get(&key.name).cloned().flatten();
+                let ours = ours.filter(|h| source == Source::Shipped && *h != record.hash);
+                if record.format >= CACHE_FORMAT && ours.is_none() {
                     continue;
                 }
                 let Ok(bytes) = fs::read(self.source_path(&key)) else {
                     continue;
                 };
-                if sha256_hex(&bytes) != record.hash {
+                let hash = sha256_hex(&bytes);
+                if hash != record.hash && ours.as_ref() != Some(&hash) {
                     continue;
                 }
-                let written = compile_record(&record.hash, &bytes).and_then(|fresh| {
+                let written = compile_record(&hash, &bytes).and_then(|fresh| {
                     serde_json::to_string(&fresh)
                         .map_err(|e| {
                             Failure::unexpected(format!("cache record not serialisable: {e}"))
@@ -3771,6 +3780,34 @@ mod tests {
         );
         assert_eq!(store.effect_js(&user("Ordered")).unwrap(), js_of(ORDERED));
         assert_eq!(store.recompile_cache(), 0, "compiled again once");
+    }
+
+    /// A shipped effect this version updated is ready before the window opens;
+    /// one somebody changed in the folder waits for it, and one never compiled
+    /// is used by nothing.
+    #[test]
+    fn an_updated_shipped_effect_is_compiled_at_startup() {
+        let (tmp, store) = temp_store();
+        store.seed_shipped(&shipped_v1()).unwrap();
+        assert_eq!(store.recompile_cache(), 0, "never compiled");
+        let livre = shipped("Livré");
+        let hash = |s: &Shipped| sha256_hex(s.source.as_bytes());
+        store
+            .compile_effect(&livre, &hash(&shipped_v1()[0]))
+            .unwrap();
+
+        store.seed_shipped(&shipped_v2()).unwrap();
+        assert_eq!(store.recompile_cache(), 1);
+        assert_eq!(
+            store.effect_js(&livre).unwrap(),
+            js_of(shipped_v2()[0].source)
+        );
+        assert_eq!(store.recompile_cache(), 0, "compiled again once");
+
+        fs::write(shipped_dir(&tmp).join("Livré.ts"), solid_effect("ff0000")).unwrap();
+        assert_eq!(store.recompile_cache(), 0);
+        let state = &store.list_effects().unwrap()[0].state;
+        assert_eq!(*state, EffectState::Stale);
     }
 
     /// An old record of a file changed since describes no file any more: it
