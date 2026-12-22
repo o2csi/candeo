@@ -41,7 +41,7 @@ const text = computed(() => {
 })
 
 function toggle(device: DeviceRef): void {
-  const next = withDeviceToggled(props.chosen, device)
+  const next = withDeviceToggled(props.chosen, props.devices, device)
   if (next) emit('change', next)
 }
 </script>
@@ -62,7 +62,7 @@ function toggle(device: DeviceRef): void {
           <input
             type="checkbox"
             :checked="picked.some((p) => ids(p) === ids(d))"
-            :disabled="disabled || (picked.length === 1 && ids(picked[0]) === ids(d))"
+            :disabled="disabled || !withDeviceToggled(chosen, devices, d)"
             @change="toggle(d)"
           />
           {{ d.name }}

@@ -156,6 +156,7 @@ describe('editable', () => {
     expect(editable({ id: 'odd', when: 'whenever', show: 12 })).toBe(false)
     expect(editable({ ...blankRule(KEYBOARD, 'x'), when: { kind: 'schedule', every: 60 } })).toBe(false)
     expect(editable({ ...blankRule(KEYBOARD, 'x'), when: { kind: 'idle' } })).toBe(false)
+    expect(editable({ ...blankRule(KEYBOARD, 'x'), devices: [{ vid: 1 }] })).toBe(false)
     expect(editable(null)).toBe(false)
   })
 

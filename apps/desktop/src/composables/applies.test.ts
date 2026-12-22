@@ -56,10 +56,14 @@ describe('choosing devices', () => {
   const [a, away, c] = [1, 2, 3].map((pid) => ({ vid: 1, pid }))
 
   it('changes the one ticked alone, and leaves at least one', () => {
-    expect(withDeviceToggled([a, away], c)).toEqual([a, away, c])
-    expect(withDeviceToggled([a, away, c], a)).toEqual([away, c])
-    expect(withDeviceToggled([a, away], away)).toEqual([a])
-    expect(withDeviceToggled([a], a)).toBeNull()
+    expect(withDeviceToggled([a, away], [a, c], c)).toEqual([a, away, c])
+    expect(withDeviceToggled([a, away, c], [a, c], a)).toEqual([away, c])
+    expect(withDeviceToggled([a, away], [a, c], away)).toEqual([a])
+    expect(withDeviceToggled([a], [a, c], a)).toBeNull()
+  })
+
+  it('does not leave a rule on devices offered no more alone', () => {
+    expect(withDeviceToggled([a, away], [a, c], a)).toBeNull()
   })
 
   it('lists one chosen and offered no more, so that it can be taken away', () => {
@@ -69,6 +73,7 @@ describe('choosing devices', () => {
       'board 3',
       'ring',
     ])
+    expect(listedDevices(named, [a, away, away], [])).toHaveLength(3)
     expect(listedDevices(named, [a, away], [])[2]).toEqual({ ...away, name: '0001:0002' })
   })
 })
