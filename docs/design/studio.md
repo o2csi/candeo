@@ -545,7 +545,7 @@ icons.
 The editor has no devices column: it shows the target device's dot next to
 Apply, the only place there that signals a loss.
 
-The count moves to the window title — "Candeo - 2 devices controlled", with how
+The count moves to the window title — "Candeo 0.23.0 - 2 devices controlled", with how
 many are unreachable when some are. A device adopted but unplugged is counted
 **and** said to be unreachable: merging the two would make "controlled but
 absent" inexpressible.
