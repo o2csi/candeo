@@ -452,15 +452,16 @@ impl Automations {
                     overlay,
                 })
             }
-            // The disk said no, not the effect: the next second asks again.
-            Err(e) if e.code == "unexpected" => {
+            // The disk said no, not the effect, or the window is about to compile
+            // it: the next second asks again.
+            Err(e) if ["unexpected", "effectNotCompiled"].contains(&e.code) => {
                 let before = tables.unread.insert(waiting, occurrence.clone());
                 if before.is_none_or(|b| b.since != occurrence.since || b.what != occurrence.what) {
                     tracing::warn!(
                         device = %device,
                         rule = %occurrence.rule,
                         effect = %layer.effect,
-                        "a rule's layer waits, its effect was not read: {e}"
+                        "a rule's layer waits for its effect: {e}"
                     );
                 }
                 Err(Absent::Unread)
@@ -1350,6 +1351,7 @@ pub(crate) mod tests {
                         match layer.effect.as_str() {
                             "broken" => return Err(Failure::new("effectBroken")),
                             "unread" => return Err(Failure::unexpected("disk")),
+                            "changed" => return Err(Failure::new("effectNotCompiled")),
                             _ => {}
                         }
                         let spec = crate::layers::LayerSpec::from(layer);
@@ -1551,21 +1553,23 @@ pub(crate) mod tests {
         assert_eq!(desk.listed(), ["b", "a"]);
     }
 
-    /// An effect that could not be read is another matter than one that is
-    /// broken: it is read again at the next tick, and nothing is said to be
+    /// An effect that could not be read, or is not compiled yet, is another matter
+    /// than one that is broken: it is read again at the next tick, and nothing is said to be
     /// drawn meanwhile.
     #[test]
     fn an_overlay_waits_for_its_effect_to_be_readable() {
-        let unread = held("a", serde_json::json!({ "layer": { "effect": "unread" } }));
-        let mut desk = Desk::new(vec![unread]);
-        for _ in 0..2 {
-            assert!(!desk.tick().changed);
-            assert_eq!(desk.read, ["a"]);
-            assert!(desk.listed().is_empty());
+        for effect in ["unread", "changed"] {
+            let layer = serde_json::json!({ "layer": { "effect": effect } });
+            let mut desk = Desk::new(vec![held("a", layer)]);
+            for _ in 0..2 {
+                assert!(!desk.tick().changed);
+                assert_eq!(desk.read, ["a"]);
+                assert!(desk.listed().is_empty());
+            }
+            desk.resume();
+            desk.tick();
+            assert!(desk.read.is_empty(), "resumed, it waits no more");
         }
-        desk.resume();
-        desk.tick();
-        assert!(desk.read.is_empty(), "resumed, it waits no more");
     }
 
     /// Waiting for the disk takes no place: those below are drawn meanwhile, as
