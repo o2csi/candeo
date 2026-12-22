@@ -12,9 +12,10 @@
 //! *Resume*, the deletion or renaming of an effect or the closing of the device
 //! comes in between, the list is out of date before it is handed over. Each of them
 //! moves the table's **epoch** on; [`Table::set`] refuses a list whose epoch,
-//! taken before anything was read, is not the current one. An overlay loading
-//! at that moment is safe by construction: the loop draws only what the table
-//! holds when it composes the frame.
+//! taken before anything was read, is not the current one. On its side the loop
+//! reads the table again once a frame is composed, last thing before writing it:
+//! if an overlay in it is no longer wanted, it writes the frame without any. Only
+//! a frame past that point still shows one ended meanwhile, and none after it.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -275,6 +276,13 @@ impl Over {
 
     pub fn shows_any(&self) -> bool {
         !self.shown.is_empty()
+    }
+
+    /// Whether `wanted` still holds all that the frame shows.
+    pub fn is_wanted(&self, wanted: &[Arc<Overlay>]) -> bool {
+        self.shown
+            .iter()
+            .all(|o| wanted.iter().any(|w| Arc::ptr_eq(w, o)))
     }
 
     fn part(&self, overlay: &Arc<Overlay>) -> Option<&Part> {
