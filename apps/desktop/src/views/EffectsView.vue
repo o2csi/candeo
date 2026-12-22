@@ -2386,7 +2386,8 @@ function dropRow(id: string, onto: string): void {
 const swappableBase = computed<Choice | null>(() => {
   const id = runningOn(target.value)
   const c = choices.value.find((x) => x.id === id)
-  return c && !c.hardware ? c : null
+  // Traded, it would become a layer, which a game's effect is not.
+  return c && !c.hardware && c.game === null ? c : null
 })
 
 /**

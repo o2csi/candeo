@@ -39,8 +39,9 @@ export interface Board {
   groups: ReadonlyArray<{ id: string; positions: readonly number[] }> | null
 }
 
-function sameKeys(a: readonly string[], b: readonly string[]): boolean {
-  const left = new Set(a.map((k) => k.toLowerCase()))
+/** `a` comes from the file: written by hand, a key may be anything. */
+function sameKeys(a: readonly unknown[], b: readonly string[]): boolean {
+  const left = new Set(a.map((k) => String(k).toLowerCase()))
   return left.size === b.length && b.every((k) => left.has(k))
 }
 
