@@ -324,6 +324,9 @@ struct Shared {
     /// then holds none of the overlays, whose colours would otherwise stay lit
     /// with nothing to end them.
     leaves_nothing: AtomicBool,
+    /// The loop ended with overlays in its last frame: that frame without them,
+    /// for the loop taking its place to write should it run nothing.
+    left: Mutex<Option<Vec<u8>>>,
     /// Keyboard output. Separate from the simulator output — one must be able
     /// to write an effect without owning the keyboard, and to leave it running
     /// without watching the screen.
@@ -371,6 +374,7 @@ impl Shared {
         Self {
             stop: AtomicBool::new(false),
             leaves_nothing: AtomicBool::new(false),
+            left: Mutex::new(None),
             to_keyboard: AtomicBool::new(true),
             frames: Mutex::new(None),
             device_error: Mutex::new(None),
@@ -1223,18 +1227,16 @@ impl DeviceLoop {
         // it.
         let mut thread = self.thread.lock().unwrap();
         let previous = self.shared.lock().unwrap().take();
-        // An empty stack takes the place of nothing, as in [`Self::stop`].
-        let nothing = regions.is_none()
-            && stacks
-                .iter()
-                .all(|s| s.base.is_none() && s.layers.iter().all(|(_, _, load)| load.is_err()));
         if let Some(s) = &previous {
-            s.leaves_nothing.store(nothing, Ordering::Relaxed);
             s.stop.store(true, Ordering::Release);
         }
         if let Some(h) = thread.take() {
             let _ = h.join();
         }
+        let left = previous
+            .as_ref()
+            .and_then(|s| s.left.lock().unwrap().take())
+            .filter(|bytes| bytes.len() == layout.led_count() * 3);
 
         let (requests, requested) = std::sync::mpsc::channel::<Request>();
         let shared = Arc::new(Shared::new(layout, regions, requests));
@@ -1273,7 +1275,7 @@ impl DeviceLoop {
             .name("candeo-effect".into())
             .spawn(move || {
                 render_loop(
-                    target, s, layout, out, inputs, stacks, follows, ready_tx, requested,
+                    target, s, layout, out, inputs, stacks, follows, left, ready_tx, requested,
                 )
             })
             .map_err(|e| format!("render thread not started: {e}"))?;
@@ -2735,6 +2737,7 @@ fn render_loop(
     inputs: Inputs,
     stacks: Vec<StackLoad>,
     follows: Follows,
+    left: Option<Vec<u8>>,
     ready: Sender<Loaded>,
     requests: Receiver<Request>,
 ) {
@@ -2787,7 +2790,13 @@ fn render_loop(
     // no part then — and the command says why.
     let runs = !whole || composition.running() > 0;
     let _ = ready.send(Loaded { verdicts, runs });
+    // The preview borrows the device's brightness with its layout: it shows
+    // what applying the effect there would give (§2.2.2).
+    let (Target::Device(device) | Target::Preview(device)) = target;
     if !runs {
+        if let Some(under) = left {
+            settle(&shared, out.as_ref(), &under, &inputs, device);
+        }
         return;
     }
 
@@ -2795,9 +2804,6 @@ fn render_loop(
         Target::Device(d) => Some((d.vid, d.pid)),
         Target::Preview(_) => None,
     };
-    // The preview borrows the device's brightness with its layout: it shows
-    // what applying the effect there would give (§2.2.2).
-    let (Target::Device(device) | Target::Preview(device)) = target;
 
     // A firmware that animates goes on redrawing over every frame until it is
     // told to stop: the Alienware keyboard needed *Off* in between otherwise.
@@ -2965,8 +2971,13 @@ fn render_loop(
                 }
                 bytes
             };
-            let bytes = composed(&over.drawn().collect::<Vec<_>>());
+            let mut bytes = composed(&over.drawn().collect::<Vec<_>>());
             under = over.shows_any().then(|| composed(&[]));
+            // Read a last time, now that the frame is ready: what was ended while
+            // it was composed is not in it either.
+            if let Some(under) = under.as_ref().filter(|_| !over.is_wanted(&wanted())) {
+                bytes.clone_from(under);
+            }
             if emit(&shared, out.as_ref(), &bytes) {
                 // Closed under the scheduler's eyes: a list made while the
                 // device was open must not show once it opens again.
@@ -2987,10 +2998,24 @@ fn render_loop(
         }
     }
 
-    if shared.leaves_nothing.load(Ordering::Relaxed) && !turned_off {
-        for _ in 0..under.as_ref().map_or(0, |_| SETTLING_FRAMES) {
-            std::thread::sleep(period);
-            emit(&shared, out.as_ref(), under.as_deref().unwrap_or_default());
+    let Some(under) = under.filter(|_| !turned_off) else {
+        return;
+    };
+    if shared.leaves_nothing.load(Ordering::Relaxed) {
+        settle(&shared, out.as_ref(), &under, &inputs, device);
+    } else if shared.to_keyboard.load(Ordering::Relaxed) {
+        *shared.left.lock().unwrap() = Some(under);
+    }
+}
+
+/// Writes `under`, the last frame of a loop without what rules drew over it, on
+/// a device nothing runs on any more: see [`SETTLING_FRAMES`].
+fn settle(shared: &Shared, out: &dyn DeviceOut, under: &[u8], inputs: &Inputs, device: DeviceRef) {
+    for _ in 0..SETTLING_FRAMES {
+        std::thread::sleep(Duration::from_nanos(1_000_000_000 / u64::from(FPS)));
+        if emit(shared, out, under) {
+            inputs.overlays.clear(device);
+            return;
         }
     }
 }
@@ -6579,7 +6604,8 @@ mod tests {
         desk.next();
         wait_for("it did not start from zero", || {
             let frames = out.first.lock().unwrap();
-            frames.iter().any(|f| (1..200).contains(&f[w].g))
+            // The frame number at nought, the script's own count at one.
+            frames.iter().any(|f| (f[w].g, f[w].b) == (0, 14))
         });
         desk.engine.stop(KEYBOARD);
     }
@@ -6722,7 +6748,8 @@ mod tests {
         wait_for("it was not said to have failed", || broken.failed());
         assert!(!broken.drawn());
         for frame in next_frames(&out, 5) {
-            assert!(frame.iter().all(|&c| c == blue || c == Rgb::default()));
+            let keys = layout().keys.iter();
+            assert!(keys.map(|k| frame[usize::from(k.index)]).all(|c| c == blue));
         }
 
         let once = r#"let drawn = false
@@ -6748,25 +6775,34 @@ mod tests {
     }
 
     /// A base that stops on its own turns the device off, with an overlay as
-    /// without one.
+    /// without one, whether it had drawn or not.
     #[test]
     fn an_overlay_does_not_keep_a_loop_alive() {
         let engine = Engine::default();
         let out = Arc::new(Output::default());
         let red = covering("red", solid("red", [200, 0, 0]), Mask::default());
         want(&engine, FIRST, &[&red]);
-        start_stack(
-            &engine,
-            FIRST,
-            layout(),
-            &out,
-            based(effect("throws", THROWS)),
-        );
-        wait_for("the device was not turned off", || {
-            out.turned_off.load(Ordering::Relaxed)
-        });
-        wait_for("it is still said to be drawn", || !red.drawn());
-        assert!(!status(&engine, FIRST).running);
+        let once = "let drawn = false
+        export default { render({ frame }) {
+            if (drawn) throw new Error('boum')
+            drawn = true
+            frame.fill({ r: 0, g: 0, b: 200 })
+        } }";
+        for code in [THROWS, once] {
+            out.turned_off.store(false, Ordering::Relaxed);
+            start_stack(
+                &engine,
+                FIRST,
+                layout(),
+                &out,
+                based(effect("throws", code)),
+            );
+            wait_for("the device was not turned off", || {
+                out.turned_off.load(Ordering::Relaxed)
+            });
+            wait_for("it is still said to be drawn", || !red.drawn());
+            assert!(!status(&engine, FIRST).running);
+        }
         engine.stop(FIRST);
     }
 
@@ -6796,14 +6832,18 @@ mod tests {
 
     fn start_paced(engine: &Engine, stack: StackStart) -> Arc<Output> {
         let out = Arc::new(Output::default());
+        start_paced_on(engine, &out, stack);
+        out
+    }
+
+    fn start_paced_on(engine: &Engine, out: &Arc<Output>, stack: StackStart) {
         let paced = Paced {
-            out: Arc::clone(&out),
+            out: Arc::clone(out),
             taken: Mutex::default(),
         };
         engine
             .start_stack(FIRST, layout(), Box::new(paced), stack, false)
             .expect("within the limits");
-        out
     }
 
     /// Ended while a frame renders, an overlay is not in that frame.
@@ -6831,6 +6871,35 @@ mod tests {
         engine.stop(FIRST);
     }
 
+    /// Nor is one ended while the frame is composed, its effects all rendered.
+    #[test]
+    fn an_overlay_ended_while_a_frame_is_composed_is_not_in_it() {
+        let engine = Engine::default();
+        let red = covering("red", solid("red", [200, 0, 0]), mask_group("wasd"));
+        want(&engine, FIRST, &[&red]);
+        let out = Arc::new(Output::default());
+        start_stack(
+            &engine,
+            FIRST,
+            layout(),
+            &out,
+            based(solid("blue", [0, 0, 200])),
+        );
+        let w = key_at(0x11);
+        wait_for("the overlay was not drawn", || colour(&out, w).r == 200);
+        {
+            // The composition reads what the brightness follows: it waits here,
+            // for much longer than a frame.
+            let _held = engine.dimming.lock().unwrap();
+            std::thread::sleep(Duration::from_millis(200));
+            engine.overlays().clear(FIRST);
+            out.first.lock().unwrap().clear();
+        }
+        wait_for("too few frames", || !out.first.lock().unwrap().is_empty());
+        assert_eq!(out.first.lock().unwrap()[0][w], Rgb::new(0, 0, 200));
+        engine.stop(FIRST);
+    }
+
     /// Stopped with nothing in its place, a loop leaves its stacks alone on the
     /// device, even one that takes ten frames a second. With a layer left, the
     /// loop goes on, the overlay with it.
@@ -6853,13 +6922,7 @@ mod tests {
             base: None,
             layers: Vec::new(),
         };
-        start_stack(
-            &engine,
-            FIRST,
-            layout(),
-            &Arc::new(Output::default()),
-            nothing,
-        );
+        start_paced_on(&engine, &out, nothing);
         assert!(!status(&engine, FIRST).running);
         assert_eq!((colour(&out, w), colour(&out, escape)), (blue, blue));
 
@@ -6883,6 +6946,62 @@ mod tests {
         assert_eq!(colour(&out, w), Rgb::new(200, 0, 0));
         assert_eq!(colour(&out, escape), Rgb::new(0, 200, 0));
         engine.stop(FIRST);
+    }
+
+    /// What takes a loop's place may load nothing, which only its load tells:
+    /// the device keeps the colours it had, without the overlay's.
+    #[test]
+    fn a_replacement_that_does_not_load_leaves_no_overlay_lit() {
+        let engine = Engine::default();
+        let red = covering("red", solid("red", [200, 0, 0]), mask_group("wasd"));
+        want(&engine, FIRST, &[&red]);
+        let out = start_paced(&engine, based(solid("blue", [0, 0, 200])));
+        let (w, escape) = (key_at(0x11), key_at(0x01));
+        wait_for("the overlay was not drawn", || colour(&out, w).r == 200);
+        let layers = StackStart {
+            base: None,
+            layers: vec![layer_of(
+                "broken",
+                effect("broken", "throw new Error('no')"),
+                Mask::default(),
+                Blend::Cover,
+                100,
+            )],
+        };
+        start_paced_on(&engine, &out, layers);
+        assert!(!status(&engine, FIRST).running);
+        let blue = Rgb::new(0, 0, 200);
+        assert_eq!((colour(&out, w), colour(&out, escape)), (blue, blue));
+    }
+
+    /// A device dropped while a stopped loop writes its last frames is a device
+    /// closed: it opens again without what rules drew.
+    #[test]
+    fn a_device_dropped_by_the_last_frames_loses_its_overlays() {
+        let engine = Engine::default();
+        let red = covering("red", solid("red", [200, 0, 0]), mask_group("wasd"));
+        want(&engine, FIRST, &[&red]);
+        let out = Arc::new(Output::default());
+        start_stack(
+            &engine,
+            FIRST,
+            layout(),
+            &out,
+            based(solid("blue", [0, 0, 200])),
+        );
+        wait_for("the overlay was not drawn", || {
+            colour(&out, key_at(0x11)).r == 200
+        });
+        let refused = 1000;
+        out.transient_failures.store(refused, Ordering::Relaxed);
+        // Some of the last frames short of the device being dropped.
+        let near = refused - (MAX_DEVICE_WRITE_ERRORS - SETTLING_FRAMES + 1);
+        wait_for("writes were not refused", || {
+            out.transient_failures.load(Ordering::Relaxed) <= near
+        });
+        engine.stop(FIRST);
+        assert!(out.closed.load(Ordering::Relaxed));
+        assert!(engine.overlays().of(FIRST).is_empty());
     }
 
     /// With no part left on a whole device, an overlay lights nothing alone: it
@@ -6917,6 +7036,8 @@ mod tests {
                 .all(|&c| c == Rgb::default())
         });
         assert!(!red.drawn());
+        start_paced_on(&engine, &out, based(solid("blue", [0, 0, 200])));
+        wait_for("it waited for nothing", || red.drawn());
         engine.stop(FIRST);
 
         // Without a rule too, the last effect gone leaves nothing lit.
@@ -6926,6 +7047,35 @@ mod tests {
         engine.stop_base(FIRST, None);
         wait_for("its colours stayed", || {
             colour(&out, key_at(0x11)) == Rgb::default()
+        });
+        engine.stop(FIRST);
+    }
+
+    /// An overlay goes on moving over a base whose picture stands still.
+    #[test]
+    fn an_overlay_moves_over_a_still_picture() {
+        let still = "let drawn = false
+        export default { render({ frame }) {
+            if (drawn) throw new Error('boum')
+            drawn = true
+            frame.fill({ r: 0, g: 0, b: 200 })
+        } }";
+        let engine = Engine::default();
+        let clocks = covering("clocks", effect("clocks", CLOCKS), mask_group("wasd"));
+        want(&engine, FIRST, &[&clocks]);
+        let out = Arc::new(Output::default());
+        start_stack(
+            &engine,
+            FIRST,
+            layout(),
+            &out,
+            based(effect("still", still)),
+        );
+        // The base throws from its second frame on, and the loop ends at the
+        // thirtieth: well after this.
+        wait_for("it stood still too", || {
+            let frames = out.first.lock().unwrap();
+            frames.iter().any(|f| f[key_at(0x11)].b == 14 * 15)
         });
         engine.stop(FIRST);
     }
@@ -7023,6 +7173,7 @@ mod tests {
         wait_for("too few frames", || previewed.lock().unwrap().len() > 5);
         for frame in previewed.lock().unwrap().iter() {
             assert!(frame.iter().step_by(3).all(|&r| r == 0), "red");
+            assert_eq!(frame[key_at(0x11) * 3 + 2], 100, "not its own colour");
         }
         engine.stop_preview();
         engine.stop(FIRST);

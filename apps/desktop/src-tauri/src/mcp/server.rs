@@ -960,10 +960,10 @@ mod tests {
         }
     }
 
-    /// What `check_automation`'s schema lets an assistant write about a layer is
-    /// what the check accepts.
+    /// `check_automation`'s schema asks for one of `show` and `layer`, as the
+    /// check does. Which effects, groups and keys exist is for the check alone.
     #[test]
-    fn the_schema_of_a_rule_agrees_with_its_check() {
+    fn the_schema_of_a_rule_takes_one_branch_as_its_check_does() {
         let tools = tools();
         let check = tools.iter().find(|t| t.name == "check_automation").unwrap();
         let schema = serde_json::Value::Object((*check.input_schema).clone());

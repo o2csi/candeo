@@ -975,10 +975,12 @@ mod tests {
             assert!(layer.mask().is_whole());
             assert_eq!((layer.blend, layer.opacity), (None, None));
             let spec = crate::layers::LayerSpec::from(&layer);
+            let look = spec.look().checked().expect("a look");
+            assert_eq!((look.blend, look.opacity), (Blend::Screen, 100));
             assert_eq!(
                 (spec.mask, spec.blend, spec.opacity),
                 (None, None, None),
-                "what the layers' own defaults read as the whole device, screen, 100"
+                "left to the layers' own defaults"
             );
         }
     }

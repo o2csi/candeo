@@ -285,6 +285,10 @@ describe('ruleValues', () => {
     expect(ruleValues(manifest, { seconds: true, gone: 3 })).toEqual({ speed: 6, seconds: true })
   })
 
+  it('fills the defaults for a rule written by hand without settings', () => {
+    expect(ruleValues(manifest, undefined)).toEqual({ speed: 6, seconds: false })
+  })
+
   it('has nothing to show for a firmware effect', () => {
     expect(ruleValues(undefined, {})).toEqual({})
   })

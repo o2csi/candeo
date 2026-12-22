@@ -344,20 +344,29 @@ impl Automations {
                 continue;
             };
             let current = self.tables.lock().unwrap().current(engine, device);
-            let listed: Vec<Listed> = overlays
-                .into_iter()
-                .filter_map(|occurrence| {
-                    self.list(
-                        &current,
-                        device,
-                        layout,
-                        occurrence,
-                        moment.rules,
-                        now,
-                        hands,
-                    )
-                })
-                .collect();
+            let mut listed: Vec<Listed> = Vec::new();
+            let mut places = 0;
+            for occurrence in overlays {
+                if places == MAX_OVERLAYS {
+                    break;
+                }
+                let one = self.list(
+                    &current,
+                    device,
+                    layout,
+                    occurrence,
+                    moment.rules,
+                    now,
+                    hands,
+                );
+                // One whose effect could not be read waits without a place: the
+                // others must not wait for the disk with it. One that failed
+                // gives its place at the next tick.
+                if one.as_ref().is_none_or(|l| l.overlay.is_some()) {
+                    places += 1;
+                }
+                listed.extend(one);
+            }
             if let Some(change) = change {
                 // Those that go do so before the device changes hands, those
                 // that come do so after: no frame shows one over an effect it
@@ -542,16 +551,15 @@ fn choose(
             }
             dismissed.remove(&key);
         }
-        if !counted.insert(occurrence.rule.clone()) {
+        // Under what interrupts, nothing is chosen, but the loop goes on: a
+        // dismissed run hidden there must not come back once it is not.
+        if answer.interruption.is_some() || !counted.insert(occurrence.rule.clone()) {
             continue;
         }
         match &occurrence.what {
-            What::Show(_) => {
-                answer.interruption = Some(occurrence);
-                break;
-            }
+            What::Show(_) => answer.interruption = Some(occurrence),
             What::Layer(layer) => {
-                if answer.overlays.len() < MAX_OVERLAYS && lights(layer) {
+                if lights(layer) {
                     answer.overlays.push(occurrence);
                 }
             }
@@ -1448,7 +1456,10 @@ pub(crate) mod tests {
     /// what is under it is hidden, and without one all are, the first on top.
     #[test]
     fn an_overlay_draws_over_the_rules_listed_below_it() {
-        let mut desk = Desk::new(vec![drawing("a"), showing("b"), drawing("c")]);
+        let layer =
+            |id: &str, effect: &str| held(id, serde_json::json!({ "layer": { "effect": effect } }));
+        let rules = vec![layer("a", "first"), showing("b"), layer("c", "second")];
+        let mut desk = Desk::new(rules);
         assert!(desk.tick().changed);
         assert_eq!(desk.listed(), ["a"]);
         assert_eq!(desk.interrupted_by(), Some("b".into()));
@@ -1470,7 +1481,7 @@ pub(crate) mod tests {
         );
         // As the engine composes them.
         let effects: Vec<String> = desk.overlays().iter().map(|o| o.effect()).collect();
-        assert_eq!(effects, ["paints", "paints"]);
+        assert_eq!(effects, ["first", "second"]);
 
         // Nothing changed: no effect is read again, and nobody is told.
         assert_eq!(desk.tick(), Ticked::default());
@@ -1564,6 +1575,47 @@ pub(crate) mod tests {
         assert!(desk.listed().is_empty());
     }
 
+    /// Waiting for the disk takes no place: those below are drawn meanwhile, as
+    /// many as without it.
+    #[test]
+    fn an_unread_effect_takes_no_place() {
+        let mut rules = vec![held(
+            "z",
+            serde_json::json!({ "layer": { "effect": "unread" } }),
+        )];
+        rules.extend(["a", "b", "c", "d", "e"].map(drawing));
+        let mut desk = Desk::new(rules);
+        desk.tick();
+        assert_eq!(desk.listed(), ["z", "a", "b", "c", "d"]);
+        assert_eq!(desk.overlays().len(), 4);
+    }
+
+    /// Resumed, a run goes on dismissed while another rule's effect hides it: it
+    /// does not come back with what it is under when that one ends.
+    #[test]
+    fn a_resumed_overlay_stays_away_under_an_interruption() {
+        let mut rule = drawing("a");
+        rule.when = resolver::Trigger::Cron {
+            expr: "* * * * * *".into(),
+        };
+        let mut desk = Desk::new(vec![showing("b"), rule]);
+        let shows = desk.signals.remove("b").expect("held");
+        desk.tick();
+        assert_eq!(desk.listed(), ["a"]);
+        desk.resume();
+        desk.signals.insert("b".into(), shows);
+        for _ in 0..10 {
+            desk.now += 1000;
+            desk.tick();
+        }
+        assert_eq!(desk.interrupted_by(), Some("b".into()));
+        desk.signals.remove("b");
+        desk.now += 1000;
+        desk.tick();
+        assert_eq!(desk.interrupted_by(), None);
+        assert!(desk.listed().is_empty());
+    }
+
     /// Every second for a second is one run, whose end nobody knows. The next
     /// hour, reached with no tick between, as after the computer slept, is
     /// another: its effect starts again and its end is known.
@@ -1605,6 +1657,8 @@ pub(crate) mod tests {
         desk.rules = vec![layer("paints")];
         desk.tick();
         assert_eq!(desk.listed(), ["a"]);
+        let handed: Vec<String> = desk.overlays().iter().map(|o| o.effect()).collect();
+        assert_eq!(handed, ["paints"]);
 
         // Another occurrence of a rule that failed is another try.
         desk.rules = vec![layer("broken")];
