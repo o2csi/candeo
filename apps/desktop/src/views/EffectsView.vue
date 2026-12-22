@@ -727,6 +727,7 @@ const effectsList = ref<HTMLElement | null>(null)
  */
 async function followDevice(): Promise<void> {
   const d = target.value
+  const at = targetId.value
   const row = selection.value
   // A layer's row shows the effect it runs; the new layer, none yet.
   chosenEffect.value =
@@ -737,8 +738,15 @@ async function followDevice(): Promise<void> {
         : deviceEffect(
             runningOn(d),
             lastAppliedOn(d),
-            choices.value.map((c) => c.id),
+            library.value.map((e) => e.id),
           )
+  // The gallery offers this device's effects once its layout is read: until
+  // then, the entry to unfold and bring into view may not be there. The tick
+  // first: the watcher that starts the read may run after this one.
+  await nextTick()
+  await layoutRead
+  // Another device, region or row chosen meanwhile: that call does its own.
+  if (targetId.value !== at || selection.value !== row) return
   const c = selectedEffect.value
   if (!c) return
   // Unfolded for this visit only: the fold the viewer saved stays theirs.
@@ -987,18 +995,26 @@ const board = computed<LayoutInfo | null>(() => opened.value ?? fallback.value)
  * constant: `get_layout` for the one that is open, the default layout
  * otherwise. The day a second model arrives, this view has nothing to learn.
  */
+async function readLayout(): Promise<void> {
+  const wanted = deviceKey.value
+  const d = selectedDevice.value
+  if (!d || (!d.open && !split.value)) {
+    opened.value = null
+    return
+  }
+  // A layout that cannot be obtained is not a failure: the fallback draws.
+  const layout = await getLayout({ vid: d.vid, pid: d.pid }).catch(() => null)
+  // Another device chosen meanwhile: this answer is not for it.
+  if (deviceKey.value === wanted) opened.value = layout
+}
+
+/** The read in progress, for what waits for the selected device's own layout. */
+let layoutRead: Promise<void> = Promise.resolve()
+
 watch(
   [deviceKey, () => selectedDevice.value?.open === true, split],
-  async ([wanted, isOpen, isSplit]) => {
-    const d = selectedDevice.value
-    if (!d || (!isOpen && !isSplit)) {
-      opened.value = null
-      return
-    }
-    // A layout that cannot be obtained is not a failure: the fallback draws.
-    const layout = await getLayout({ vid: d.vid, pid: d.pid }).catch(() => null)
-    // Another device chosen meanwhile: this answer is not for it.
-    if (deviceKey.value === wanted) opened.value = layout
+  () => {
+    layoutRead = readLayout()
   },
   { immediate: true },
 )
