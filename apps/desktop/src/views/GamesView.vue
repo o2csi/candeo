@@ -19,6 +19,7 @@ import {
   listSignals,
   onSignalsChanged,
   setRules,
+  tryRule,
   type EffectEntry,
   type GameView,
   type HeldSignal,
@@ -214,6 +215,9 @@ function setDevices(game: GameView, devices: DeviceInfo[]): Promise<void> {
   return change(game, (r) => playingOn(r, { effect: ruleEffect(r).effect, devices: refs(devices) }))
 }
 
+/** Shows the rule for a moment, as in Automations, once what was just changed is saved. */
+const attempt = (rule: Rule) => act(() => tryRule(rule.id))
+
 function setPlace(game: GameView, place: Place): Promise<void> {
   return change(game, (r) => withPlace(r, place))
 }
@@ -321,6 +325,9 @@ onBeforeUnmount(() => unlisten?.())
               :disabled="busy"
               @change="(chosen) => setDevices(game, chosen)"
             />
+            <button type="button" class="ghost" :disabled="busy" @click="attempt(rule)">
+              {{ t('automations.try') }}
+            </button>
             <PlacePicker
               class="where"
               :rule="rule"

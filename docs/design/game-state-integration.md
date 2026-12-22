@@ -112,7 +112,8 @@ Most people using Candeo do not play, and their screens stay as they are:
     changes its effect and devices, offering only the devices where the effect
     applies, and where it draws (`composition.md` §3.6): over the lighting on the
     function and number keys, on the whole keyboard or on a group of keys, or in
-    its place, with its blend and opacity; and the effect's own settings. None of
+    its place, with its blend and opacity; and the effect's own settings. *Try* shows it for a
+    moment without a match. None of
     this is set in *Automations*, which names the effect and opens the card. A change
     touches what it names alone, whatever *Automations* made of the rule. A new
     rule starts over the lighting when every keyboard it goes to has both groups
