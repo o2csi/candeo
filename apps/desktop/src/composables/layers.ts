@@ -266,9 +266,14 @@ const GROUP_IDS = [
 ] as const
 type Group = (typeof GROUP_IDS)[number]
 
+/** Whether a mask may name this key group. */
+export function isKeyGroup(id: string): id is Group {
+  return (GROUP_IDS as readonly string[]).includes(id)
+}
+
 /** A key group's name for people (`layers-ui.md` §7). An unknown group keeps its id. */
 export function groupName(id: string): string {
-  return (GROUP_IDS as readonly string[]).includes(id) ? t(`layers.groups.${id as Group}`) : id
+  return isKeyGroup(id) ? t(`layers.groups.${id}`) : id
 }
 
 /** `{n} keys`, or `{n} zones` on a zones device. */

@@ -17,7 +17,7 @@
  * not. Their order is their priority, changed by dragging a rule, or with its
  * arrows from the keyboard.
  */
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import type { UnlistenFn } from '@tauri-apps/api/event'
 import type { ParamValue } from '@candeo/effects-api'
 
@@ -48,9 +48,12 @@ import DurationChip from '../components/DurationChip.vue'
 import EffectParamsForm from '../components/EffectParamsForm.vue'
 import FailureNote from '../components/FailureNote.vue'
 import FrequencyChip from '../components/FrequencyChip.vue'
+import PlaceChip from '../components/PlaceChip.vue'
 import ReorderControls from '../components/ReorderControls.vue'
 import { offeredFor } from '../composables/applies'
 import { declaredBindings, ruleReadsSignal, withBinding } from '../composables/bindings'
+import { useBoards } from '../composables/boards'
+import { withPlace, withRuleLook } from '../composables/place'
 import { hardwareEffectsFor, named, type HardwareEffect } from '../composables/useEffects'
 import {
   EVERY_DAY,
@@ -75,6 +78,8 @@ import {
   type Simple,
 } from '../composables/rules'
 import { t } from '../i18n'
+
+const { readBoards, boardsOf } = useBoards()
 
 /** The rules as the file holds them: a hand-edited one may not be a `Rule`. */
 const rules = ref<unknown[]>([])
@@ -194,7 +199,10 @@ function plain(rule: Rule): Rule {
 function update(index: number, change: (rule: Rule) => Rule): void {
   const current = rules.value[index]
   if (!editable(current)) return
-  void save(rules.value.map((r, i) => (i === index ? change(plain(current)) : r)))
+  const copy = plain(current)
+  const changed = change(copy)
+  // Chosen again, what a rule has already writes nothing.
+  if (changed !== copy) void save(rules.value.map((r, i) => (i === index ? changed : r)))
 }
 
 function remove(index: number): void {
@@ -385,6 +393,9 @@ function onParamsReset(index: number, rule: Rule): void {
   update(index, (r) => withRuleEffect(r, withoutSettings))
 }
 
+// The places are drawn on each keyboard of a rule, controlled now or not.
+watch(rules, (now) => void readBoards(now.filter(editable).flatMap((r) => r.devices)))
+
 // ---------------------------------------------------------------- dragging
 
 const dragging = ref<number | null>(null)
@@ -502,6 +513,13 @@ function onDrop(to: number): void {
               </optgroup>
               <option v-if="missing(raw)" :value="ruleEffect(raw).effect">{{ ruleEffect(raw).effect }}</option>
             </select>
+            <PlaceChip
+              :rule="raw"
+              :boards="boardsOf(raw.devices)"
+              @place="(place) => update(index, (r) => withPlace(r, place))"
+              @blend="(blend) => update(index, (r) => withRuleLook(r, { blend }))"
+              @opacity="(opacity) => update(index, (r) => withRuleLook(r, { opacity }))"
+            />
 
             <template v-if="raw.when.kind === 'cron'">
               <span class="word">{{ t('automations.for') }}</span>

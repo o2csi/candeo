@@ -1,0 +1,144 @@
+import { describe, expect, it, vi } from 'vitest'
+
+vi.mock('../api/candeo', () => ({}))
+
+import type { Rule, RuleLayer } from '../api/candeo'
+import type { KeyInfo } from '../api/types'
+import { litAt, placeName, placeOf, placesOver, withPlace, withRuleLook, type Board } from './place'
+import { withRuleEffect } from './rules'
+
+const show = { effect: 'shipped:Clock', params: { size: 2 }, bindings: { colour: 'signal:status' } }
+
+const clock: Rule = {
+  id: 'clock',
+  name: 'Clock on the hour',
+  enabled: true,
+  devices: [{ vid: 1, pid: 2 }],
+  when: { kind: 'cron', expr: '0 * * * *' },
+  show,
+  for: { seconds: 10 },
+}
+
+const { show: _show, ...bare } = clock
+
+const layered = (layer: Partial<RuleLayer>): Rule => ({ ...bare, layer: { ...show, ...layer } })
+
+const topKeys = {
+  group: 'functionRow',
+  keys: ['29', '02', '03', '04', '05', '06', '07', '08', '09', '0a', '0b', '0c', '0d'],
+}
+
+/** A keyboard of four keys: Escape, F1, 1, Q. */
+function board(pid: number, groups: Record<string, number[]>): Board {
+  const keys = [0, 1, 2, 3].map((index) => ({ index }) as KeyInfo)
+  return {
+    vid: 1,
+    pid,
+    name: `Keyboard ${pid}`,
+    layout: { keys },
+    groups: Object.entries(groups).map(([id, positions]) => ({ id, positions })),
+  }
+}
+
+const full = board(2, { escape: [0], wasd: [3], functionRow: [1], numberRow: [2] })
+const small = board(3, { escape: [0], wasd: [3], numberRow: [2] })
+
+describe('place', () => {
+  it('goes over the lighting and back with its effect, settings and signals', () => {
+    const over = withPlace(clock, 'whole')
+    expect(over).toEqual({ ...bare, layer: { ...show, blend: 'screen', opacity: 100 } })
+    expect(withPlace(over, 'topKeys')).toEqual({
+      ...bare,
+      layer: { ...show, mask: topKeys, blend: 'cover', opacity: 100 },
+    })
+    expect(withPlace(over, 'group:wasd').layer).toEqual({
+      ...show,
+      mask: { group: 'wasd' },
+      blend: 'cover',
+      opacity: 100,
+    })
+    expect(withPlace(over, 'replace')).toEqual(clock)
+  })
+
+  it('shows a firmware effect in place of the lighting only', () => {
+    const wave = withRuleEffect(layered({ mask: topKeys, blend: 'cover', opacity: 40 }), () => ({
+      effect: 'hardware:wave',
+      params: {},
+    }))
+    expect(wave).toEqual({ ...bare, show: { effect: 'hardware:wave', params: {} } })
+    expect(placesOver(wave, [full], 'automations')).toEqual([])
+    expect(placesOver(wave, [full], 'games')).toEqual([])
+    expect(withPlace(wave, 'whole')).toBe(wave)
+  })
+
+  it('offers the keys every keyboard of the rule has, and the ones the rule is on', () => {
+    expect(placesOver(clock, [full], 'automations')).toEqual([
+      'whole',
+      'topKeys',
+      'group:escape',
+      'group:wasd',
+      'group:functionRow',
+      'group:numberRow',
+    ])
+    expect(placesOver(clock, [full, small], 'automations')).toEqual([
+      'whole',
+      'group:escape',
+      'group:wasd',
+      'group:numberRow',
+    ])
+    expect(placesOver(clock, [full], 'games')).toEqual(['topKeys', 'whole'])
+    expect(placesOver(clock, [full, small], 'games')).toEqual(['whole'])
+    expect(placesOver(layered({ mask: topKeys }), [small], 'games')).toEqual(['whole', 'topKeys'])
+    // A keyboard nothing is known of: no key is said to be there.
+    const unknown = { ...small, layout: null, groups: null }
+    expect(placesOver(clock, [full, unknown], 'automations')).toEqual(['whole'])
+  })
+
+  it('draws each place from the keyboard it is on, and names its keys', () => {
+    expect(litAt('topKeys', full, null)).toEqual([1, 2])
+    expect(litAt('topKeys', small, null)).toEqual([2])
+    expect(litAt('whole', small, null)).toEqual([0, 1, 2, 3])
+    expect(litAt('group:functionRow', small, null)).toEqual([])
+    expect(litAt('byHand', full, [3])).toEqual([3])
+    expect(litAt('topKeys', { ...full, groups: null }, null)).toBeNull()
+    expect(placeName('topKeys')).toBe('Function keys and number keys')
+    expect(placeName('group:wasd')).toBe('Movement keys')
+    const names = (['whole', 'topKeys', 'group:functionRow', 'group:numberRow', 'byHand'] as const).map(placeName)
+    expect(names.filter((n) => /row/i.test(n))).toEqual([])
+  })
+
+  it('reads a mask or a blend no screen writes as set by hand, and keeps it', () => {
+    const kept = [
+      layered({ mask: { group: 'functionRow', keys: ['29'] } }),
+      layered({ mask: { group: 'keypad' } }),
+      layered({ mask: { keys: ['29', '02'] } }),
+      layered({ mask: topKeys, blend: 'glow' as RuleLayer['blend'] }),
+    ]
+    for (const rule of kept) {
+      expect(placeOf(rule)).toBe('byHand')
+      expect(placesOver(rule, [full], 'games')).toEqual(['topKeys', 'whole', 'byHand'])
+      expect(withPlace(rule, 'byHand')).toBe(rule)
+      const edited = withRuleEffect(rule, (e) => ({ ...e, params: { size: 3 } }))
+      expect(edited.layer).toEqual({ ...rule.layer, params: { size: 3 } })
+    }
+  })
+
+  it('knows the function and number keys in any order and case', () => {
+    const mask = { group: 'functionRow', keys: [...topKeys.keys].reverse().map((k) => k.toUpperCase()) }
+    const rule = layered({ mask, blend: 'add' })
+    expect(placeOf(rule)).toBe('topKeys')
+    expect(withPlace(rule, 'topKeys')).toBe(rule)
+    expect(withRuleEffect(rule, (e) => ({ ...e, params: {} })).layer?.mask).toEqual(mask)
+    // One key twice in place of another is another mask.
+    const twice = { ...topKeys, keys: [...topKeys.keys.slice(1), '02'] }
+    expect(placeOf(layered({ mask: twice }))).toBe('byHand')
+  })
+
+  it('keeps the opacity set in Automations, and blends as the place asks', () => {
+    const faint = layered({ mask: topKeys, blend: 'cover', opacity: 40 })
+    expect(withPlace(faint, 'whole').layer).toEqual({ ...show, blend: 'screen', opacity: 40 })
+    expect(withRuleLook(faint, { blend: 'add' }).layer).toEqual({ ...faint.layer, blend: 'add' })
+    expect(withRuleLook(faint, { opacity: 0 }).layer).toEqual({ ...faint.layer, opacity: 0 })
+    expect(withRuleLook(clock, { opacity: 40 })).toBe(clock)
+  })
+})

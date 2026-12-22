@@ -433,7 +433,7 @@
   },
   "automations": {
     "title": "Automations",
-    "lead": "A rule interrupts the effect applied on a device for a while, then gives it back.",
+    "lead": "A rule shows an effect for a while, over your lighting or in its place, then gives it back.",
     "pause": "Pause automations",
     "noDevice": "No controlled device: control one in Devices, then choose it in a rule.",
     "dragHint": "Drag to change the order",
@@ -808,6 +808,17 @@
       "cancel": "Cancel"
     }
   },
+  "place": {
+    "question": "My lighting",
+    "keep": "Keep my lighting underneath",
+    "replace": "Replace my lighting",
+    "where": "Where the effect shows",
+    "topKeys": "Function keys and number keys",
+    "byHand": "As set by hand",
+    "dark": "Nothing lights there on: {names}.",
+    "over": "over my lighting",
+    "inPlace": "in place of my lighting"
+  },
   "games": {
     "title": "Games",
     "lead": "What happens in your game, on your keyboard.",
@@ -832,6 +843,6 @@
     "unchanged": "Your lighting stays as it is during a match.",
     "useEffect": "Use its effect",
     "ruleName": "While playing {game}",
-    "ruleNote": "A rule, listed in Automations: your effect comes back after the match."
+    "ruleNote": "A rule, listed in Automations: your lighting comes back after the match."
   }
 }

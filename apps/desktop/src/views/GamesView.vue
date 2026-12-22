@@ -6,7 +6,7 @@
  * The tab shows only once games are turned on in Settings.
  */
 
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { UnlistenFn } from '@tauri-apps/api/event'
 
 import {
@@ -24,21 +24,38 @@ import {
   type Rule,
 } from '../api/candeo'
 import { message } from '../api/journal'
+import { OPACITY_DEFAULT } from '../api/layers'
 import type { DeviceInfo } from '../api/types'
 import DevicesChip from '../components/DevicesChip.vue'
 import FailureNote from '../components/FailureNote.vue'
+import PlacePicker from '../components/PlacePicker.vue'
 import { applies, devicesFor, wants } from '../composables/applies'
-import { gameRule, gameSignals, playing, withGameConnected, withGameRule } from '../composables/games'
-import { ruleEffect } from '../composables/rules'
+import { useBoards } from '../composables/boards'
+import {
+  gameRule,
+  gameSignals,
+  leaveGame,
+  playing,
+  playingOn,
+  withGameConnected,
+  withGameRuleChanged,
+  withNewGameRule,
+  type WhilePlaying,
+} from '../composables/games'
+import { withPlace, type Place } from '../composables/place'
+import { editable, ruleEffect } from '../composables/rules'
 import { signalText } from '../composables/signals'
 import { useDevice } from '../composables/useDevice'
+import { named } from '../composables/useEffects'
 import { t } from '../i18n'
 
 const { devices } = useDevice()
+const { readBoards, boardsOf } = useBoards()
 
 const games = ref<GameView[]>([])
 const held = ref<HeldSignal[]>([])
-const rules = ref<Rule[]>([])
+/** As the file holds them: one edited by hand may not be a `Rule`. */
+const rules = ref<readonly unknown[]>([])
 const effects = ref<EffectEntry[]>([])
 const busy = ref(false)
 const problem = ref<string | null>(null)
@@ -78,9 +95,9 @@ async function act(task: () => Promise<void>): Promise<void> {
 }
 
 /** Saves the rules when they changed. */
-async function keep(next: Rule[]): Promise<void> {
+async function keep(next: readonly unknown[]): Promise<void> {
   if (next === rules.value) return
-  await setRules(next)
+  await setRules(next as Rule[])
   rules.value = next
 }
 
@@ -91,18 +108,13 @@ const connect = (game: GameView) =>
   act(async () => {
     games.value = await connectGame(game.id)
     restart.value = game.name
-    const name = t('games.ruleName', { game: game.name })
-    const effect = effectsFor(game.id)[0]?.id
-    const devices = effect ? whereItGoes(effect, controlled.value) : []
-    await keep(withGameConnected(rules.value, game.id, name, effect, refs(devices)))
+    await makeRule(withGameConnected, game)
   })
 
-/** A disconnected game plays no match: its rule goes with it. */
 const disconnect = (game: GameView) =>
   act(async () => {
-    games.value = await disconnectGame(game.id)
+    games.value = await leaveGame(rules.value, game.id, keep, disconnectGame)
     restart.value = null
-    if (gameRule(rules.value, game.id)) await keep(withGameRule(rules.value, game.id, '', null))
   })
 
 /** Where it stands, *playing* while a match sends its values. */
@@ -142,26 +154,32 @@ function offeredDevices(effect: string): DeviceInfo[] {
   return wanted ? controlled.value.filter((d) => applies(wanted, d)) : controlled.value
 }
 
-/** Saves the game's *while playing* as chosen on its card. */
-function whilePlaying(game: GameView, wanted: { effect: string; devices: DeviceInfo[] }) {
-  return act(() =>
-    keep(
-      withGameRule(rules.value, game.id, t('games.ruleName', { game: game.name }), {
-        effect: wanted.effect,
-        devices: refs(wanted.devices),
-      }),
-    ),
-  )
+/** The game's own effect, where it applies, and the keyboards it goes to. */
+async function makeRule(make: typeof withNewGameRule, game: GameView): Promise<void> {
+  const effect = effectsFor(game.id)[0]?.id
+  const wanted: WhilePlaying | null = effect
+    ? { effect, devices: refs(whereItGoes(effect, controlled.value)) }
+    : null
+  await readBoards(wanted?.devices ?? [])
+  const name = t('games.ruleName', { game: game.name })
+  await keep(make(rules.value, game.id, name, wanted, boardsOf(wanted?.devices ?? [])))
 }
 
 /**
  * A connected game without its rule — connected with no device controlled, or
  * the rule deleted in Automations — gets it back on request.
  */
-function useDuringMatch(game: GameView): Promise<void> {
-  const effect = effectsFor(game.id)[0]?.id
-  if (!effect) return Promise.resolve()
-  return whilePlaying(game, { effect, devices: whereItGoes(effect, controlled.value) })
+const useDuringMatch = (game: GameView) => act(() => makeRule(withNewGameRule, game))
+
+/** Saves the game's *while playing* as changed on its card. */
+function change(game: GameView, to: (rule: Rule) => Rule): Promise<void> {
+  return act(() => keep(withGameRuleChanged(rules.value, game.id, to)))
+}
+
+/** Its rule, once: named in the template without asking for it at each use. */
+function ruleOf(game: GameView): Rule[] {
+  const rule = controlled.value.length ? gameRule(rules.value, game.id) : undefined
+  return rule ? [rule] : []
 }
 
 function ruleDevices(rule: Rule): DeviceInfo[] {
@@ -169,12 +187,34 @@ function ruleDevices(rule: Rule): DeviceInfo[] {
 }
 
 function setEffect(game: GameView, rule: Rule, effect: string): Promise<void> {
-  return whilePlaying(game, { effect, devices: whereItGoes(effect, ruleDevices(rule)) })
+  return change(game, (r) =>
+    playingOn(r, { effect, devices: refs(whereItGoes(effect, ruleDevices(rule))) }),
+  )
 }
 
-function setDevices(game: GameView, rule: Rule, devices: DeviceInfo[]): Promise<void> {
-  return whilePlaying(game, { effect: ruleEffect(rule).effect, devices })
+function setDevices(game: GameView, devices: DeviceInfo[]): Promise<void> {
+  return change(game, (r) => playingOn(r, { effect: ruleEffect(r).effect, devices: refs(devices) }))
 }
+
+/** Chosen here, a place shows at its full strength; Automations sets another. */
+function setPlace(game: GameView, place: Place): Promise<void> {
+  return change(game, (r) => withPlace(r, place, OPACITY_DEFAULT))
+}
+
+/** An effect chosen in Automations that this card does not offer, still named. */
+function otherEffect(game: string, rule: Rule): { id: string; name: string } | null {
+  const id = ruleEffect(rule).effect
+  if (effectsFor(game).some((e) => e.id === id)) return null
+  const name = id.startsWith('hardware:') ? named(id).name : (effects.value.find((e) => e.id === id)?.name ?? id)
+  return { id, name }
+}
+
+// The places are drawn on each keyboard of a rule, controlled now or not.
+watch(
+  [rules, controlled],
+  () => void readBoards([...refs(controlled.value), ...rules.value.filter(editable).flatMap((r) => r.devices)]),
+  { immediate: true },
+)
 
 onMounted(async () => {
   await load()
@@ -237,27 +277,38 @@ onBeforeUnmount(() => unlisten?.())
         <template v-if="game.state === 'connected' || game.state === 'outdated'">
           <h3>{{ t('games.duringMatch') }}</h3>
           <p v-if="controlled.length === 0" class="note">{{ t('games.noDevice') }}</p>
-          <div v-else-if="gameRule(rules, game.id)" class="playing">
+          <div v-for="rule in ruleOf(game)" :key="rule.id" class="playing">
             <label>
               {{ t('games.show') }}
               <select
-                :value="ruleEffect(gameRule(rules, game.id)!).effect"
+                :value="ruleEffect(rule).effect"
                 :disabled="busy"
-                @change="setEffect(game, gameRule(rules, game.id)!, ($event.target as HTMLSelectElement).value)"
+                @change="setEffect(game, rule, ($event.target as HTMLSelectElement).value)"
               >
+                <option v-if="otherEffect(game.id, rule)" :value="otherEffect(game.id, rule)!.id">
+                  {{ otherEffect(game.id, rule)!.name }}
+                </option>
                 <option v-for="e in effectsFor(game.id)" :key="e.id" :value="e.id">{{ e.name }}</option>
               </select>
             </label>
             <span>{{ t('games.on') }}</span>
             <DevicesChip
-              :devices="offeredDevices(ruleEffect(gameRule(rules, game.id)!).effect)"
-              :chosen="gameRule(rules, game.id)!.devices"
+              :devices="offeredDevices(ruleEffect(rule).effect)"
+              :chosen="rule.devices"
               :disabled="busy"
-              @change="(chosen) => setDevices(game, gameRule(rules, game.id)!, chosen)"
+              @change="(chosen) => setDevices(game, chosen)"
+            />
+            <PlacePicker
+              class="where"
+              :rule="rule"
+              :boards="boardsOf(rule.devices)"
+              screen="games"
+              :disabled="busy"
+              @place="(place) => setPlace(game, place)"
             />
             <p class="note">{{ t('games.ruleNote') }}</p>
           </div>
-          <p v-else class="note">
+          <p v-if="controlled.length && !gameRule(rules, game.id)" class="note">
             {{ t('games.unchanged') }}
             <button type="button" class="ghost small" :disabled="busy" @click="useDuringMatch(game)">
               {{ t('games.useEffect') }}
@@ -376,6 +427,7 @@ h3 {
   font: inherit;
 }
 
+.playing .where,
 .playing .note {
   flex-basis: 100%;
 }
