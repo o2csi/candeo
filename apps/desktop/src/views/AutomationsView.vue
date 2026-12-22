@@ -44,6 +44,7 @@ import {
 import { message } from '../api/journal'
 import type { DeviceInfo, LayoutInfo } from '../api/types'
 import DaysChip from '../components/DaysChip.vue'
+import DevicesChip from '../components/DevicesChip.vue'
 import DurationChip from '../components/DurationChip.vue'
 import EffectParamsForm from '../components/EffectParamsForm.vue'
 import FailureNote from '../components/FailureNote.vue'
@@ -54,7 +55,7 @@ import { offeredFor } from '../composables/applies'
 import { declaredBindings, ruleReadsSignal, withBinding } from '../composables/bindings'
 import { useBoards } from '../composables/boards'
 import { withPlace, withRuleLook } from '../composables/place'
-import { hardwareEffectsFor, named, type HardwareEffect } from '../composables/useEffects'
+import { hardwareEffectsForAll, named, type HardwareEffect } from '../composables/useEffects'
 import {
   EVERY_DAY,
   FOR_PRESETS,
@@ -313,9 +314,8 @@ function typeExpression(index: number, event: Event): void {
 
 const deviceKey = (d: { vid: number; pid: number }) => `${d.vid}:${d.pid}`
 
-function chooseDevice(index: number, event: Event): void {
-  const [vid, pid] = (event.target as HTMLSelectElement).value.split(':').map(Number)
-  update(index, (r) => ({ ...r, devices: [{ vid, pid }] }))
+function chooseDevices(index: number, chosen: readonly DeviceInfo[]): void {
+  update(index, (r) => ({ ...r, devices: chosen.map(({ vid, pid }) => ({ vid, pid })) }))
 }
 
 function chooseEffect(index: number, event: Event): void {
@@ -342,22 +342,20 @@ function effectLabel(rule: Rule): string {
 }
 
 /**
- * The firmware effects of the rule's **first device**: a mode its firmware does
- * not know has no place in the sentence.
- */
-/**
- * The library effects offered for a rule: those that apply to its device, as
- * the gallery offers them (#288), and the one it shows.
+ * The library effects offered for a rule: those that apply to each of its
+ * devices, as the gallery offers them (#288), and the one it shows.
  */
 function offered(rule: Rule, list: readonly EffectEntry[]): EffectEntry[] {
-  const target = rule.devices[0]
-  const layout = target ? layouts[deviceKey(target)] : undefined
-  return offeredFor(list, layout ? [layout] : [], ruleEffect(rule).effect)
+  const known = rule.devices.map((d) => layouts[deviceKey(d)]).filter((l) => l !== undefined)
+  return offeredFor(list, known, ruleEffect(rule).effect)
 }
 
+/** Its firmware effects: a mode one of its devices does not know is not offered. */
 function hardwareFor(rule: Rule): readonly HardwareEffect[] {
-  const target = rule.devices[0]
-  return hardwareEffectsFor(target ? layouts[deviceKey(target)] : null)
+  return hardwareEffectsForAll(
+    rule.devices.map((d) => layouts[deviceKey(d)]),
+    ruleEffect(rule).effect,
+  )
 }
 
 function hasSettings(rule: Rule): boolean {
@@ -477,17 +475,11 @@ function onDrop(to: number): void {
             </template>
 
             <span class="word">{{ t('automations.on') }}</span>
-            <select
-              class="pick"
-              :aria-label="t('automations.on')"
-              :value="raw.devices.length ? deviceKey(raw.devices[0]) : ''"
-              @change="chooseDevice(index, $event)"
-            >
-              <option v-if="!raw.devices.length" value="" disabled>—</option>
-              <option v-for="d in devices" :key="deviceKey(d)" :value="deviceKey(d)">
-                {{ d.name }}
-              </option>
-            </select>
+            <DevicesChip
+              :devices="devices"
+              :chosen="raw.devices"
+              @change="(chosen) => chooseDevices(index, chosen)"
+            />
 
             <span class="word">{{ t('automations.show') }}</span>
             <select
