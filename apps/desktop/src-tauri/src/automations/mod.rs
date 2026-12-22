@@ -1870,6 +1870,42 @@ pub(crate) mod tests {
         ));
     }
 
+    /// A layer flashed for five seconds says when it ends, at each look, until
+    /// another receipt continues it.
+    #[test]
+    fn a_layer_says_when_it_ends_until_it_is_continued() {
+        let when = serde_json::json!({
+            "kind": "signal", "name": "flash", "equals": "", "hold": false
+        });
+        let layer = serde_json::json!({ "layer": { "effect": "paints" }, "when": when });
+        let mut desk = Desk::new(vec![held("flash", layer)]);
+        let until = |desk: &mut Desk| {
+            desk.tick();
+            desk.status().overlays[0].until
+        };
+        assert_eq!(until(&mut desk), Some(6_000));
+        assert_eq!(until(&mut desk), Some(6_000), "the same receipt");
+        desk.hold("flash", 3_500);
+        assert_eq!(until(&mut desk), None, "how long is not known any more");
+    }
+
+    /// One that stops while the list is made is not read again for the same
+    /// occurrence.
+    #[test]
+    fn a_layer_stopping_while_the_list_is_made_is_not_started_again() {
+        let mut desk = Desk::new(vec![drawing("late"), drawing("stops")]);
+        desk.signals.remove("late");
+        desk.tick();
+        assert_eq!(desk.listed(), ["stops"]);
+        desk.hold("late", desk.now);
+        let epoch = desk.engine.overlays().epoch();
+        desk.tick_from(epoch, |_, engine| {
+            engine.overlays().of(KEYBOARD)[0].fail();
+        });
+        assert_eq!(desk.read, ["late"]);
+        assert_eq!(desk.listed(), ["late"]);
+    }
+
     /// Nobody at the computer: each look finds the same stretch, known a second
     /// ahead. It is one run, never restarted, and the card announces no end.
     #[test]

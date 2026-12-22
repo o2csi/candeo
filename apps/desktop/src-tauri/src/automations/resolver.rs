@@ -960,6 +960,16 @@ mod tests {
         let mask = layer.mask();
         assert_eq!(mask.group.as_deref(), Some("functionRow"));
         assert_eq!(mask.keys, ["29", "02"]);
+        // Checked and drawn as a layer of the window is.
+        assert_eq!(
+            serde_json::to_value(crate::layers::LayerSpec::from(layer)).unwrap(),
+            serde_json::json!({
+                "effect": "shipped:Counter-Strike 2", "values": { "low": 25 },
+                "bindings": { "colour": "signal:status" },
+                "mask": { "group": "functionRow", "keys": ["29", "02"] },
+                "blend": "cover", "opacity": 40
+            })
+        );
         // Written back as it was read, `show` left out rather than null.
         let written = serde_json::to_value(&rule).unwrap();
         assert!(written.get("show").is_none());
