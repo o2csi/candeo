@@ -3759,7 +3759,8 @@ mod tests {
         assert_eq!(store.recompile_cache(), 0);
         let changed = store.list_effects().unwrap().remove(0);
         assert_eq!(changed.state, EffectState::Stale);
-        store.compile_effect(&livre, &changed.hash).unwrap();
+        let hash = changed.hash.expect("a file");
+        store.compile_effect(&livre, &hash).unwrap();
         assert_eq!(store.recompile_cache(), 0, "compiled already");
     }
 
