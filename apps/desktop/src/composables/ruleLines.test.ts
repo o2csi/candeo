@@ -46,16 +46,23 @@ describe('rule lines', () => {
       { id: 'broken', layer: 'x' },
       null,
     ]
-    const lines = ruleLines([match, ...others, clock], device, [], named)
+    const lines = ruleLines([match, ...others, clock], device, [], named, true)
     expect(lines.map((l) => [l.rule.id, l.name, l.place, l.state, l.opens])).toEqual([
       ['match', 'Counter-Strike 2', 'group:wasd', 'idle', 'games'],
       ['clock', 'Clock on the hour', 'whole', 'idle', 'automations'],
     ])
   })
 
+  it('opens Automations for a game’s rule that no card shows', () => {
+    const opens = (games: boolean) =>
+      ruleLines([match, { ...match, id: 'second' }], device, [], named, games).map((l) => l.opens)
+    expect(opens(true)).toEqual(['games', 'automations'])
+    expect(opens(false)).toEqual(['automations', 'automations'])
+  })
+
   it('says which are drawn now, and which wait', () => {
     const states = (overlays: OverlayStatus[]) =>
-      ruleLines([match, clock], device, overlays, named).map((l) => l.state)
+      ruleLines([match, clock], device, overlays, named, true).map((l) => l.state)
     expect(states([overlay('clock', true)])).toEqual(['idle', 'drawn'])
     expect(states([overlay('match', true), overlay('clock', false)])).toEqual(['drawn', 'waiting'])
   })

@@ -873,7 +873,7 @@ const nameOf = (id: string) => effectName(id) ?? id
 /** What rules add over the selected device, above its layers. */
 const linesHere = computed<RuleLine[]>(() => {
   const d = selectedDevice.value
-  return d ? ruleLines(rules.value, d, statusOf(d)?.overlays ?? [], nameOf) : []
+  return d ? ruleLines(rules.value, d, statusOf(d)?.overlays ?? [], nameOf, valveGames.value) : []
 })
 
 watch(

@@ -8,6 +8,7 @@
 import type { OverlayStatus, Rule } from '../api/candeo'
 import type { DeviceRef } from '../api/types'
 import { t } from '../i18n'
+import { setOnItsCard } from './games'
 import { placeOf, type Place } from './place'
 import { editable, ruleEffect, switchedOn } from './rules'
 
@@ -25,12 +26,16 @@ export interface RuleLine {
   opens: 'games' | 'automations'
 }
 
-/** The lines of a device, the rules in their order. */
+/**
+ * The lines of a device, the rules in their order. `games` is whether the Games
+ * tab shows: without it, a game's rule is changed in Automations.
+ */
 export function ruleLines(
   rules: readonly unknown[],
   device: DeviceRef,
   overlays: readonly OverlayStatus[],
   effectName: (id: string) => string,
+  games: boolean,
 ): RuleLine[] {
   return rules
     .filter(editable)
@@ -43,7 +48,7 @@ export function ruleLines(
         name: rule.name || effectName(ruleEffect(rule).effect),
         place: placeOf(rule),
         state: listed ? (listed.drawn ? 'drawn' : 'waiting') : 'idle',
-        opens: rule.game === undefined ? 'automations' : 'games',
+        opens: games && setOnItsCard(rules, rule) ? 'games' : 'automations',
       }
     })
 }
