@@ -7,8 +7,6 @@
  * The keys are chosen on drawings, one for each keyboard of the rule and each
  * from that keyboard's own layout, as a layer's mask is (`MaskPicker.vue`): a
  * name says what is lit, read out and on hover, never beside the drawing.
- *
- * Blend and opacity show in Automations only, for a layer.
  */
 import { computed, ref, useId } from 'vue'
 
@@ -25,7 +23,6 @@ const props = defineProps<{
   /** The keyboards of the rule, in its order. */
   boards: readonly Board[]
   screen: 'games' | 'automations'
-  disabled?: boolean
 }>()
 
 const emit = defineEmits<{ place: [place: Place]; blend: [blend: Blend]; opacity: [value: number] }>()
@@ -68,7 +65,7 @@ function onOpacity(e: Event): void {
 </script>
 
 <template>
-  <fieldset class="place" :disabled="disabled">
+  <fieldset class="place">
     <div class="segs" role="radiogroup" :aria-label="t('place.question')">
       <label v-if="over.length" class="seg" :class="{ on: current !== 'replace' }">
         <input
@@ -122,7 +119,7 @@ function onOpacity(e: Event): void {
         {{ t('place.dark', { names: dark.join(', ') }) }}
       </p>
 
-      <div v-if="screen === 'automations'" class="look">
+      <div class="look">
         <span :id="`${uid}-blend`" class="label">{{ t('layers.look.blend') }}</span>
         <div>
           <div class="segs" role="radiogroup" :aria-labelledby="`${uid}-blend`" :aria-describedby="`${uid}-says`">

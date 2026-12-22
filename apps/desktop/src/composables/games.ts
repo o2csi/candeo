@@ -12,7 +12,6 @@ import * as api from '../api/candeo'
 import type { HeldSignal, Rule } from '../api/candeo'
 import type { DeviceRef } from '../api/types'
 import { message, warn } from '../api/journal'
-import { OPACITY_DEFAULT } from '../api/layers'
 import { haveTopKeys, withPlace, type Board } from './place'
 import { editable, newId, ruleEffect, withRuleEffect } from './rules'
 
@@ -57,6 +56,14 @@ function names(rule: unknown, game: string): boolean {
  */
 export function gameRule(rules: readonly unknown[], game: string): Rule | undefined {
   return rules.find((r): r is Rule => editable(r) && r.game === game)
+}
+
+/**
+ * Whether a rule's effect, devices, place and settings are set on its game's
+ * card. Another rule naming the game, written by hand, is on no card.
+ */
+export function setOnItsCard(rules: readonly unknown[], rule: Rule): boolean {
+  return rule.game !== undefined && gameRule(rules, rule.game) === rule
 }
 
 /** What *while playing* shows, and where. */
@@ -108,7 +115,7 @@ export function withNewGameRule(
     for: { seconds: 10 },
     game,
   }
-  const rule = haveTopKeys(boards) ? withPlace(made, 'topKeys', OPACITY_DEFAULT) : made
+  const rule = haveTopKeys(boards) ? withPlace(made, 'topKeys') : made
   return [rule, ...rules.filter((r) => !names(r, game))]
 }
 

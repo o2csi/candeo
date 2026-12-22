@@ -13,6 +13,7 @@ import {
   connectGame,
   disconnectGame,
   getSettings,
+  getSignalsApi,
   listEffects,
   listGames,
   listSignals,
@@ -24,11 +25,11 @@ import {
   type Rule,
 } from '../api/candeo'
 import { message } from '../api/journal'
-import { OPACITY_DEFAULT } from '../api/layers'
 import type { DeviceInfo } from '../api/types'
 import DevicesChip from '../components/DevicesChip.vue'
 import FailureNote from '../components/FailureNote.vue'
 import PlacePicker from '../components/PlacePicker.vue'
+import RuleSettings from '../components/RuleSettings.vue'
 import { applies, devicesFor, wants } from '../composables/applies'
 import { useBoards } from '../composables/boards'
 import {
@@ -42,7 +43,7 @@ import {
   withNewGameRule,
   type WhilePlaying,
 } from '../composables/games'
-import { withPlace, type Place } from '../composables/place'
+import { withPlace, withRuleLook, type Place } from '../composables/place'
 import { editable, ruleEffect } from '../composables/rules'
 import { signalText } from '../composables/signals'
 import { useDevice } from '../composables/useDevice'
@@ -58,6 +59,8 @@ const held = ref<HeldSignal[]>([])
 const rules = ref<readonly unknown[]>([])
 const effects = ref<EffectEntry[]>([])
 const busy = ref(false)
+/** Whether Candeo receives signals; assumed until read. */
+const receiving = ref(true)
 const problem = ref<string | null>(null)
 /** The game just connected, which reads its file when it starts. */
 const restart = ref<string | null>(null)
@@ -76,13 +79,22 @@ async function load(): Promise<void> {
     games.value = found
     rules.value = settings.rules
     effects.value = library.filter((e) => e.state === 'ready')
+    receiving.value = (await getSignalsApi().catch(() => null))?.enabled ?? true
     await readSignals()
   } catch (e) {
     problem.value = message(e)
   }
 }
 
-async function act(task: () => Promise<void>): Promise<void> {
+/** What was asked last: each starts from the rules the one before left. */
+let last: Promise<void> = Promise.resolve()
+
+function act(task: () => Promise<void>): Promise<void> {
+  last = last.then(() => run(task))
+  return last
+}
+
+async function run(task: () => Promise<void>): Promise<void> {
   busy.value = true
   problem.value = null
   try {
@@ -94,11 +106,17 @@ async function act(task: () => Promise<void>): Promise<void> {
   }
 }
 
-/** Saves the rules when they changed. */
+/** Saves the rules when they changed, shown as they will be before the answer. */
 async function keep(next: readonly unknown[]): Promise<void> {
-  if (next === rules.value) return
-  await setRules(next as Rule[])
+  const before = rules.value
+  if (next === before) return
   rules.value = next
+  try {
+    await setRules(next as Rule[])
+  } catch (e) {
+    rules.value = before
+    throw e
+  }
 }
 
 const refs = (list: DeviceInfo[]) => list.map((d) => ({ vid: d.vid, pid: d.pid }))
@@ -196,9 +214,14 @@ function setDevices(game: GameView, devices: DeviceInfo[]): Promise<void> {
   return change(game, (r) => playingOn(r, { effect: ruleEffect(r).effect, devices: refs(devices) }))
 }
 
-/** Chosen here, a place shows at its full strength; Automations sets another. */
 function setPlace(game: GameView, place: Place): Promise<void> {
-  return change(game, (r) => withPlace(r, place, OPACITY_DEFAULT))
+  return change(game, (r) => withPlace(r, place))
+}
+
+/** The effect a rule shows, when it has settings. */
+function withSettings(rule: Rule): EffectEntry | undefined {
+  const entry = effects.value.find((e) => e.id === ruleEffect(rule).effect)
+  return entry && Object.keys(entry.params ?? {}).length > 0 ? entry : undefined
 }
 
 /** An effect chosen in Automations that this card does not offer, still named. */
@@ -303,8 +326,19 @@ onBeforeUnmount(() => unlisten?.())
               :rule="rule"
               :boards="boardsOf(rule.devices)"
               screen="games"
-              :disabled="busy"
               @place="(place) => setPlace(game, place)"
+              @blend="(blend) => change(game, (r) => withRuleLook(r, { blend }))"
+              @opacity="(opacity) => change(game, (r) => withRuleLook(r, { opacity }))"
+            />
+            <RuleSettings
+              v-if="withSettings(rule)"
+              :key="ruleEffect(rule).effect"
+              class="where"
+              :rule="rule"
+              :effect="withSettings(rule)"
+              :signals="held"
+              :receiving="receiving"
+              @change="(to) => change(game, to)"
             />
             <p class="note">{{ t('games.ruleNote') }}</p>
           </div>

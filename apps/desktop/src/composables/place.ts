@@ -67,12 +67,12 @@ function maskOfPlace(place: Place): RuleMask | undefined {
 /**
  * The rule drawing there instead, its effect and settings the same. The whole
  * keyboard lets what is under it through; a few keys are covered, to be read.
- * `opacity` when the screen sets one; otherwise the rule keeps its own.
+ * A rule over the lighting keeps its opacity.
  *
  * The same rule when nothing changes: the place it has already, one nobody
  * chooses, or a firmware effect, which draws over nothing.
  */
-export function withPlace(rule: Rule, place: Place, opacity?: number): Rule {
+export function withPlace(rule: Rule, place: Place): Rule {
   if (place === 'byHand' || place === placeOf(rule)) return rule
   const { show: _show, layer, ...rest } = rule
   const { effect, params, bindings } = ruleEffect(rule)
@@ -84,7 +84,7 @@ export function withPlace(rule: Rule, place: Place, opacity?: number): Rule {
     ...kept,
     ...(mask && { mask }),
     blend: place === 'whole' ? 'screen' : 'cover',
-    opacity: opacity ?? layer?.opacity ?? OPACITY_DEFAULT,
+    opacity: layer?.opacity ?? OPACITY_DEFAULT,
   }
   return { ...rest, layer: drawn }
 }
@@ -109,8 +109,7 @@ function has(board: Board, group: string): boolean {
  * keyboards. None for a firmware effect.
  *
  * The first is what *keep my lighting underneath* starts from: the function and
- * number keys on a game's card, the whole keyboard in Automations, where each
- * key group is offered too.
+ * number keys on a game's card, the whole keyboard in Automations.
  */
 export function placesOver(rule: Rule, boards: readonly Board[], screen: 'games' | 'automations'): Place[] {
   if (ruleEffect(rule).effect.startsWith('hardware:')) return []
@@ -119,7 +118,7 @@ export function placesOver(rule: Rule, boards: readonly Board[], screen: 'games'
   const groups = common
     .filter((g) => boards.every((b) => has(b, g.id)))
     .map((g): Place => `group:${g.id}`)
-  const places: Place[] = screen === 'games' ? [...top, 'whole'] : ['whole', ...top, ...groups]
+  const places: Place[] = [...(screen === 'games' ? [...top, 'whole' as const] : ['whole' as const, ...top]), ...groups]
   const now = placeOf(rule)
   return now === 'replace' || places.includes(now) ? places : [...places, now]
 }

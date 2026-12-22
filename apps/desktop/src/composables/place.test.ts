@@ -86,9 +86,12 @@ describe('place', () => {
       'group:wasd',
       'group:numberRow',
     ])
-    expect(placesOver(clock, [full], 'games')).toEqual(['topKeys', 'whole'])
-    expect(placesOver(clock, [full, small], 'games')).toEqual(['whole'])
-    expect(placesOver(layered({ mask: topKeys }), [small], 'games')).toEqual(['whole', 'topKeys'])
+    // A game's bars come first, then the same places.
+    const groups = ['group:escape', 'group:wasd', 'group:functionRow', 'group:numberRow']
+    expect(placesOver(clock, [full], 'games')).toEqual(['topKeys', 'whole', ...groups])
+    const common = ['whole', 'group:escape', 'group:wasd', 'group:numberRow']
+    expect(placesOver(clock, [full, small], 'games')).toEqual(common)
+    expect(placesOver(layered({ mask: topKeys }), [full, small], 'games')).toEqual([...common, 'topKeys'])
     // A keyboard nothing is known of: no key is said to be there.
     const unknown = { ...small, layout: null, groups: null }
     expect(placesOver(clock, [full, unknown], 'automations')).toEqual(['whole'])
@@ -117,7 +120,15 @@ describe('place', () => {
     ]
     for (const rule of kept) {
       expect(placeOf(rule)).toBe('byHand')
-      expect(placesOver(rule, [full], 'games')).toEqual(['topKeys', 'whole', 'byHand'])
+      expect(placesOver(rule, [full], 'games')).toEqual([
+        'topKeys',
+        'whole',
+        'group:escape',
+        'group:wasd',
+        'group:functionRow',
+        'group:numberRow',
+        'byHand',
+      ])
       expect(withPlace(rule, 'byHand')).toBe(rule)
       const edited = withRuleEffect(rule, (e) => ({ ...e, params: { size: 3 } }))
       expect(edited.layer).toEqual({ ...rule.layer, params: { size: 3 } })

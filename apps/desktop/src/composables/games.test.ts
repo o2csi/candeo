@@ -9,6 +9,7 @@ import {
   leaveGame,
   playing,
   playingOn,
+  setOnItsCard,
   withGameConnected,
   withGameRuleChanged,
   withNewGameRule,
@@ -113,7 +114,7 @@ describe('games', () => {
   it('writes the place chosen, and nothing else of the rule', () => {
     const { show, ...rest } = changed
     const on = (rule: Rule, place: 'topKeys' | 'whole' | 'replace') =>
-      withGameRuleChanged([clock, rule], 'cs2', (r) => withPlace(r, place, 100))
+      withGameRuleChanged([clock, rule], 'cs2', (r) => withPlace(r, place))
 
     const [, bars] = on(changed, 'topKeys') as Rule[]
     expect(bars).toEqual({ ...rest, layer: { ...show, mask: topKeys, blend: 'cover', opacity: 100 } })
@@ -123,11 +124,17 @@ describe('games', () => {
 
     const faint: Rule = { ...rest, layer: { ...bars.layer!, opacity: 40 } }
     const rules = [clock, faint]
-    expect(withGameRuleChanged(rules, 'cs2', (r) => withPlace(r, 'topKeys', 100))).toBe(rules)
-    expect(on(faint, 'whole')[1]).toMatchObject({ layer: { opacity: 100 } })
+    expect(withGameRuleChanged(rules, 'cs2', (r) => withPlace(r, 'topKeys'))).toBe(rules)
+    expect(on(faint, 'whole')[1]).toMatchObject({ layer: { blend: 'screen', opacity: 40 } })
 
     const wave: Rule = { ...rest, show: { effect: 'hardware:wave', params: {} } }
     expect(placesOver(wave, [full], 'games')).toEqual([])
+  })
+
+  it('sets on its card the first rule of a game, and no other', () => {
+    const second: Rule = { ...changed, id: 'second' }
+    const rules = [clock, { game: 'cs2' }, changed, second]
+    expect([clock, changed, second].map((r) => setOnItsCard(rules, r))).toEqual([false, true, false])
   })
 
   it('keeps the place, the name and the trigger when its devices or its effect change', () => {

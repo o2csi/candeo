@@ -111,7 +111,9 @@ Most people using Candeo do not play, and their screens stay as they are:
     applies (`effects-library.md`), and **Disconnect** removes it; the card
     changes its effect and devices, offering only the devices where the effect
     applies, and where it draws (`composition.md` §3.6): over the lighting on the
-    function and number keys or on the whole keyboard, or in its place. A change
+    function and number keys, on the whole keyboard or on a group of keys, or in
+    its place, with its blend and opacity; and the effect's own settings. None of
+    this is set in *Automations*, which names the effect and opens the card. A change
     touches what it names alone, whatever *Automations* made of the rule. A new
     rule starts over the lighting when every keyboard it goes to has both groups
     of keys, and in its place otherwise. **Disconnect** removes the rule first: if

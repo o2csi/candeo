@@ -290,10 +290,10 @@ top of what runs, for as long as it is under way, and takes it away after:
   (`PlacePicker.vue`): *keep my lighting underneath* writes `layer`, *replace my
   lighting* writes `show`. Where it draws is chosen on drawings, one per keyboard of
   the rule from that keyboard's own layout, never described: the whole keyboard,
-  blended *screen*; the function and number keys together, or in Automations any key
+  blended *screen*; the function and number keys together, or any key
   group, blended *cover*. A choice needing key groups is offered when every keyboard
   of the rule has them; the one a rule has stays listed, and the keyboards where it
-  lights nothing are named. Automations sets the blend and the opacity too. A mask no
+  lights nothing are named. The blend and the opacity are set with it. A mask no
   screen writes reads *as set by hand* and is kept until another is chosen. A
   firmware effect only replaces.
 - **On a split device**, overlays are drawn over the composed device frame; their
@@ -315,7 +315,8 @@ top of what runs, for as long as it is under way, and takes it away after:
   keyboard it goes to has both groups, and replaces the lighting otherwise. A rule
   made before is left as it is. A game's effect is not offered as a layer: it would
   show out of a match too. One already in a stack keeps its place, and can only be
-  removed.
+  removed. The rule is set on the game's card alone: its effect, devices, place, blend,
+  opacity and settings. Automations keeps its order, trigger and name, and opens the card.
 
 **In the file, an overlay rule carries `layer` instead of `show`**, never both. Its
 `mask`, `blend` and `opacity` are a layer's (§3.1), with nothing its opacity

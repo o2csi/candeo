@@ -19,7 +19,7 @@
  */
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import type { UnlistenFn } from '@tauri-apps/api/event'
-import type { ParamValue } from '@candeo/effects-api'
+import { useRouter } from 'vue-router'
 
 import {
   getLayout,
@@ -36,7 +36,6 @@ import {
   tryRule,
   type Bindings,
   type EffectEntry,
-  type EffectParams,
   type HeldSignal,
   type Rule,
   type SignalTrigger,
@@ -46,14 +45,15 @@ import type { DeviceInfo, LayoutInfo } from '../api/types'
 import DaysChip from '../components/DaysChip.vue'
 import DevicesChip from '../components/DevicesChip.vue'
 import DurationChip from '../components/DurationChip.vue'
-import EffectParamsForm from '../components/EffectParamsForm.vue'
 import FailureNote from '../components/FailureNote.vue'
 import FrequencyChip from '../components/FrequencyChip.vue'
 import PlaceChip from '../components/PlaceChip.vue'
 import ReorderControls from '../components/ReorderControls.vue'
+import RuleSettings from '../components/RuleSettings.vue'
 import { offeredFor } from '../composables/applies'
-import { declaredBindings, ruleReadsSignal, withBinding } from '../composables/bindings'
+import { declaredBindings, ruleReadsSignal } from '../composables/bindings'
 import { useBoards } from '../composables/boards'
+import { setOnItsCard, valveGames } from '../composables/games'
 import { withPlace, withRuleLook } from '../composables/place'
 import { hardwareEffectsForAll, named, type HardwareEffect } from '../composables/useEffects'
 import {
@@ -68,11 +68,9 @@ import {
   moved,
   readSimple,
   ruleEffect,
-  ruleValues,
   switchedOn,
   whileItHolds,
   withRuleEffect,
-  withoutSettings,
   writeSimple,
   type Days,
   type Frequency,
@@ -80,6 +78,7 @@ import {
 } from '../composables/rules'
 import { t } from '../i18n'
 
+const router = useRouter()
 const { readBoards, boardsOf } = useBoards()
 
 /** The rules as the file holds them: a hand-edited one may not be a `Rule`. */
@@ -105,13 +104,6 @@ const held = ref<HeldSignal[]>([])
  * to wait in vain before anyone knows.
  */
 const receiving = ref(true)
-
-/**
- * Settings being dragged, per rule, before the gesture ends: the form streams
- * values while a slider moves, and writing the file on each would be dozens of
- * writes for one gesture.
- */
-const drafts = reactive<Record<string, EffectParams>>({})
 
 /**
  * Which rules someone switched to the advanced field, or back. Unset, a rule
@@ -362,33 +354,22 @@ function hasSettings(rule: Rule): boolean {
   return Object.keys(manifest(rule)?.params ?? {}).length > 0
 }
 
-function values(rule: Rule): EffectParams {
-  return ruleValues(manifest(rule), drafts[rule.id] ?? ruleEffect(rule).params)
-}
-
-function onParam(rule: Rule, id: string, value: ParamValue): void {
-  drafts[rule.id] = { ...(drafts[rule.id] ?? ruleEffect(rule).params), [id]: value }
-}
-
-function onParamsCommit(index: number, rule: Rule): void {
-  const params = drafts[rule.id]
-  delete drafts[rule.id]
-  if (params) update(index, (r) => withRuleEffect(r, (e) => ({ ...e, params })))
-}
-
 /** The rule's settings reading a signal, among those its effect still declares. */
 function bindings(rule: Rule): Bindings {
   return declaredBindings(manifest(rule)?.params ?? {}, ruleEffect(rule).bindings ?? {})
 }
 
-/** Saved at once, like the end of a gesture: a binding changes on a click or a name written. */
-function onBind(index: number, id: string, source: string | null): void {
-  update(index, (r) => withRuleEffect(r, (e) => withBinding(e, id, source)))
+/**
+ * Whether the rule's effect, devices, place and settings are set on its game's
+ * card: here it says them, and keeps its order, its trigger and its name.
+ */
+function onCard(rule: Rule): boolean {
+  return valveGames.value && setOnItsCard(rules.value, rule)
 }
 
-function onParamsReset(index: number, rule: Rule): void {
-  delete drafts[rule.id]
-  update(index, (r) => withRuleEffect(r, withoutSettings))
+function devicesText(rule: Rule): string {
+  const names = devices.value.filter((d) => rule.devices.some((r) => deviceKey(r) === deviceKey(d))).map((d) => d.name)
+  return names.join(', ') || t('devices.chip.some', { n: rule.devices.length }, rule.devices.length)
 }
 
 // The places are drawn on each keyboard of a rule, controlled now or not.
@@ -475,43 +456,50 @@ function onDrop(to: number): void {
             </template>
 
             <span class="word">{{ t('automations.on') }}</span>
-            <DevicesChip
-              :devices="devices"
-              :chosen="raw.devices"
-              @change="(chosen) => chooseDevices(index, chosen)"
-            />
+            <template v-if="onCard(raw)">
+              <span>{{ devicesText(raw) }}</span>
+              <span class="word">{{ t('automations.show') }}</span>
+              <span>{{ effectLabel(raw) }}</span>
+            </template>
+            <template v-else>
+              <DevicesChip
+                :devices="devices"
+                :chosen="raw.devices"
+                @change="(chosen) => chooseDevices(index, chosen)"
+              />
 
-            <span class="word">{{ t('automations.show') }}</span>
-            <select
-              class="pick"
-              :aria-label="t('automations.show')"
-              :value="ruleEffect(raw).effect"
-              @change="chooseEffect(index, $event)"
-            >
-              <optgroup :label="t('automations.hardware')">
-                <option v-for="h in hardwareFor(raw)" :key="h.id" :value="h.id">
-                  {{ h.name }}
-                </option>
-              </optgroup>
-              <optgroup :label="t('automations.builtin')">
-                <option v-for="e in offered(raw, builtins)" :key="e.id" :value="e.id">
-                  {{ e.name }}
-                </option>
-              </optgroup>
-              <optgroup v-if="offered(raw, yours).length" :label="t('automations.user')">
-                <option v-for="e in offered(raw, yours)" :key="e.id" :value="e.id">
-                  {{ e.name }}
-                </option>
-              </optgroup>
-              <option v-if="missing(raw)" :value="ruleEffect(raw).effect">{{ ruleEffect(raw).effect }}</option>
-            </select>
-            <PlaceChip
-              :rule="raw"
-              :boards="boardsOf(raw.devices)"
-              @place="(place) => update(index, (r) => withPlace(r, place))"
-              @blend="(blend) => update(index, (r) => withRuleLook(r, { blend }))"
-              @opacity="(opacity) => update(index, (r) => withRuleLook(r, { opacity }))"
-            />
+              <span class="word">{{ t('automations.show') }}</span>
+              <select
+                class="pick"
+                :aria-label="t('automations.show')"
+                :value="ruleEffect(raw).effect"
+                @change="chooseEffect(index, $event)"
+              >
+                <optgroup :label="t('automations.hardware')">
+                  <option v-for="h in hardwareFor(raw)" :key="h.id" :value="h.id">
+                    {{ h.name }}
+                  </option>
+                </optgroup>
+                <optgroup :label="t('automations.builtin')">
+                  <option v-for="e in offered(raw, builtins)" :key="e.id" :value="e.id">
+                    {{ e.name }}
+                  </option>
+                </optgroup>
+                <optgroup v-if="offered(raw, yours).length" :label="t('automations.user')">
+                  <option v-for="e in offered(raw, yours)" :key="e.id" :value="e.id">
+                    {{ e.name }}
+                  </option>
+                </optgroup>
+                <option v-if="missing(raw)" :value="ruleEffect(raw).effect">{{ ruleEffect(raw).effect }}</option>
+              </select>
+              <PlaceChip
+                :rule="raw"
+                :boards="boardsOf(raw.devices)"
+                @place="(place) => update(index, (r) => withPlace(r, place))"
+                @blend="(blend) => update(index, (r) => withRuleLook(r, { blend }))"
+                @opacity="(opacity) => update(index, (r) => withRuleLook(r, { opacity }))"
+              />
+            </template>
 
             <template v-if="raw.when.kind === 'cron'">
               <span class="word">{{ t('automations.for') }}</span>
@@ -593,23 +581,17 @@ function onDrop(to: number): void {
                 update(index, (r) => ({ ...r, name: ($event.target as HTMLInputElement).value }))
               "
             />
-            <details v-if="hasSettings(raw)" class="settings">
+            <button v-if="onCard(raw)" type="button" class="ghost card" @click="router.push({ name: 'games' })">
+              {{ t('layers.rules.openGames') }}
+            </button>
+            <details v-else-if="hasSettings(raw)" class="settings">
               <summary>{{ t('automations.settingsOf', { effect: effectLabel(raw) }) }}</summary>
-              <!-- Only a library effect has settings here, and every one can
-                   read a signal: a firmware effect has none to show. -->
-              <EffectParamsForm
-                :specs="manifest(raw)?.params ?? {}"
-                :values="values(raw)"
-                :bindings="bindings(raw)"
-                bindable
+              <RuleSettings
+                :rule="raw"
+                :effect="manifest(raw)"
                 :signals="held"
                 :receiving="receiving"
-                :frozen="null"
-                :empty="t('automations.noSettings')"
-                @change="(id, value) => onParam(raw, id, value)"
-                @commit="onParamsCommit(index, raw)"
-                @bind="(id, source) => onBind(index, id, source)"
-                @reset="onParamsReset(index, raw)"
+                @change="(to) => update(index, to)"
               />
             </details>
           </div>
@@ -813,6 +795,10 @@ function onDrop(to: number): void {
 .name {
   max-width: 280px;
   font-size: 13px;
+}
+
+.card {
+  align-self: flex-start;
 }
 
 .settings summary {
