@@ -1222,8 +1222,11 @@ pub(crate) mod tests {
         pub effects: HashMap<&'static str, &'static str>,
         /// Effects read since the last look, by the rule asking.
         pub read: Vec<String>,
-        /// What was asked of the devices.
+        /// What was asked of the devices, and how many overlays the engine held
+        /// at that instant.
         acted: Vec<Change>,
+        over_change: Vec<usize>,
+        pub paused: bool,
     }
 
     /// A rule under way while the signal of its name is held, with `branch`.
@@ -1262,6 +1265,8 @@ pub(crate) mod tests {
                 effects: HashMap::new(),
                 read: Vec::new(),
                 acted: Vec::new(),
+                over_change: Vec::new(),
+                paused: false,
             };
             for rule in &rules {
                 desk.hold(&rule.id, 1_000);
@@ -1299,11 +1304,13 @@ pub(crate) mod tests {
                 effects,
                 read,
                 acted,
+                over_change,
+                paused,
             } = self;
             let moment = Moment {
                 now: chrono::Utc.timestamp_millis_opt(*now).unwrap(),
                 rules,
-                paused: false,
+                paused: *paused,
                 idle: None,
                 signals,
             };
@@ -1357,6 +1364,7 @@ pub(crate) mod tests {
                                 tables.running.remove(&device);
                             }
                         }
+                        over_change.push(engine.overlays().of(device).len());
                         acted.push(change);
                     },
                 },
@@ -1429,12 +1437,22 @@ pub(crate) mod tests {
         assert!(desk.tick().changed);
         assert_eq!(desk.listed(), ["a"]);
         assert_eq!(desk.interrupted_by(), Some("b".into()));
+        assert_eq!(
+            desk.over_change,
+            [0],
+            "none came over what was there before"
+        );
 
         desk.signals.remove("b");
         desk.tick();
         assert_eq!(desk.listed(), ["a", "c"]);
         assert_eq!(desk.interrupted_by(), None);
         assert_eq!(desk.acted.last(), Some(&Change::GiveBack));
+        assert_eq!(
+            desk.over_change,
+            [0, 1],
+            "\"c\" never over what \"b\" shows"
+        );
         // As the engine composes them.
         let effects: Vec<String> = desk.overlays().iter().map(|o| o.effect()).collect();
         assert_eq!(effects, ["paints", "paints"]);
@@ -1492,6 +1510,20 @@ pub(crate) mod tests {
         desk.tick();
         assert_eq!(desk.listed(), ["b", "c", "d", "e"]);
         assert!(!desk.read.contains(&"a".into()));
+    }
+
+    /// *Pause automations* takes them away, but for the one tried by hand.
+    #[test]
+    fn a_pause_leaves_the_overlay_tried_by_hand() {
+        let mut desk = Desk::new(vec![drawing("a"), drawing("b")]);
+        desk.tick();
+        desk.paused = true;
+        desk.try_rule("b");
+        desk.tick();
+        assert_eq!(desk.listed(), ["b"]);
+        desk.paused = false;
+        desk.tick();
+        assert_eq!(desk.listed(), ["b", "a"]);
     }
 
     /// An effect that could not be read is another matter than one that is

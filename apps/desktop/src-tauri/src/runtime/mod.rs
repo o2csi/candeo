@@ -6638,6 +6638,65 @@ mod tests {
         engine.stop(R5);
     }
 
+    /// A split device whose regions run nothing writes black: an overlay is over
+    /// that as over anything else.
+    #[test]
+    fn an_overlay_draws_over_a_split_device_running_nothing() {
+        let engine = Engine::default();
+        let out = Arc::new(Output::default());
+        start_regions(
+            &engine,
+            &out,
+            vec![("lid", Some(solid("green", [0, 200, 0])))],
+        );
+        engine.stop_region(R5, "lid");
+        let red = layer_of(
+            "red",
+            solid("red", [200, 0, 0]),
+            Mask::default(),
+            Blend::Cover,
+            100,
+        );
+        let red = overlays::Overlay::new(r5(), red).expect("zones");
+        want(&engine, R5, &[&red]);
+        wait_for("the overlay was not drawn", || {
+            colour(&out, 0) == Rgb::new(200, 0, 0)
+        });
+        want(&engine, R5, &[]);
+        wait_for("its colours stayed", || colour(&out, 0) == Rgb::default());
+        engine.stop(R5);
+    }
+
+    /// A success starts the count of failures again: only thirty in a row stop
+    /// an overlay.
+    #[test]
+    fn an_overlay_recovering_goes_on() {
+        let falters = r#"let n = 0
+        export default {
+            render({ frame }) {
+                n += 1
+                if (n % 21) throw new Error('boum')
+                frame.fill({ r: 200, g: 0, b: 0 })
+            },
+        }"#;
+        let engine = Engine::default();
+        let out = Arc::new(Output::default());
+        let red = covering("red", effect("falters", falters), Mask::default());
+        want(&engine, FIRST, &[&red]);
+        start_stack(
+            &engine,
+            FIRST,
+            layout(),
+            &out,
+            based(solid("blue", [0, 0, 200])),
+        );
+        wait_for("it never drew", || red.drawn());
+        let frames = next_frames(&out, 45);
+        assert!(frames.iter().all(|f| f[key_at(0x11)].r == 200));
+        assert!(!red.failed());
+        engine.stop(FIRST);
+    }
+
     /// One that does not load changes no frame; one that throws keeps its last
     /// frame for thirty failures, then leaves the base's.
     #[test]

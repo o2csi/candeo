@@ -960,6 +960,40 @@ mod tests {
         }
     }
 
+    /// What `check_automation`'s schema lets an assistant write about a layer is
+    /// what the check accepts.
+    #[test]
+    fn the_schema_of_a_rule_agrees_with_its_check() {
+        let tools = tools();
+        let check = tools.iter().find(|t| t.name == "check_automation").unwrap();
+        let schema = serde_json::Value::Object((*check.input_schema).clone());
+        let schema = jsonschema::validator_for(&schema).expect("a schema");
+        let effect = serde_json::json!({ "effect": "shipped:Clock" });
+        for (branches, accepted) in [
+            (serde_json::json!({ "show": effect }), true),
+            (serde_json::json!({ "layer": effect }), true),
+            (serde_json::json!({ "layer": effect, "show": null }), true),
+            (
+                serde_json::json!({ "layer": effect, "show": effect }),
+                false,
+            ),
+            (serde_json::json!({}), false),
+        ] {
+            let mut rule = serde_json::json!({
+                "id": "x", "enabled": true, "devices": [KEYBOARD],
+                "when": { "kind": "idle", "minutes": 10 }
+            });
+            for (branch, value) in branches.as_object().unwrap() {
+                rule[branch] = value.clone();
+            }
+            let input = serde_json::json!({ "rule": rule });
+            assert_eq!(schema.is_valid(&input), accepted, "{branches}");
+            let checked =
+                crate::automations::resolver::parse(std::slice::from_ref(&rule)).remove(0);
+            assert_eq!(checked.is_ok(), accepted, "{branches}: {checked:?}");
+        }
+    }
+
     /// Both revisions reach the same tools over the same stream, and each tool
     /// answers on the fixtures.
     #[tokio::test]
