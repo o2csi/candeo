@@ -13,8 +13,9 @@ have, and the first version.
 
 Status: decided on 2026-11-06. The maintainer took every recommendation of the
 study; §6 lists the decisions, and §5.1 the three pull requests that build the
-first version, in their order. The first, the engine, is built (§7); layers in
-the settings and the window, and overlay rules, are not.
+first version, in their order. The engine (§7), layers in the settings and the
+window, and overlay rules as the scheduler and the engine run them (§3.6) are
+built; the choice of *over my effect* in Automations and in Games is not.
 
 ## 1. Terms
 
@@ -257,8 +258,8 @@ layer changes nothing.
 
 ### 3.6 Rules: interrupt, or add a layer
 
-Today a rule replaces the whole device. An **overlay rule** adds a layer on top
-of what runs, for as long as it is under way, and takes it away after:
+A rule with `show` replaces the whole device. An **overlay rule** adds a layer on
+top of what runs, for as long as it is under way, and takes it away after:
 
 > **While** `build` **is** `failed` · **on** *DeathStalker V2 Pro* · **over**
 > *Escape* · **show** *Breathing*, red
@@ -283,14 +284,24 @@ of what runs, for as long as it is under way, and takes it away after:
 - **Where it shows.** The device's card and the tray name it as they name an
   interruption: *Build failed — over Escape*, with *Resume*.
 - **On a split device**, overlays are drawn over the composed device frame; their
-  mask may name a region or keys anywhere. Most of what rules aimed at a region
-  ([`regions.md`](regions.md) §10) were for comes this way, as overlays.
+  mask names a key group and keys, which mean the same on every device a rule
+  names; a region, a light's address or a saved mask belongs to one device, and
+  is refused.
+- **What it costs what runs.** The device's loop reads the overlays wanted at each
+  frame and loads one it lacks; no base and no layer restarts. An overlay keeps no
+  loop alive: with nothing left under it, it waits. When a loop is stopped, its
+  last frame holds none.
+- **What ended is not drawn late.** *Resume*, an effect deleted and a device closed
+  each end a device's overlays at once, and a list the scheduler made from what it
+  read before is refused (`runtime/overlays.rs`).
 - **Games.** The *while playing* rule of a game's card can be an overlay: the
   Counter-Strike 2 effect on the function and number rows, over the person's
   own effect. The card offers both: *the whole keyboard*, as today, or *the two
   top rows, over my effect*.
 
-**In the file, an overlay rule carries `layer` instead of `show`:**
+**In the file, an overlay rule carries `layer` instead of `show`**, never both. Its
+`mask`, `blend` and `opacity` are a layer's (§3.1), with nothing its opacity
+follows; a field not known there is refused:
 
 ```json
 {
@@ -379,7 +390,8 @@ blending is three orders of magnitude below it.
   its row says why, the rest goes on, as a region's part does.
 - **Rules**: the resolver answers, per device, the interruption to run *and* the
   overlays to draw, both from the same pure function and the same tests. The
-  scheduler adds and removes overlay parts with the same requests.
+  overlays are a list per device, which its loop reads: nothing starts them, so
+  nothing has to give back what they covered.
 - **No second renderer**: no compositing in Vue, no shader, no HTML (#360).
 
 ### 3.9 Preview and applied output

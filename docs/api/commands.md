@@ -1491,6 +1491,12 @@ previous one, without any error saying so.
       effect: string,              // the effect it shows
       until?: number               // epoch ms; absent for a rule that never stops
     },
+    overlays?: {                   // what rules draw over it, the first on top
+      rule: string, name: string,  // as in interruption
+      effect: string,              // the effect it draws
+      until?: number,              // epoch ms; absent when nobody knows
+      drawn: boolean               // false: waiting for an effect Candeo draws
+    }[],
     regions?: {                    // while the loop runs a split device's regions
       region: string,              // one per region of the definition, in its order
       running: boolean,
@@ -1522,8 +1528,8 @@ While a split device's loop runs its regions, `regions` says what each runs, and
 the device's own `running` is true while one of them does, its `effectId` and
 `error` null. During an interruption the loop runs the rule's effect over the
 whole device: `regions` is absent, and the device's fields describe that effect.
-`deviceError`, `reachingKeyboard`, `toKeyboard` and `interruption` are always the
-device's: one frame leaves per device.
+`deviceError`, `reachingKeyboard`, `toKeyboard`, `interruption` and `overlays` are
+always the device's: one frame leaves per device.
 
 `preview` carries neither `toKeyboard`, nor `reachingKeyboard`, nor `deviceError`:
 a preview loop has no hardware output, and those fields set to false would describe
@@ -1552,10 +1558,10 @@ tell them apart. The order is stable, sorted by VID then PID.
 Polled rather than pushed: an error that occurred while the window was closed must be
 readable on reopening, which a one-off event does not allow.
 
-`interruption` is added from the automations when the report is built; the engine
-itself knows nothing of rules. A device a firmware effect interrupts may have no
-loop, hence no line yet: it gets one, `running` false, so the window can still say
-what happens to it. While a rule interrupts a device, `effectId` is the rule's
+`interruption` and `overlays` are added from the automations when the report is
+built. A device a firmware effect interrupts, or where a rule's layer waits, may
+have no loop, hence no line yet: it gets one, `running` false, so the window can
+still say what happens to it. While a rule interrupts a device, `effectId` is the rule's
 effect — what the LEDs show — and `activeEffects` still names the applied one.
 
 An exception in an effect **does not bring down the application**: it is
@@ -1569,8 +1575,9 @@ the other devices carry on.
 ## Automations
 
 Rules that interrupt the effect applied on a device for a while, then give it back
-(#106). The design, and why it is shaped this way, is
-[`inputs-and-automations.md`](../design/inputs-and-automations.md) §3.
+(#106), or draw a layer over it (#360). The design, and why it is shaped this way,
+is [`inputs-and-automations.md`](../design/inputs-and-automations.md) §3, and
+[`composition.md`](../design/composition.md) §3.6 for layers.
 
 ```ts
 Rule = {
@@ -1582,8 +1589,13 @@ Rule = {
     | { kind: 'cron', expr: string }    // 5 fields, or 6 with seconds first, local time
     | { kind: 'idle', minutes: number } // nobody has used the computer for that long
     | { kind: 'signal', name: string, equals: string, hold: boolean }, // absent hold: true
-  show: { effect: string, params: Record<string, ParamValue>,
-          bindings?: Record<string, string> },  // a setting reading a signal
+  // Exactly one of the two; null is absent.
+  show?: { effect: string, params: Record<string, ParamValue>,
+           bindings?: Record<string, string> },  // a setting reading a signal
+  layer?: { effect, params, bindings?,  // as in show, but no firmware effect
+            mask?: { group?: string, keys?: string[] },  // absent: the whole device
+            blend?: 'cover' | 'add' | 'screen' | 'multiply',  // absent: screen
+            opacity?: number },         // 0 to 100, whole; absent: 100
   for: { seconds: number }              // absent: 10; an idle or held signal rule's
                                         // applies to Try only
 }
@@ -1613,8 +1625,17 @@ second, on the second, and at once when a rule is saved, tried, or the pause
 toggled. **An interruption never writes `activeEffects`**: when it ends, the device
 goes back to what someone applied.
 
-- **Priority is the order of the list.** When two rules apply to a device at once,
-  the first runs; when it ends, the next one, or the applied effect.
+- **Priority is the order of the list.** When two rules with `show` apply to a
+  device at once, the first runs; when it ends, the next one, or the applied effect.
+- **A rule with `layer` interrupts nothing.** While it applies, its effect is drawn
+  over whatever Candeo draws on the device — the applied effect with its layers,
+  every region of a split device, or the effect of a rule with `show` listed below
+  it — which goes on without restarting. One listed below the rule that interrupts
+  is hidden. Four at most are drawn on a device, the first in the list on top; one
+  whose effect fails, or whose `mask` has none of the device's lights, takes no
+  place. With nothing to draw over, a firmware effect included, it waits. `mask` is
+  a key group and keys by scancode, together. What it draws is written nowhere:
+  neither `activeEffects` nor `layers` changes.
 - **Back-to-back occurrences are one run**: an occurrence starting before the last
   one ended — every second for a second — continues it without restarting the
   effect, and `until` is then absent from `engine_status`, since no one knows when
@@ -1628,14 +1649,14 @@ goes back to what someone applied.
 - **A gesture always wins**: `start_effect`, `stop_effect`, `set_effect` and the
   tray's actions end an interruption on that device. Every run under way there is
   dismissed, including one a higher rule was hiding, and not the rules: each comes
-  back after a gap — the next hour, the next night.
+  back after a gap — the next hour, the next night. Rules with `layer` go on.
 - `rules` stay raw JSON in `settings.json`, read one by one: a rule edited by hand
   into something unreadable costs that rule, stays as written, and does nothing.
 
 ### `set_rules(rules: Rule[])`
 
 Replaces the rules, in the order given. Each is checked first — its expression
-parsed — and refused with `ruleInvalid { name, error }`, except a broken rule
+parsed, its `layer` one that can be drawn — and refused with `ruleInvalid { name, error }`, except a broken rule
 already in the file and sent back unchanged, which passes, so it never blocks
 saving the others.
 
@@ -1651,14 +1672,15 @@ Whether this system says how long the computer has been idle: `true` on Windows,
 
 ### `resume_device(device)`
 
-Ends the interruption on a device now and gives it back what it goes back to.
-Every run under way on the device is dismissed; each rule comes back after a gap.
+Ends the interruption on a device now and gives it back what it goes back to, and
+ends what rules draw over it. Every run under way on the device is dismissed; each
+rule comes back after a gap.
 Also in the tray, under the device.
 
 ### `set_automations_paused(paused: boolean)`
 
-Pause automations: no scheduled rule applies until it is turned back on; a rule
-tried by hand still runs. Written in `preferences.automationsPaused`, so it survives
+Pause automations: no scheduled rule applies until it is turned back on, layers
+included; a rule tried by hand still runs. Written in `preferences.automationsPaused`, so it survives
 a restart. Also a check item in the tray, above *Open window*, once a rule exists.
 
 ---
