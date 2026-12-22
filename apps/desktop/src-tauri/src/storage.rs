@@ -1940,8 +1940,9 @@ impl Store {
         Ok(effects)
     }
 
-    /// One effect as [`Self::list_effects`] gives it, without reading the
-    /// others: `effectNotFound` when the library has none of this key, another
+    /// One effect ready to run, as [`Self::list_effects`] gives it, without
+    /// reading the others: `effectNotFound` when the library has none of this
+    /// key, `effectNotCompiled` while what it declares is not known, another
     /// error when its file cannot be read right now.
     pub fn effect(&self, key: &EffectKey) -> CmdResult<EffectEntry> {
         self.require(key)?;
@@ -1949,8 +1950,13 @@ impl Store {
         if key.source == Source::Shipped && !matches!(shipped.get(&key.name), Some(Some(_))) {
             return Err(Failure::new("effectNotFound").with("name", &key.name));
         }
-        self.entry(key.clone(), &shipped)
-            .map_err(|e| Failure::unexpected(format!("cannot read “{key}”: {e}")))
+        let entry = self
+            .entry(key.clone(), &shipped)
+            .map_err(|e| Failure::unexpected(format!("cannot read “{key}”: {e}")))?;
+        if entry.state == EffectState::Stale {
+            return Err(Failure::new("effectNotCompiled").with("name", &key.name));
+        }
+        Ok(entry)
     }
 
     fn entry(
@@ -2056,17 +2062,19 @@ impl Store {
                 let Some(record) = self.read_cache(&key) else {
                     continue;
                 };
+                let old = record.format < CACHE_FORMAT;
                 // Read only for a record that may be out of date.
                 let ours = shipped.get(&key.name).cloned().flatten();
                 let ours = ours.filter(|h| source == Source::Shipped && *h != record.hash);
-                if record.format >= CACHE_FORMAT && ours.is_none() {
+                if !old && ours.is_none() {
                     continue;
                 }
                 let Ok(bytes) = fs::read(self.source_path(&key)) else {
                     continue;
                 };
                 let hash = sha256_hex(&bytes);
-                if hash != record.hash && ours.as_ref() != Some(&hash) {
+                let updated = ours.as_ref() == Some(&hash);
+                if !updated && !(old && hash == record.hash) {
                     continue;
                 }
                 let written = compile_record(&hash, &bytes).and_then(|fresh| {
@@ -3722,6 +3730,14 @@ mod tests {
             store.effect(&user("Gone")).unwrap_err().code,
             "effectNotFound"
         );
+        // Not compiled, what lights it is for is not known yet.
+        store
+            .save_effect_source(&user("New"), ORDERED, true)
+            .unwrap();
+        assert_eq!(
+            store.effect(&user("New")).unwrap_err().code,
+            "effectNotCompiled"
+        );
 
         #[cfg(windows)]
         {
@@ -3806,8 +3822,11 @@ mod tests {
 
         fs::write(shipped_dir(&tmp).join("Livré.ts"), solid_effect("ff0000")).unwrap();
         assert_eq!(store.recompile_cache(), 0);
-        let state = &store.list_effects().unwrap()[0].state;
-        assert_eq!(*state, EffectState::Stale);
+        let changed = store.list_effects().unwrap().remove(0);
+        assert_eq!(changed.state, EffectState::Stale);
+        let hash = changed.hash.expect("a file");
+        store.compile_effect(&livre, &hash).unwrap();
+        assert_eq!(store.recompile_cache(), 0, "compiled already");
     }
 
     /// An old record of a file changed since describes no file any more: it
