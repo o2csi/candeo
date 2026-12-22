@@ -993,13 +993,6 @@ pub(crate) fn interrupts(app: &AppHandle, device: DeviceRef) -> bool {
         .is_some_and(|a| a.tables.lock().unwrap().running.contains_key(&device))
 }
 
-/// The interruption under way on `device`, as the window and the tray show it.
-pub(crate) fn status(app: &AppHandle, device: DeviceRef) -> Option<InterruptionStatus> {
-    let automations = app.try_state::<Automations>()?;
-    let tables = automations.tables.lock().unwrap();
-    tables.running.get(&device).map(Running::status)
-}
-
 impl Running {
     fn status(&self) -> InterruptionStatus {
         InterruptionStatus {

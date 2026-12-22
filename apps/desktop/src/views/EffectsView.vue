@@ -95,6 +95,7 @@ import {
   engineStatus,
   getDefaultLayout,
   getLayout,
+  getSettings,
   getSignalsApi,
   listSignals,
   onSignalsChanged,
@@ -155,6 +156,7 @@ import EffectPresets from '../components/EffectPresets.vue'
 import LayerLook from '../components/LayerLook.vue'
 import LayerStack from '../components/LayerStack.vue'
 import SaveDialog from '../components/SaveDialog.vue'
+import RuleLines from '../components/RuleLines.vue'
 import SavedLayers from '../components/SavedLayers.vue'
 import { declaredBindings, readsSignal, readsSound, readsSystem, rebound } from '../composables/bindings'
 import DeviceStatusDot from '../components/DeviceStatusDot.vue'
@@ -222,7 +224,9 @@ import { useDevice } from '../composables/useDevice'
 import { useLayouts } from '../composables/layouts'
 import { isSplit, regionStatus } from '../composables/regions'
 import { applies, wants, type Offers } from '../composables/applies'
-import { valveGames } from '../composables/games'
+import { useBoards } from '../composables/boards'
+import { offeredAsLayer, valveGames } from '../composables/games'
+import { overlaySentence, ruleLines, type RuleLine } from '../composables/ruleLines'
 import { isLook } from '../keyboard/illustration'
 import {
   colourBytes,
@@ -635,8 +639,9 @@ const grouped = computed(() =>
     (g) => (g.nature !== 'game' && g.nature !== 'hardware') || g.items.length > 0,
   )
     // A layer is composed from frames, which a firmware effect never sends
-    // (`composition.md` §3.2): the base alone is offered one.
-    .filter((g) => g.nature !== 'hardware' || selection.value.kind === 'base'),
+    // (`composition.md` §3.2): the base alone is offered one. A game's effect
+    // shows during its matches, by the game's rule (§3.6), and is no layer.
+    .filter((g) => (g.nature !== 'hardware' && g.nature !== 'game') || selection.value.kind === 'base'),
 )
 
 /**
@@ -848,6 +853,41 @@ function interruptionOf(d: DeviceRef): string | null {
   const rule = interruption.name || (effectName(interruption.effect) ?? interruption.effect)
   const line = interruptionLine(interruption, rule, null, Date.now())
   return t(line.key, line.params)
+}
+
+/** The rules as the file holds them, read when the tab opens: other tabs change them. */
+const rules = ref<readonly unknown[]>([])
+const { readBoards, boardsOf } = useBoards()
+
+async function readRules(): Promise<void> {
+  const settings = await getSettings().catch(() => null)
+  if (settings) rules.value = settings.rules
+}
+
+const nameOf = (id: string) => effectName(id) ?? id
+
+/** What rules add over the selected device, above its layers. */
+const linesHere = computed<RuleLine[]>(() => {
+  const d = selectedDevice.value
+  return d ? ruleLines(rules.value, d, statusOf(d)?.overlays ?? [], nameOf) : []
+})
+
+watch(
+  linesHere,
+  (lines) => {
+    const d = selectedDevice.value
+    if (d && lines.length > 0) void readBoards([d])
+  },
+  { immediate: true },
+)
+
+/**
+ * What rules add over a device that is not selected, one line each. The
+ * selected one's card lists its rules, those waiting for their time too.
+ */
+function overlaysOf(d: DeviceRef): string[] {
+  if (deviceKey.value === key(d)) return []
+  return (statusOf(d)?.overlays ?? []).map((o) => overlaySentence(o, nameOf))
 }
 
 /**
@@ -1364,8 +1404,9 @@ async function halt(): Promise<void> {
 }
 
 /**
- * Ends the rule interrupting the selected device, and gives the device its
- * effect back now. The rule comes back at its next occurrence.
+ * Ends what rules do on the selected device, interrupting it or drawing over
+ * it, and gives the device its lighting back now. Each rule comes back at its
+ * next occurrence.
  */
 async function resume(): Promise<void> {
   const d = selectedDevice.value
@@ -2480,11 +2521,18 @@ async function send(): Promise<void> {
 
 // ---------------------------------------------------------------- layers: saved
 
+/** The saved layers offered: not those running a game's effect, kept as they are. */
+const savedOffered = computed(() => {
+  const offered = new Set(offeredAsLayer(library.value).map((e) => e.id))
+  const known = new Set(library.value.map((e) => e.id))
+  return savedLayers.value.filter((s) => offered.has(s.effect) || !known.has(s.effect))
+})
+
 /** *Your layers* shows for a layer's row and the new layer's: the base has no mask nor blend. */
 const showSavedLayers = computed(
   () =>
     selection.value.kind !== 'base' &&
-    (savedLayers.value.length > 0 || savedDeleted.value !== null),
+    (savedOffered.value.length > 0 || savedDeleted.value !== null),
 )
 
 watch(
@@ -2494,7 +2542,7 @@ watch(
 )
 
 const savedViews = computed<SavedLayerView[]>(() =>
-  savedLayers.value.map((s) => ({
+  savedOffered.value.map((s) => ({
     name: s.name,
     line: savedLine(s, effectName(s.effect) ?? s.effect, maskCtx.value, null),
     effect: effectName(s.effect) ?? s.effect,
@@ -2506,19 +2554,20 @@ const savedViews = computed<SavedLayerView[]>(() =>
 )
 
 /** A saved layer just deleted, at its place, until the next change to the list. */
-const savedDeleted = ref<{ record: SavedLayerRecord; at: number } | null>(null)
+const savedDeleted = ref<{ record: SavedLayerRecord; at: number; shownAt: number } | null>(null)
 const savedDeletedView = computed(() =>
-  savedDeleted.value ? { at: savedDeleted.value.at, name: savedDeleted.value.record.name } : null,
+  savedDeleted.value ? { at: savedDeleted.value.shownAt, name: savedDeleted.value.record.name } : null,
 )
 
 async function deleteSaved(name: string): Promise<void> {
   const at = savedLayers.value.findIndex((s) => s.name === name)
   if (at < 0) return
   const record = savedLayers.value[at]
+  const shownAt = savedOffered.value.indexOf(record)
   problem.value = null
   try {
     installSavedLayers(await deleteSavedLayer(name))
-    savedDeleted.value = { record, at }
+    savedDeleted.value = { record, at, shownAt }
     if (savedPicked.value === name) cancelPreview()
     announce(t('layers.announce.savedDeleted'))
   } catch (e) {
@@ -2779,7 +2828,7 @@ onMounted(async () => {
   // Before anything else: Apply and the preview start from the remembered
   // values, and reading them afterwards would leave a window where the effect
   // would start on its defaults.
-  await loadSettings()
+  await Promise.all([loadSettings(), readRules()])
 
   await refresh()
 
@@ -2870,6 +2919,7 @@ onBeforeUnmount(() => {
                 <span v-if="interruptionOf(d)" class="dev-fx" :title="interruptionOf(d) ?? ''">{{
                   interruptionOf(d)
                 }}</span>
+                <span v-for="line in overlaysOf(d)" :key="line" class="dev-fx" :title="line">{{ line }}</span>
               </span>
             </div>
 
@@ -2893,6 +2943,14 @@ onBeforeUnmount(() => {
                 @change="onBrightness($event, true)"
               />
             </div>
+
+            <!-- A rule draws over the whole device, whatever region is selected. -->
+            <RuleLines
+              v-if="deviceKey === key(d) && loaded && linesHere.length"
+              :lines="linesHere"
+              :board="boardsOf([d])[0]"
+              @open="(screen) => router.push({ name: screen })"
+            />
 
             <div class="regions" role="group" :aria-label="d.name">
               <div
@@ -3007,6 +3065,7 @@ onBeforeUnmount(() => {
                 <span class="dev-name">{{ d.name }}</span>
                 <!-- The column is narrow and cuts the line: the whole of it on hover. -->
                 <span class="dev-fx" :title="deviceLine(d)">{{ deviceLine(d) }}</span>
+                <span v-for="line in overlaysOf(d)" :key="line" class="dev-fx" :title="line">{{ line }}</span>
               </span>
             </button>
 
@@ -3051,6 +3110,12 @@ onBeforeUnmount(() => {
                 @change="onDimming"
               />
             </div>
+            <RuleLines
+              v-if="deviceKey === key(d) && loaded && linesHere.length"
+              :lines="linesHere"
+              :board="boardsOf([d])[0]"
+              @open="(screen) => router.push({ name: screen })"
+            />
             <!--
               The stack, under its target as regions are (`layers-ui.md` §2):
               only the selected card carries one, as only it carries the
@@ -3465,15 +3530,21 @@ onBeforeUnmount(() => {
           <button v-if="runningHere" type="button" class="ghost" :disabled="working" @click="halt">
             {{ t('effects.stop') }}
           </button>
-          <!-- A rule interrupts the device: the gesture that ends it now. -->
+          <!-- A rule interrupts the device, or draws over it: the gesture that ends it now. -->
           <button
-            v-if="status?.interruption"
+            v-if="status?.interruption || status?.overlays?.length"
             type="button"
             class="ghost"
             :disabled="working"
             @click="resume"
           >
             {{ t('effects.resume') }}
+          </button>
+        </template>
+        <!-- A layer from before games had a rule of their own shows out of a match too. -->
+        <template v-else-if="selection.kind === 'layer' && selectedEffect?.game" #actions>
+          <button type="button" class="ghost" @click="router.push({ name: 'games' })">
+            {{ t('layers.card.duringMatch') }}
           </button>
         </template>
 

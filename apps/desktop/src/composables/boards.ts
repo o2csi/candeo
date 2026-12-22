@@ -1,11 +1,13 @@
 /** The keyboards rules draw on: each one's layout and key groups, read once. */
 
-import { ref } from 'vue'
+import { ref, watch, type Ref } from 'vue'
 
-import { getLayout } from '../api/candeo'
-import { maskChoices } from '../api/layers'
+import { getLayout, type RuleMask } from '../api/candeo'
+import { maskChoices, resolveMask } from '../api/layers'
 import type { DeviceRef } from '../api/types'
 import type { Board } from './place'
+
+export type { Board } from './place'
 
 const same = (a: DeviceRef, b: DeviceRef) => a.vid === b.vid && a.pid === b.pid
 
@@ -51,4 +53,31 @@ export function useBoards() {
   }
 
   return { readBoards, boardsOf }
+}
+
+/**
+ * What masks set by hand light, each on its keyboard, `null` until Rust
+ * answered; an entry with nothing to ask is `null` too. No mask is every light.
+ */
+export function useHandMask(
+  asked: () => ReadonlyArray<{ mask: RuleMask | null | undefined; board: Board } | null>,
+): Ref<ReadonlyArray<readonly number[] | null>> {
+  const lit = ref<ReadonlyArray<readonly number[] | null>>([])
+  let latest = 0
+  watch(
+    asked,
+    async (now) => {
+      const mine = ++latest
+      const answers = await Promise.all(
+        now.map((a) => {
+          if (!a) return null
+          if (!a.mask) return a.board.layout?.keys.map((k) => k.index) ?? null
+          return resolveMask({ vid: a.board.vid, pid: a.board.pid }, a.mask).catch(() => null)
+        }),
+      )
+      if (mine === latest) lit.value = answers
+    },
+    { immediate: true },
+  )
+  return lit
 }

@@ -7,6 +7,7 @@ import { computed, ref, watch } from 'vue'
 
 import type { Rule } from '../api/candeo'
 import type { Blend } from '../api/layers'
+import { useHandMask } from '../composables/boards'
 import { litAt, placeName, placeOf, type Board, type Place } from '../composables/place'
 import { t } from '../i18n'
 import PlacePicker from './PlacePicker.vue'
@@ -18,14 +19,20 @@ const emit = defineEmits<{ place: [place: Place]; blend: [blend: Blend]; opacity
 
 const place = computed(() => placeOf(props.rule))
 const text = computed(() => (place.value === 'replace' ? t('place.inPlace') : t('place.over')))
-/** Read out in full: the drawing's name follows. A mask set by hand is drawn in the choice. */
+/** Read out in full: the drawing's name follows. */
 const label = computed(() =>
   place.value === 'replace' ? text.value : `${text.value}, ${placeName(place.value)}`,
 )
+const byHand = useHandMask(() =>
+  place.value === 'byHand' ? props.boards.map((board) => ({ mask: props.rule.layer?.mask, board })) : [],
+)
 const drawings = computed(() =>
-  place.value === 'replace' || place.value === 'byHand'
+  place.value === 'replace'
     ? []
-    : props.boards.map((board) => ({ board, lit: litAt(place.value, board, null) ?? [] })),
+    : props.boards.map((board, i) => ({
+        board,
+        lit: litAt(place.value, board, byHand.value[i] ?? null) ?? [],
+      })),
 )
 
 const chip = ref<HTMLDetailsElement | null>(null)
@@ -47,7 +54,6 @@ watch(open, (now) => {
         :layout="d.board.layout"
         :positions="d.lit"
       />
-      <span v-if="place === 'byHand'">· {{ placeName(place) }}</span>
     </summary>
     <div v-if="open" class="choice">
       <PlacePicker

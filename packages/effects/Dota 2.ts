@@ -56,9 +56,10 @@ export default defineEffect({
     // some keyboards put keys of one line on several wiring rows.
     const lines = new Map()
     let top = -Infinity
-    for (const key of [...layout.keys].sort((a, b) => a.y - b.y)) {
-      if (key.y - top >= key.h / 2) {
-        top = key.y
+    for (const key of [...layout.keys].sort((a, b) => (a.y ?? a.row) - (b.y ?? b.row))) {
+      const y = key.y ?? key.row
+      if (y - top >= (key.h ?? 1) / 2) {
+        top = y
         lines.set(lines.size, [])
       }
       lines.get(lines.size - 1).push(key)
@@ -69,7 +70,7 @@ export default defineEffect({
     ]
     const lit = new Map()
     bars.forEach((bar, i) => {
-      const keys = [...(lines.get(i) ?? [])].sort((a, b) => a.x - b.x)
+      const keys = [...(lines.get(i) ?? [])].sort((a, b) => (a.x ?? a.col) - (b.x ?? b.col))
       keys.forEach((key, at) => {
         const on = bar.level !== null && (at + 1) / keys.length <= bar.level
         lit.set(key.index, on ? bar.colour : mix(ground, bar.colour, 0.08))

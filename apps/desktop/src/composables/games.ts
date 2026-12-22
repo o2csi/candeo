@@ -155,7 +155,7 @@ export async function leaveGame<T>(
   return disconnect(game)
 }
 
-/** Whether an effect is a game's: it shows during a match, not as a layer someone adds. */
-export function isGameEffect(entry: { game?: string | null } | undefined): boolean {
-  return entry?.game != null
+/** The effects offered as a layer: a game's shows during its matches, by its rule. */
+export function offeredAsLayer<E extends { game?: string | null }>(effects: readonly E[]): E[] {
+  return effects.filter((e) => e.game == null)
 }

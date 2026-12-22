@@ -10,10 +10,11 @@
  *
  * Blend and opacity show in Automations only, for a layer.
  */
-import { computed, ref, useId, watch } from 'vue'
+import { computed, ref, useId } from 'vue'
 
 import type { Rule } from '../api/candeo'
-import { resolveMask, type Blend } from '../api/layers'
+import type { Blend } from '../api/layers'
+import { useHandMask } from '../composables/boards'
 import { BLENDS, blendName, blendOf, blendSentence, opacityOf } from '../composables/layers'
 import { litAt, placeName, placeOf, placesOver, type Board, type Place } from '../composables/place'
 import { t } from '../i18n'
@@ -34,21 +35,8 @@ const uid = useId()
 const current = computed(() => placeOf(props.rule))
 const over = computed(() => placesOver(props.rule, props.boards, props.screen))
 
-/** What a mask set by hand lights on each keyboard, `null` until Rust answered. */
-const byHand = ref<(readonly number[] | null)[]>([])
-watch(
-  [() => props.rule.layer?.mask, () => props.boards, current],
-  async ([mask, boards, place]) => {
-    byHand.value = []
-    if (place !== 'byHand') return
-    const lit = await Promise.all(
-      boards.map((b) =>
-        mask ? resolveMask({ vid: b.vid, pid: b.pid }, mask).catch(() => null) : litAt('whole', b, null),
-      ),
-    )
-    if (props.rule.layer?.mask === mask && props.boards === boards) byHand.value = lit
-  },
-  { immediate: true },
+const byHand = useHandMask(() =>
+  current.value === 'byHand' ? props.boards.map((board) => ({ mask: props.rule.layer?.mask, board })) : [],
 )
 
 const drawn = computed(() =>

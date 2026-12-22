@@ -64,6 +64,8 @@
     "interruptedUntil": "{rule} — until {time}, then {applied}",
     "interruptedUntilAlone": "{rule} — until {time}",
     "interruptedOpen": "{rule} — until resumed",
+    "overlayDrawn": "{rule} adds a layer",
+    "overlayWaiting": "{rule} waits for one of Candeo’s effects",
     "resume": "Resume",
     "costs": {
       "host": "host loop · runs with the window closed",
@@ -216,6 +218,14 @@
       "hardware": "Hardware effect · approximate preview"
     },
     "solo": "Only this layer",
+    "rules": {
+      "title": "Added by your rules",
+      "drawn": "showing now",
+      "waiting": "waits for one of Candeo’s effects",
+      "idle": "not now",
+      "openGames": "Open in Games",
+      "openAutomations": "Open in Automations"
+    },
     "card": {
       "base": "Base",
       "baseHardware": "Base · hardware effect",
@@ -225,7 +235,8 @@
       "replacedBy": "Layer {n} of {total} · replaced by “{name}”",
       "choose": "Choose an effect",
       "chooseHint": "An effect or one of your layers, in the gallery.",
-      "saveLayer": "Save the layer…"
+      "saveLayer": "Save the layer…",
+      "duringMatch": "Show it during a match"
     },
     "look": {
       "title": "Mask and blend",
