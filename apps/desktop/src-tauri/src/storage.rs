@@ -1932,18 +1932,35 @@ impl Store {
                 if source == Source::Shipped && !matches!(shipped.get(&name), Some(Some(_))) {
                     continue;
                 }
-                let key = EffectKey { source, name };
                 // A file that cannot be read right now — locked by an editor,
                 // say — is skipped for this listing rather than failing all of it.
-                let Ok(bytes) = fs::read(self.source_path(&key)) else {
-                    continue;
-                };
-                let hash = sha256_hex(&bytes);
-                let record = self.read_cache(&key).filter(|r| r.hash == hash);
-                effects.push(library_entry(key, hash, record, &shipped));
+                effects.extend(self.entry(EffectKey { source, name }, &shipped));
             }
         }
         Ok(effects)
+    }
+
+    /// One effect as [`Self::list_effects`] gives it, without reading the
+    /// others: `effectNotFound` when the library has none of this key, another
+    /// error when its file cannot be read right now.
+    pub fn effect(&self, key: &EffectKey) -> CmdResult<EffectEntry> {
+        self.require(key)?;
+        let shipped = self.shipped_records();
+        if key.source == Source::Shipped && !matches!(shipped.get(&key.name), Some(Some(_))) {
+            return Err(Failure::new("effectNotFound").with("name", &key.name));
+        }
+        self.entry(key.clone(), &shipped)
+            .map_err(|e| Failure::unexpected(format!("cannot read “{key}”: {e}")))
+    }
+
+    fn entry(
+        &self,
+        key: EffectKey,
+        shipped: &BTreeMap<String, Option<String>>,
+    ) -> std::io::Result<EffectEntry> {
+        let hash = sha256_hex(&fs::read(self.source_path(&key))?);
+        let record = self.read_cache(&key).filter(|r| r.hash == hash);
+        Ok(library_entry(key, hash, record, shipped))
     }
 
     /// An effect's source, to open it in the editor.
@@ -2018,12 +2035,17 @@ impl Store {
     }
 
     /// Compiles again, from their file, the cache records written in an older
-    /// [`CACHE_FORMAT`], and returns how many were.
+    /// [`CACHE_FORMAT`], and those of shipped effects this version updated, and
+    /// returns how many were.
     ///
-    /// A record whose file changed since describes no file any more: it is left
-    /// as it is, stale, for the next Refresh. A record that cannot be rewritten
-    /// stays too — it still runs, and shows what it showed before.
+    /// The second are compiled here rather than by the window: what was lit with
+    /// one resumes before the window opens, or without it.
+    ///
+    /// A record whose file somebody else changed since describes no file any more:
+    /// it is left as it is, stale, for the next Refresh. A record that cannot be
+    /// rewritten stays too — it still runs, and shows what it showed before.
     pub fn recompile_cache(&self) -> usize {
+        let shipped = self.shipped_records();
         let mut recompiled = 0;
         for source in Source::ALL {
             let Ok(names) = self.names(source) else {
@@ -2034,16 +2056,20 @@ impl Store {
                 let Some(record) = self.read_cache(&key) else {
                     continue;
                 };
-                if record.format >= CACHE_FORMAT {
+                // Read only for a record that may be out of date.
+                let ours = shipped.get(&key.name).cloned().flatten();
+                let ours = ours.filter(|h| source == Source::Shipped && *h != record.hash);
+                if record.format >= CACHE_FORMAT && ours.is_none() {
                     continue;
                 }
                 let Ok(bytes) = fs::read(self.source_path(&key)) else {
                     continue;
                 };
-                if sha256_hex(&bytes) != record.hash {
+                let hash = sha256_hex(&bytes);
+                if hash != record.hash && ours.as_ref() != Some(&hash) {
                     continue;
                 }
-                let written = compile_record(&record.hash, &bytes).and_then(|fresh| {
+                let written = compile_record(&hash, &bytes).and_then(|fresh| {
                     serde_json::to_string(&fresh)
                         .map_err(|e| {
                             Failure::unexpected(format!("cache record not serialisable: {e}"))
@@ -3683,6 +3709,37 @@ mod tests {
         );
     }
 
+    /// One effect is what the listing says of it. A file another program holds is
+    /// not an effect that is gone: a rule waiting for it asks again.
+    #[test]
+    fn one_effect_is_read_without_the_others() {
+        let (tmp, store) = temp_store();
+        create_and_compile(&store, "Ordered", ORDERED);
+        let entry = store.effect(&user("Ordered")).unwrap();
+        assert_eq!(entry.id, "user:Ordered");
+        assert_eq!(entry.state, EffectState::Ready);
+        assert_eq!(
+            store.effect(&user("Gone")).unwrap_err().code,
+            "effectNotFound"
+        );
+
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            let mut alone = fs::OpenOptions::new();
+            let _held = alone
+                .read(true)
+                .share_mode(0)
+                .open(effects_dir(&tmp).join("Ordered.ts"))
+                .unwrap();
+            assert_eq!(
+                store.effect(&user("Ordered")).unwrap_err().code,
+                "unexpected"
+            );
+        }
+        drop(tmp);
+    }
+
     /// A cache written by an older version is compiled again from its file,
     /// once: what it declares in the shape this version reads, and the
     /// JavaScript of the compiler this version has.
@@ -3723,6 +3780,34 @@ mod tests {
         );
         assert_eq!(store.effect_js(&user("Ordered")).unwrap(), js_of(ORDERED));
         assert_eq!(store.recompile_cache(), 0, "compiled again once");
+    }
+
+    /// A shipped effect this version updated is ready before the window opens;
+    /// one somebody changed in the folder waits for it, and one never compiled
+    /// is used by nothing.
+    #[test]
+    fn an_updated_shipped_effect_is_compiled_at_startup() {
+        let (tmp, store) = temp_store();
+        store.seed_shipped(&shipped_v1()).unwrap();
+        assert_eq!(store.recompile_cache(), 0, "never compiled");
+        let livre = shipped("Livré");
+        let hash = |s: &Shipped| sha256_hex(s.source.as_bytes());
+        store
+            .compile_effect(&livre, &hash(&shipped_v1()[0]))
+            .unwrap();
+
+        store.seed_shipped(&shipped_v2()).unwrap();
+        assert_eq!(store.recompile_cache(), 1);
+        assert_eq!(
+            store.effect_js(&livre).unwrap(),
+            js_of(shipped_v2()[0].source)
+        );
+        assert_eq!(store.recompile_cache(), 0, "compiled again once");
+
+        fs::write(shipped_dir(&tmp).join("Livré.ts"), solid_effect("ff0000")).unwrap();
+        assert_eq!(store.recompile_cache(), 0);
+        let state = &store.list_effects().unwrap()[0].state;
+        assert_eq!(*state, EffectState::Stale);
     }
 
     /// An old record of a file changed since describes no file any more: it

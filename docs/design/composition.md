@@ -301,7 +301,7 @@ top of what runs, for as long as it is under way, and takes it away after:
   names; a region, a light's address or a saved mask belongs to one device, and
   is refused.
 - **What it costs what runs.** The device's loop reads the overlays wanted at each
-  frame and loads one it lacks; no base and no layer restarts. An overlay keeps no
+  frame and loads those it lacks before it; no base and no layer restarts. An overlay keeps no
   loop alive: with nothing left under it, it waits. When a loop is stopped, its
   last frame holds none.
 - **What ended is not drawn late.** *Resume*, an effect deleted and a device closed
