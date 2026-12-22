@@ -634,7 +634,7 @@ engine:
 
 - **An Automations tab** in the rail, between Effects and Devices:
   - Each rule is a sentence of chips — *every hour* / *on weekdays* / *on* / *show*
-    / *for* — each opening a small picker, or an advanced cron field (§3.2); the durations take presets
+    / *over my lighting* / *for* — each opening a small picker, or an advanced cron field (§3.2); the durations take presets
     and any number of seconds. The effect picker is the gallery's list; its
     settings form is the gallery's.
   - A switch per rule, the order changed by dragging, and a **Try** button that
@@ -642,8 +642,10 @@ engine:
   - Empty state: examples to start from (hourly clock, night off, and a doorbell
     flash once signals exist), each creating a disabled rule to adjust.
 - **The device card** in the gallery shows an interruption where it shows the
-  running effect: "Clock — for 7 s, then Ripples", with **Resume**.
-- **The tray**: the device submenu names the interruption the same way, and a
+  running effect: "Clock — for 7 s, then Ripples", with **Resume**. A rule that
+  draws over the lighting is named beside it: "Clock adds a layer"
+  (`composition.md` §3.6).
+- **The tray**: the device submenu names every rule at work the same way, and a
   **Pause automations** check item sits above *Open window*.
 - **The simulator** shows what the device shows, interruption included, since it
   draws the device loop's frames.

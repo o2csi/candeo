@@ -20,7 +20,7 @@ HIGHLIGHTS
 • Every key, its own colour: the whole matrix, gradients, and the effects built into your device's firmware.
 • One device, several effects: split a laptop's lights into regions, each with its own effect — the keyboard dancing to the music while the lid shows how hot the computer runs.
 • Effects over effects: put a second effect over the one you run, on the keys you choose — a spectrum along the number keys, the movement keys in red over your waves. Save a layer or a set of keys, and use it again on any keyboard.
-• Your games on your keyboard: your health, ammo, flashes and the bomb in Counter-Strike 2, your hero's health, mana and stuns in Dota 2 — then your effect comes back after the match.
+• Your games on your keyboard: your health, ammo, flashes and the bomb in Counter-Strike 2, your hero's health, mana and stuns in Dota 2 — over your own lighting or in its place, and only during a match.
 • Your computer, at a glance: CPU and GPU load, memory and temperatures can drive any setting or the brightness.
 • Lighting that follows your day: the time on the hour, the keyboard dark at night or when you step away — and your effect comes back on its own.
 • Write your own: an effect is a small TypeScript file, previewed live on a keyboard simulator before it reaches the hardware. Edit it in Candeo or in the editor you already use.

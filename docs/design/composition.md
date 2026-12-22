@@ -13,9 +13,8 @@ have, and the first version.
 
 Status: decided on 2026-11-06. The maintainer took every recommendation of the
 study; §6 lists the decisions, and §5.1 the three pull requests that build the
-first version, in their order. The engine (§7), layers in the settings and the
-window, and overlay rules as the scheduler and the engine run them (§3.6) are
-built; the choice of *over my effect* in Automations and in Games is not.
+first version, in their order. All three are built: the engine (§7), layers in the
+settings and the window, and overlay rules (§3.6).
 
 ## 1. Terms
 
@@ -281,8 +280,22 @@ top of what runs, for as long as it is under way, and takes it away after:
   under way on the device, overlays included; *Pause automations*. Applying
   another effect by hand changes the base and **leaves overlays**: they hide
   nothing the gesture chose.
-- **Where it shows.** The device's card and the tray name it as they name an
-  interruption: *Build failed — over Escape*, with *Resume*.
+- **Where it shows.** The device's card and the tray name it, *Build failed adds a
+  layer*, or say it waits for one of Candeo's effects, with one *Resume* for
+  everything rules do there. Above the selected device's own layers, *Effects* lists
+  each switched-on rule that draws over it: its name, a drawing of its keys, whether
+  it draws now. Such a line only opens the rule, in Games or in Automations: it is no
+  row of the stack, whose order and limit do not count it.
+- **One question on screen**, the same in Automations and on a game's card
+  (`PlacePicker.vue`): *keep my lighting underneath* writes `layer`, *replace my
+  lighting* writes `show`. Where it draws is chosen on drawings, one per keyboard of
+  the rule from that keyboard's own layout, never described: the whole keyboard,
+  blended *screen*; the function and number keys together, or in Automations any key
+  group, blended *cover*. A choice needing key groups is offered when every keyboard
+  of the rule has them; the one a rule has stays listed, and the keyboards where it
+  lights nothing are named. Automations sets the blend and the opacity too. A mask no
+  screen writes reads *as set by hand* and is kept until another is chosen. A
+  firmware effect only replaces.
 - **On a split device**, overlays are drawn over the composed device frame; their
   mask names a key group and keys, which mean the same on every device a rule
   names; a region, a light's address or a saved mask belongs to one device, and
@@ -297,10 +310,11 @@ top of what runs, for as long as it is under way, and takes it away after:
 - **A renamed effect** goes on while its overlay runs. Loaded again, after a wait
   over a firmware effect for instance, it is one its rule no longer names, and the
   overlay fails with why in the log.
-- **Games.** The *while playing* rule of a game's card can be an overlay: the
-  Counter-Strike 2 effect on the function and number rows, over the person's
-  own effect. The card offers both: *the whole keyboard*, as today, or *the two
-  top rows, over my effect*.
+- **Games.** The *while playing* rule made on connecting a game is an overlay on the
+  function and number keys, where the games' effects draw their bars, when every
+  keyboard it goes to has both groups, and replaces the lighting otherwise. A rule
+  made before is left as it is. A game's effect is not offered as a layer: it would
+  show out of a match too.
 
 **In the file, an overlay rule carries `layer` instead of `show`**, never both. Its
 `mask`, `blend` and `opacity` are a layer's (§3.1), with nothing its opacity
@@ -593,7 +607,7 @@ and the data an agent assembles. 11 is striking too, and the most expensive.
    follows. Whole devices and regions alike.
 3. **Overlay rules**: `layer` in rules, the resolver's overlays, the *over* chip
    in *Automations*, the device's card and the tray; *Resume* and *Pause* as in
-   §3.6. The Counter-Strike 2 card offering *the two top rows, over my effect*.
+   §3.6. The games' cards offering to keep one's lighting underneath.
 
 Shipped with it, at almost no cost: a *Gauge* effect (idea 5). Each step users
 can see adds its Store *What's new* line, and layers go into the Store listings,

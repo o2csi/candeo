@@ -100,7 +100,7 @@ Most people using Candeo do not play, and their screens stay as they are:
     are written again;
   - its values as they arrive — the simplest way to see it works;
   - **while playing**: which effect to show on which devices during a match,
-    and the device's own effect back after it. It is a rule — *while
+    over the person's own lighting or in its place, which comes back after it. It is a rule — *while
     `cs2.phase` is set* — carrying the game it belongs to, and listed in
     *Automations* like any other so that its priority stays visible there,
     with its switch locked on: it runs as long as the game is connected, since
@@ -110,7 +110,12 @@ Most people using Candeo do not play, and their screens stay as they are:
     makes it, with the game's effect on the devices Candeo controls where it
     applies (`effects-library.md`), and **Disconnect** removes it; the card
     changes its effect and devices, offering only the devices where the effect
-    applies. A game
+    applies, and where it draws (`composition.md` §3.6): over the lighting on the
+    function and number keys or on the whole keyboard, or in its place. A change
+    touches what it names alone, whatever *Automations* made of the rule. A new
+    rule starts over the lighting when every keyboard it goes to has both groups
+    of keys, and in its place otherwise. **Disconnect** removes the rule first: if
+    that fails, the game stays connected. A game
     connected without it — no device controlled then, or the rule deleted in
     *Automations* — says its lighting stays as it is, and makes it on request.
     There is no box to tick: without the rule, a connected game would light
@@ -130,9 +135,11 @@ for Dota 2.
 ## 5. Effects for a game, and the gallery
 
 *Counter-Strike 2*, shipped, is the one tested on 2026-09-26: health on the
-number row from green to red, the clip on the function row, a flash turning
+number keys from green to red, the clip on the function keys, a flash turning
 the keyboard white, fire turning it orange, and the whole keyboard pulsing
-while the bomb is planted. Every colour is a setting.
+while the bomb is planted. Every colour is a setting. The bars go to the two lines
+of keys highest on the keyboard, by where the keys sit: a few keyboards wire one
+line of keys on several rows of their matrix.
 
 Effects for games would soon outnumber the others in the gallery, which is
 where someone picks the lighting of their desk. So:
@@ -141,7 +148,8 @@ where someone picks the lighting of their desk. So:
   like its `inputs`;
 - **the gallery keeps them apart**: a *Games* group, folded, after the others,
   and only while games are on;
-- **their place is the game's card**, where *while playing* picks one.
+- **their place is the game's card**, where *while playing* picks one. None is
+  offered as a layer; one added before stays, and its detail opens Games.
 
 ## 6. Adding a game
 
