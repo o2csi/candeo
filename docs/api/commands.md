@@ -1656,7 +1656,7 @@ goes back to what someone applied.
 ### `set_rules(rules: Rule[])`
 
 Replaces the rules, in the order given. Each is checked first — its expression
-parsed, its `layer` one that can be drawn — and refused with `ruleInvalid { name, error }`, except a broken rule
+parsed, its `layer` well formed, whether or not its effect exists — and refused with `ruleInvalid { name, error }`, except a broken rule
 already in the file and sent back unchanged, which passes, so it never blocks
 saving the others.
 

@@ -288,7 +288,7 @@ top of what runs, for as long as it is under way, and takes it away after:
   names; a region, a light's address or a saved mask belongs to one device, and
   is refused.
 - **What it costs what runs.** The device's loop reads the overlays wanted at each
-  frame and loads one it lacks; no base and no layer restarts. An overlay keeps no
+  frame and loads those it lacks before it; no base and no layer restarts. An overlay keeps no
   loop alive: with nothing left under it, it waits. When a loop is stopped, its
   last frame holds none.
 - **What ended is not drawn late.** *Resume*, an effect deleted and a device closed
@@ -297,10 +297,10 @@ top of what runs, for as long as it is under way, and takes it away after:
 - **A renamed effect** goes on while its overlay runs. Loaded again, after a wait
   over a firmware effect for instance, it is one its rule no longer names, and the
   overlay fails with why in the log.
-- **Games.** The *while playing* rule of a game's card can be an overlay: the
-  Counter-Strike 2 effect on the function and number rows, over the person's
-  own effect. The card offers both: *the whole keyboard*, as today, or *the two
-  top rows, over my effect*.
+- **Games.** The *while playing* rule of a game can be an overlay: the
+  Counter-Strike 2 effect on the function and number keys, over the person's
+  own effect. The game's card reads such a rule and keeps its `layer`; it does
+  not write one yet.
 
 **In the file, an overlay rule carries `layer` instead of `show`**, never both. Its
 `mask`, `blend` and `opacity` are a layer's (§3.1), with nothing its opacity
