@@ -14,7 +14,7 @@ import type { DeviceInfo, DeviceRef } from '../api/types'
 import { t } from '../i18n'
 import { localized } from '../i18n/text'
 import { boundSignal } from './bindings'
-import { editable, switchedOn } from './rules'
+import { editable, ruleEffect, switchedOn } from './rules'
 import { named } from './useEffects'
 
 /** A device the window lists: enough to name it, and its regions. */
@@ -33,7 +33,7 @@ export type SignalReader =
   | { kind: 'setting'; device: string; effect: string; setting: string }
   /** A rule under way while the signal equals `equals`. */
   | { kind: 'rule'; rule: string; devices: string[]; equals: string; enabled: boolean }
-  /** A setting of the effect a rule shows, bound to the signal. */
+  /** A setting of the effect a rule shows or draws, bound to the signal. */
   | { kind: 'ruleSetting'; rule: string; effect: string; setting: string; enabled: boolean }
 
 /** A name something reads, and what reads it. */
@@ -109,9 +109,10 @@ export function signalReaders(
   for (const rule of settings.rules ?? []) {
     if (!editable(rule)) continue
     const enabled = switchedOn(rule)
-    // Unnamed, a rule goes by the effect it shows, as the device card calls it.
+    const { effect, bindings } = ruleEffect(rule)
+    // Unnamed, a rule goes by its effect, as the device card calls it.
     const label =
-      (typeof rule.name === 'string' ? rule.name.trim() : '') || effectName(rule.show.effect)
+      (typeof rule.name === 'string' ? rule.name.trim() : '') || effectName(effect)
     if (rule.when.kind === 'signal') {
       add(rule.when.name, {
         kind: 'rule',
@@ -121,12 +122,12 @@ export function signalReaders(
         enabled,
       })
     }
-    for (const [param, name] of boundNames(rule.show.bindings)) {
+    for (const [param, name] of boundNames(bindings)) {
       add(name, {
         kind: 'ruleSetting',
         rule: label,
-        effect: effectName(rule.show.effect),
-        setting: settingName(rule.show.effect, param),
+        effect: effectName(effect),
+        setting: settingName(effect, param),
         enabled,
       })
     }

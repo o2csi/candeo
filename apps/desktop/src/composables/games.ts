@@ -12,7 +12,7 @@ import * as api from '../api/candeo'
 import type { HeldSignal, Rule } from '../api/candeo'
 import type { DeviceRef } from '../api/types'
 import { message, warn } from '../api/journal'
-import { newId } from './rules'
+import { newId, withRuleEffect } from './rules'
 
 /** Valve's game state integration is on: the Games tab shows. */
 export const valveGames = ref(false)
@@ -78,7 +78,7 @@ export function withGameConnected(
  *
  * A rule made here goes first: during a match, the game's effect wins over a
  * clock on the hour. One that exists keeps its place and its id — someone may
- * have moved it in Automations.
+ * have moved it in Automations — and goes on replacing or drawing over.
  */
 export function withGameRule(
   rules: readonly Rule[],
@@ -89,12 +89,13 @@ export function withGameRule(
   const existing = gameRule(rules, game)
   if (wanted === null) return rules.filter((r) => r !== existing)
   const rule: Rule = {
-    id: existing?.id ?? newId(),
+    ...(existing
+      ? withRuleEffect(existing, (kept) => ({ ...kept, effect: wanted.effect }))
+      : { id: newId(), show: { effect: wanted.effect, params: {}, bindings: {} } }),
     name,
     enabled: true,
     devices: wanted.devices,
     when: { kind: 'signal', name: playingSignal(game), equals: '', hold: true },
-    show: { effect: wanted.effect, params: existing?.show.params ?? {}, bindings: existing?.show.bindings ?? {} },
     for: existing?.for ?? { seconds: 10 },
     game,
   }

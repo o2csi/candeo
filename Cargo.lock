@@ -462,6 +462,7 @@ dependencies = [
  "getrandom 0.4.3",
  "hidapi",
  "if-addrs",
+ "jsonschema",
  "libc",
  "rmcp",
  "rquickjs",

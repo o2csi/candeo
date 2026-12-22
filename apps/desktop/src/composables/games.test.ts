@@ -38,14 +38,14 @@ describe('games', () => {
     expect(rules.map((r) => r.id)[1]).toBe('clock')
     const made = gameRule(rules, 'cs2')!
     expect(made.when).toEqual({ kind: 'signal', name: 'cs2.phase', equals: '', hold: true })
-    expect(made.show.effect).toBe('shipped:Counter-Strike 2')
+    expect(made.show?.effect).toBe('shipped:Counter-Strike 2')
     expect(made.enabled).toBe(true)
   })
 
   it('makes the rule when the game is connected, and keeps one already there', () => {
     const device = [{ vid: 1, pid: 2 }]
     const made = withGameConnected([clock], 'cs2', 'While playing', 'shipped:Counter-Strike 2', device)
-    expect(gameRule(made, 'cs2')!.show.effect).toBe('shipped:Counter-Strike 2')
+    expect(gameRule(made, 'cs2')!.show?.effect).toBe('shipped:Counter-Strike 2')
     const changed = withGameRule(made, 'cs2', 'While playing', { effect: 'shipped:Aurora', devices: device })
     expect(withGameConnected(changed, 'cs2', 'While playing', 'shipped:Counter-Strike 2', device)).toBe(changed)
     const rules = [clock]
@@ -57,8 +57,30 @@ describe('games', () => {
     const first = withGameRule([clock], 'cs2', 'While playing', { effect: 'a', devices: [] })
     const moved = [first[1], first[0]]
     const changed = withGameRule(moved, 'cs2', 'While playing', { effect: 'b', devices: [] })
-    expect(changed.map((r) => r.show.effect)).toEqual(['shipped:Clock', 'b'])
+    expect(changed.map((r) => r.show?.effect)).toEqual(['shipped:Clock', 'b'])
     expect(changed[1].id).toBe(first[0].id)
     expect(withGameRule(changed, 'cs2', 'While playing', null)).toEqual([clock])
+  })
+
+  it('keeps a layer a layer when its devices or its effect change', () => {
+    const layer = {
+      effect: 'shipped:Counter-Strike 2',
+      params: { low: 25 },
+      bindings: { colour: 'signal:status' },
+      mask: { group: 'functionRow', keys: ['29'] },
+      blend: 'cover' as const,
+      opacity: 40,
+    }
+    const { show: _, ...bare } = withGameRule([], 'cs2', 'While playing', { effect: 'a', devices: [] })[0]
+    const rule: Rule = { ...bare, show: null, layer }
+    const devices = [{ vid: 3, pid: 4 }]
+
+    const [moved] = withGameRule([rule], 'cs2', 'While playing', { effect: layer.effect, devices })
+    expect(moved.devices).toEqual(devices)
+    expect(moved.layer).toEqual(layer)
+    expect(moved.show ?? null).toBeNull()
+
+    const [other] = withGameRule([rule], 'cs2', 'While playing', { effect: 'shipped:Dota 2', devices })
+    expect(other.layer).toEqual({ ...layer, effect: 'shipped:Dota 2' })
   })
 })

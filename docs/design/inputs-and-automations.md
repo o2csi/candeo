@@ -514,6 +514,9 @@ active for the device, or else the applied effect. An interruption never
 rewrites `activeEffects`: when it ends, the device goes back to what someone
 chose, with its settings.
 
+A rule may also interrupt nothing and draw a layer over what runs:
+[`composition.md`](composition.md) §3.6.
+
 ### 3.2 Rules
 
 A rule is one sentence someone can read back:

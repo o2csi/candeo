@@ -10,7 +10,7 @@ import { Channel, invoke } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import type { ParamSpec, ParamValue, Text } from '@candeo/effects-api'
 
-import type { LayerEngineStatus, SavedLayerRecord, SavedMaskRecord, StackRecord } from './layers'
+import type { Blend, LayerEngineStatus, SavedLayerRecord, SavedMaskRecord, StackRecord } from './layers'
 import { deviceOf, regionOf, type Target } from './target'
 import type {
   DeviceInfo,
@@ -837,8 +837,9 @@ export interface Settings {
 }
 
 /**
- * A rule interrupting the effect applied on a device for a while (#106). Mirror
- * of `Rule`, in `src-tauri/src/automations/resolver.rs`.
+ * A rule, for a while (#106): it carries one of `show`, which takes the place of
+ * what a device runs, and `layer`, drawn over it. Mirror of `Rule`, in
+ * `src-tauri/src/automations/resolver.rs`.
  */
 export interface Rule {
   id: string
@@ -847,7 +848,8 @@ export interface Rule {
   enabled: boolean
   devices: DeviceRef[]
   when: CronTrigger | IdleTrigger | SignalTrigger
-  show: RuleShow
+  show?: RuleShow | null
+  layer?: RuleLayer | null
   /** Named `for` in the file, as the sentence reads: show Clock *for* 10 seconds. */
   for: RuleDuration
   /** The game whose *while playing* this rule is, made on its card in Games. */
@@ -891,6 +893,26 @@ export interface RuleShow {
   effect: string
   params: EffectParams
   bindings?: Bindings
+}
+
+/** What a rule draws over a device's lighting, on top of its layers. */
+export interface RuleLayer {
+  /** An effect Candeo draws: never a firmware one. */
+  effect: string
+  params: EffectParams
+  bindings?: Bindings
+  /** Where it draws; absent, the whole device. */
+  mask?: RuleMask | null
+  /** Absent: `screen`. */
+  blend?: Blend | null
+  /** 0 to 100; absent, 100. */
+  opacity?: number | null
+}
+
+/** A key group and keys by scancode, together: at least one of the two. */
+export interface RuleMask {
+  group?: string
+  keys?: string[]
 }
 
 export interface RuleDuration {
@@ -1006,6 +1028,8 @@ export interface EngineStatus {
   toKeyboard: boolean
   /** The rule interrupting this device, when one does (#106). */
   interruption?: InterruptionStatus
+  /** What rules draw over it, the first on top. Absent when none does. */
+  overlays?: OverlayStatus[]
   /** The layers over its effect, bottom to top. Absent when it has none. */
   layers?: LayerEngineStatus[]
 }
@@ -1036,7 +1060,24 @@ export interface InterruptionStatus {
   until?: number
 }
 
-/** Ends the interruption on a device now, and gives it its effect back. */
+/** A rule drawing its effect over a device, as the engine reports it. */
+export interface OverlayStatus {
+  /** The rule's id. */
+  rule: string
+  /** The rule's name; empty when it has none. */
+  name: string
+  /** The effect it draws. */
+  effect: string
+  /** When it ends, in epoch milliseconds; absent when nobody knows. */
+  until?: number
+  /** False while it waits for an effect Candeo draws to run there. */
+  drawn: boolean
+}
+
+/**
+ * Ends what rules do on a device now, what they draw over it included, and gives
+ * it its effect back.
+ */
 export function resumeDevice(device: DeviceRef): Promise<void> {
   return invoke('resume_device', { device })
 }

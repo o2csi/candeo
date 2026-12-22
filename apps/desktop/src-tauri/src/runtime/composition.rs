@@ -23,7 +23,9 @@ pub const MAX_EFFECTS: usize = 8;
 /// Three of the four make a colour transparent by themselves — black under
 /// *add* and *screen*, white under *multiply* — which is what lets an effect
 /// that returns no transparency be a layer.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "camelCase")]
 pub enum Blend {
     /// The layer's colour: the mask alone says where.
@@ -322,6 +324,7 @@ pub(crate) fn masked(
 }
 
 /// One part's frame, as the composition reads it.
+#[derive(Clone, Copy)]
 pub struct Drawn<'a> {
     /// The positions it may touch: its target's for a base, its mask's for a
     /// layer; `None` for every one.

@@ -63,9 +63,11 @@ import {
   holds,
   moved,
   readSimple,
+  ruleEffect,
   ruleValues,
   switchedOn,
   whileItHolds,
+  withRuleEffect,
   withoutSettings,
   writeSimple,
   type Days,
@@ -311,24 +313,24 @@ function chooseDevice(index: number, event: Event): void {
 function chooseEffect(index: number, event: Event): void {
   const effect = (event.target as HTMLSelectElement).value
   // Another effect's settings mean nothing to this one.
-  update(index, (r) => ({ ...r, show: { effect, params: {} } }))
+  update(index, (r) => withRuleEffect(r, () => ({ effect, params: {} })))
 }
 
 const builtins = computed(() => library.value.filter((e) => e.kind === 'builtin'))
 const yours = computed(() => library.value.filter((e) => e.kind === 'user'))
 
 function manifest(rule: Rule): EffectEntry | undefined {
-  return library.value.find((e) => e.id === rule.show.effect)
+  return library.value.find((e) => e.id === ruleEffect(rule).effect)
 }
 
 /** An effect the rule names that is neither firmware nor in the library any more. */
 function missing(rule: Rule): boolean {
-  return !rule.show.effect.startsWith('hardware:') && manifest(rule) === undefined
+  return !ruleEffect(rule).effect.startsWith('hardware:') && manifest(rule) === undefined
 }
 
 function effectLabel(rule: Rule): string {
-  if (rule.show.effect.startsWith('hardware:')) return named(rule.show.effect).name
-  return manifest(rule)?.name ?? rule.show.effect
+  if (ruleEffect(rule).effect.startsWith('hardware:')) return named(ruleEffect(rule).effect).name
+  return manifest(rule)?.name ?? ruleEffect(rule).effect
 }
 
 /**
@@ -342,7 +344,7 @@ function effectLabel(rule: Rule): string {
 function offered(rule: Rule, list: readonly EffectEntry[]): EffectEntry[] {
   const target = rule.devices[0]
   const layout = target ? layouts[deviceKey(target)] : undefined
-  return offeredFor(list, layout ? [layout] : [], rule.show.effect)
+  return offeredFor(list, layout ? [layout] : [], ruleEffect(rule).effect)
 }
 
 function hardwareFor(rule: Rule): readonly HardwareEffect[] {
@@ -355,32 +357,32 @@ function hasSettings(rule: Rule): boolean {
 }
 
 function values(rule: Rule): EffectParams {
-  return ruleValues(manifest(rule), drafts[rule.id] ?? rule.show.params)
+  return ruleValues(manifest(rule), drafts[rule.id] ?? ruleEffect(rule).params)
 }
 
 function onParam(rule: Rule, id: string, value: ParamValue): void {
-  drafts[rule.id] = { ...(drafts[rule.id] ?? rule.show.params), [id]: value }
+  drafts[rule.id] = { ...(drafts[rule.id] ?? ruleEffect(rule).params), [id]: value }
 }
 
 function onParamsCommit(index: number, rule: Rule): void {
   const params = drafts[rule.id]
   delete drafts[rule.id]
-  if (params) update(index, (r) => ({ ...r, show: { ...r.show, params } }))
+  if (params) update(index, (r) => withRuleEffect(r, (e) => ({ ...e, params })))
 }
 
 /** The rule's settings reading a signal, among those its effect still declares. */
 function bindings(rule: Rule): Bindings {
-  return declaredBindings(manifest(rule)?.params ?? {}, rule.show.bindings ?? {})
+  return declaredBindings(manifest(rule)?.params ?? {}, ruleEffect(rule).bindings ?? {})
 }
 
 /** Saved at once, like the end of a gesture: a binding changes on a click or a name written. */
 function onBind(index: number, id: string, source: string | null): void {
-  update(index, (r) => ({ ...r, show: withBinding(r.show, id, source) }))
+  update(index, (r) => withRuleEffect(r, (e) => withBinding(e, id, source)))
 }
 
 function onParamsReset(index: number, rule: Rule): void {
   delete drafts[rule.id]
-  update(index, (r) => ({ ...r, show: withoutSettings(r.show) }))
+  update(index, (r) => withRuleEffect(r, withoutSettings))
 }
 
 // ---------------------------------------------------------------- dragging
@@ -480,7 +482,7 @@ function onDrop(to: number): void {
             <select
               class="pick"
               :aria-label="t('automations.show')"
-              :value="raw.show.effect"
+              :value="ruleEffect(raw).effect"
               @change="chooseEffect(index, $event)"
             >
               <optgroup :label="t('automations.hardware')">
@@ -498,7 +500,7 @@ function onDrop(to: number): void {
                   {{ e.name }}
                 </option>
               </optgroup>
-              <option v-if="missing(raw)" :value="raw.show.effect">{{ raw.show.effect }}</option>
+              <option v-if="missing(raw)" :value="ruleEffect(raw).effect">{{ ruleEffect(raw).effect }}</option>
             </select>
 
             <template v-if="raw.when.kind === 'cron'">
@@ -603,7 +605,7 @@ function onDrop(to: number): void {
           </div>
 
           <p v-if="missing(raw)" class="warn">
-            {{ t('automations.missingEffect', { effect: raw.show.effect }) }}
+            {{ t('automations.missingEffect', { effect: ruleEffect(raw).effect }) }}
           </p>
           <p v-if="raw.when.kind === 'idle' && !idleHere" class="warn">
             {{ t('automations.idleRuleUnavailable') }}

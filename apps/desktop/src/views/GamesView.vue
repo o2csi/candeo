@@ -29,6 +29,7 @@ import DevicesChip from '../components/DevicesChip.vue'
 import FailureNote from '../components/FailureNote.vue'
 import { applies, devicesFor, wants } from '../composables/applies'
 import { gameRule, gameSignals, playing, withGameConnected, withGameRule } from '../composables/games'
+import { ruleEffect } from '../composables/rules'
 import { signalText } from '../composables/signals'
 import { useDevice } from '../composables/useDevice'
 import { t } from '../i18n'
@@ -172,7 +173,7 @@ function setEffect(game: GameView, rule: Rule, effect: string): Promise<void> {
 }
 
 function setDevices(game: GameView, rule: Rule, devices: DeviceInfo[]): Promise<void> {
-  return whilePlaying(game, { effect: rule.show.effect, devices })
+  return whilePlaying(game, { effect: ruleEffect(rule).effect, devices })
 }
 
 onMounted(async () => {
@@ -240,7 +241,7 @@ onBeforeUnmount(() => unlisten?.())
             <label>
               {{ t('games.show') }}
               <select
-                :value="gameRule(rules, game.id)!.show.effect"
+                :value="ruleEffect(gameRule(rules, game.id)!).effect"
                 :disabled="busy"
                 @change="setEffect(game, gameRule(rules, game.id)!, ($event.target as HTMLSelectElement).value)"
               >
@@ -249,7 +250,7 @@ onBeforeUnmount(() => unlisten?.())
             </label>
             <span>{{ t('games.on') }}</span>
             <DevicesChip
-              :devices="offeredDevices(gameRule(rules, game.id)!.show.effect)"
+              :devices="offeredDevices(ruleEffect(gameRule(rules, game.id)!).effect)"
               :chosen="gameRule(rules, game.id)!.devices"
               :disabled="busy"
               @change="(chosen) => setDevices(game, gameRule(rules, game.id)!, chosen)"

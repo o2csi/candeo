@@ -215,6 +215,19 @@ describe('signalReaders', () => {
     ])
   })
 
+  it('reads the settings of a rule that draws a layer', () => {
+    const { show: _, ...rule } = signalRule({ name: '' })
+    const readers = signalReaders(
+      settings({ rules: [{ ...rule, layer: gradient({ speed: 'signal:volume' }) }] }),
+      devices,
+      library,
+    )
+    expect(readers.get('volume')).toEqual([
+      { kind: 'ruleSetting', rule: 'Fixed gradient', effect: 'Fixed gradient', setting: 'Speed', enabled: true },
+    ])
+    expect(readers.get('build')?.map((r) => r.kind)).toEqual(['rule'])
+  })
+
   it('marks a switched-off rule rather than leaving it out', () => {
     const readers = signalReaders(
       settings({

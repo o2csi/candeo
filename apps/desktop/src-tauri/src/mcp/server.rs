@@ -234,7 +234,8 @@ pub(crate) fn tools() -> Vec<Tool> {
             "List devices",
             "The lighting devices Candeo knows, plugged in or not: whether each is controlled, \
              open and split into regions, what effect runs on it or on each region with its \
-             settings, the rule interrupting it, and whether automations are paused.",
+             settings, the rule interrupting it, what rules draw over it, and whether \
+             automations are paused.",
         ),
         tool::<LayoutInput, LayoutView>(
             "get_layout",
@@ -271,8 +272,8 @@ pub(crate) fn tools() -> Vec<Tool> {
             "list_automations",
             "List automations",
             "The automation rules in priority order: when each applies, on which devices, what \
-             it shows and for how long; why a rule does nothing; which devices each interrupts \
-             now; and whether automations are paused.",
+             it shows, or draws over what the device runs, and for how long; why a rule does \
+             nothing; which devices each applies to now; and whether automations are paused.",
         ),
         tool::<CheckInput, CheckView>(
             "check_automation",
@@ -674,7 +675,8 @@ impl<H: Host> ServerHandler for Server<H> {
             Resource::new(STATE_URI, "state")
                 .with_title("What runs")
                 .with_description(
-                    "What runs on each device and region, the rules interrupting them, the pause.",
+                    "What runs on each device and region, what rules show instead of it or draw \
+                     over it, the pause.",
                 )
                 .with_mime_type("application/json"),
             Resource::new(DEFAULT_LAYOUT_URI, "default-layout")
@@ -800,6 +802,7 @@ mod tests {
                     runs: None,
                     region_runs: Vec::new(),
                     interruption: None,
+                    overlays: Vec::new(),
                     reaching_keyboard: false,
                     open_error: None,
                     warnings: Vec::new(),
@@ -954,6 +957,40 @@ mod tests {
                 .name
                 .chars()
                 .all(|c| c.is_ascii_lowercase() || c == '_'));
+        }
+    }
+
+    /// `check_automation`'s schema asks for one of `show` and `layer`, as the
+    /// check does. Which effects, groups and keys exist is for the check alone.
+    #[test]
+    fn the_schema_of_a_rule_takes_one_branch_as_its_check_does() {
+        let tools = tools();
+        let check = tools.iter().find(|t| t.name == "check_automation").unwrap();
+        let schema = serde_json::Value::Object((*check.input_schema).clone());
+        let schema = jsonschema::validator_for(&schema).expect("a schema");
+        let effect = serde_json::json!({ "effect": "shipped:Clock" });
+        for (branches, accepted) in [
+            (serde_json::json!({ "show": effect }), true),
+            (serde_json::json!({ "layer": effect }), true),
+            (serde_json::json!({ "layer": effect, "show": null }), true),
+            (
+                serde_json::json!({ "layer": effect, "show": effect }),
+                false,
+            ),
+            (serde_json::json!({}), false),
+        ] {
+            let mut rule = serde_json::json!({
+                "id": "x", "enabled": true, "devices": [KEYBOARD],
+                "when": { "kind": "idle", "minutes": 10 }
+            });
+            for (branch, value) in branches.as_object().unwrap() {
+                rule[branch] = value.clone();
+            }
+            let input = serde_json::json!({ "rule": rule });
+            assert_eq!(schema.is_valid(&input), accepted, "{branches}");
+            let checked =
+                crate::automations::resolver::parse(std::slice::from_ref(&rule)).remove(0);
+            assert_eq!(checked.is_ok(), accepted, "{branches}: {checked:?}");
         }
     }
 
@@ -1194,48 +1231,7 @@ mod tests {
     /// assistant and the tool, never a source, an argument or a value.
     #[tokio::test]
     async fn the_log_holds_no_source_argument_or_value() {
-        use tracing_subscriber::layer::SubscriberExt;
-
-        #[derive(Clone, Default)]
-        struct Capture(Arc<Mutex<Vec<u8>>>);
-        impl std::io::Write for Capture {
-            fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-                self.0.lock().unwrap().extend_from_slice(buf);
-                Ok(buf.len())
-            }
-            fn flush(&mut self) -> std::io::Result<()> {
-                Ok(())
-            }
-        }
-        impl tracing_subscriber::fmt::MakeWriter<'_> for Capture {
-            type Writer = Self;
-            fn make_writer(&self) -> Self {
-                self.clone()
-            }
-        }
-
-        // The process's own subscriber, as the application has one: a
-        // subscriber set on this thread alone misses events whenever another
-        // test met the same log statements first, `tracing` caching their
-        // interest for every thread. No other test installs a global one.
-        static CAPTURE: std::sync::OnceLock<Capture> = std::sync::OnceLock::new();
-        let capture = CAPTURE
-            .get_or_init(|| {
-                let capture = Capture::default();
-                let filter = tracing_subscriber::EnvFilter::new(crate::journal::directives(
-                    crate::journal::LogLevel::Trace,
-                ));
-                let subscriber = tracing_subscriber::registry().with(filter).with(
-                    tracing_subscriber::fmt::layer()
-                        .with_ansi(false)
-                        .with_writer(capture.clone()),
-                );
-                tracing::subscriber::set_global_default(subscriber)
-                    .expect("no other test installs a global subscriber");
-                capture
-            })
-            .clone();
-
+        let capture = crate::journal::tests::captured();
         let (client, _) = connect(ProtocolVersion::V_2026_07_28).await;
         client
             .call_tool(call(
@@ -1267,7 +1263,8 @@ mod tests {
         client.cancel().await.unwrap();
 
         // Other tests run meanwhile and log too: what MCP and its library wrote.
-        let log: String = String::from_utf8_lossy(&capture.0.lock().unwrap())
+        let log: String = capture
+            .text()
             .lines()
             .filter(|line| line.contains("candeo_desktop_lib::mcp") || line.contains("rmcp"))
             .map(|line| format!("{line}\n"))

@@ -1932,18 +1932,41 @@ impl Store {
                 if source == Source::Shipped && !matches!(shipped.get(&name), Some(Some(_))) {
                     continue;
                 }
-                let key = EffectKey { source, name };
                 // A file that cannot be read right now — locked by an editor,
                 // say — is skipped for this listing rather than failing all of it.
-                let Ok(bytes) = fs::read(self.source_path(&key)) else {
-                    continue;
-                };
-                let hash = sha256_hex(&bytes);
-                let record = self.read_cache(&key).filter(|r| r.hash == hash);
-                effects.push(library_entry(key, hash, record, &shipped));
+                effects.extend(self.entry(EffectKey { source, name }, &shipped));
             }
         }
         Ok(effects)
+    }
+
+    /// One effect ready to run, as [`Self::list_effects`] gives it, without
+    /// reading the others: `effectNotFound` when the library has none of this
+    /// key, `effectNotCompiled` while what it declares is not known, another
+    /// error when its file cannot be read right now.
+    pub fn effect(&self, key: &EffectKey) -> CmdResult<EffectEntry> {
+        self.require(key)?;
+        let shipped = self.shipped_records();
+        if key.source == Source::Shipped && !matches!(shipped.get(&key.name), Some(Some(_))) {
+            return Err(Failure::new("effectNotFound").with("name", &key.name));
+        }
+        let entry = self
+            .entry(key.clone(), &shipped)
+            .map_err(|e| Failure::unexpected(format!("cannot read “{key}”: {e}")))?;
+        if entry.state == EffectState::Stale {
+            return Err(Failure::new("effectNotCompiled").with("name", &key.name));
+        }
+        Ok(entry)
+    }
+
+    fn entry(
+        &self,
+        key: EffectKey,
+        shipped: &BTreeMap<String, Option<String>>,
+    ) -> std::io::Result<EffectEntry> {
+        let hash = sha256_hex(&fs::read(self.source_path(&key))?);
+        let record = self.read_cache(&key).filter(|r| r.hash == hash);
+        Ok(library_entry(key, hash, record, shipped))
     }
 
     /// An effect's source, to open it in the editor.
@@ -3131,6 +3154,9 @@ pub fn delete_effect(app: AppHandle, state: State<'_, AppState>, id: String) -> 
     store.check_deletable(&key)?;
     state.engine.stop_everywhere(&id);
     store.delete_effect(&key)?;
+    // A rule's layer may have been made from the file between the two lines
+    // above; from here on, none can be.
+    state.engine.stop_everywhere(&id);
 
     let mut settings = store.read_settings()?;
     if settings.forget_effect(&id) {
@@ -3689,6 +3715,45 @@ mod tests {
             declared,
             "read back from the cache"
         );
+    }
+
+    /// One effect is what the listing says of it. A file another program holds is
+    /// not an effect that is gone: a rule waiting for it asks again.
+    #[test]
+    fn one_effect_is_read_without_the_others() {
+        let (tmp, store) = temp_store();
+        create_and_compile(&store, "Ordered", ORDERED);
+        let entry = store.effect(&user("Ordered")).unwrap();
+        assert_eq!(entry.id, "user:Ordered");
+        assert_eq!(entry.state, EffectState::Ready);
+        assert_eq!(
+            store.effect(&user("Gone")).unwrap_err().code,
+            "effectNotFound"
+        );
+        // Not compiled, what lights it is for is not known yet.
+        store
+            .save_effect_source(&user("New"), ORDERED, true)
+            .unwrap();
+        assert_eq!(
+            store.effect(&user("New")).unwrap_err().code,
+            "effectNotCompiled"
+        );
+
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            let mut alone = fs::OpenOptions::new();
+            let _held = alone
+                .read(true)
+                .share_mode(0)
+                .open(effects_dir(&tmp).join("Ordered.ts"))
+                .unwrap();
+            assert_eq!(
+                store.effect(&user("Ordered")).unwrap_err().code,
+                "unexpected"
+            );
+        }
+        drop(tmp);
     }
 
     /// A cache written by an older version is compiled again from its file,
@@ -6462,21 +6527,34 @@ mod tests {
         };
         mirror("Preferences", &preferences);
         // A rule with every part present.
-        let rule: crate::automations::resolver::Rule = serde_json::from_value(serde_json::json!({
-            "id": "night", "name": "Night", "enabled": true,
-            "devices": [{ "vid": 5426, "pid": 658 }],
-            "when": { "kind": "cron", "expr": "0 22 * * *" },
-            "show": {
-                "effect": "hardware:off", "params": {},
-                "bindings": { "colour": "signal:status" }
-            },
-            "for": { "seconds": 32400 },
-            "game": "cs2"
-        }))
-        .expect("a rule");
-        mirror("Rule", &rule);
-        mirror("RuleShow", &rule.show);
+        let mut rule: crate::automations::resolver::Rule =
+            serde_json::from_value(serde_json::json!({
+                "id": "night", "name": "Night", "enabled": true,
+                "devices": [{ "vid": 5426, "pid": 658 }],
+                "when": { "kind": "cron", "expr": "0 22 * * *" },
+                "show": {
+                    "effect": "hardware:off", "params": {},
+                    "bindings": { "colour": "signal:status" }
+                },
+                "for": { "seconds": 32400 },
+                "game": "cs2"
+            }))
+            .expect("a rule");
+        mirror("RuleShow", rule.show.as_ref().expect("a show"));
         mirror("RuleDuration", &rule.lasts);
+        let layer: crate::automations::resolver::RuleLayer =
+            serde_json::from_value(serde_json::json!({
+                "effect": "shipped:Counter-Strike 2", "params": {},
+                "bindings": { "colour": "signal:status" },
+                "mask": { "group": "functionRow", "keys": ["29"] },
+                "blend": "cover", "opacity": 40
+            }))
+            .expect("a layer");
+        mirror("RuleLayer", &layer);
+        mirror("RuleMask", &layer.mask);
+        // A rule has one or the other; its type names both.
+        rule.layer = Some(layer);
+        mirror("Rule", &rule);
         let serialized = serde_json::to_value(&rule).expect("serialization");
         mirror("CronTrigger", &serialized["when"]);
         let idle = crate::automations::resolver::Trigger::Idle { minutes: 10 };

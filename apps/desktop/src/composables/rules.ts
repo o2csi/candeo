@@ -220,10 +220,30 @@ export function editable(rule: unknown): rule is Rule {
         typeof r.when.name === 'string' &&
         typeof r.when.equals === 'string' &&
         (r.when.hold === undefined || typeof r.when.hold === 'boolean'))) &&
-    typeof r.show === 'object' &&
-    r.show !== null &&
-    typeof r.show.effect === 'string'
+    !(r.show && r.layer) &&
+    typeof (r.show ?? r.layer)?.effect === 'string'
   )
+}
+
+/** The effect a rule runs and its settings, whether it replaces or draws over. */
+export function ruleEffect(rule: Rule): RuleShow {
+  const effect = rule.show ?? rule.layer
+  if (!effect) throw new Error(`the rule ${rule.id} runs no effect`)
+  return effect
+}
+
+/**
+ * The rule with another effect or other settings, still replacing or drawing
+ * over as it did, where and how it did. A firmware effect draws over nothing:
+ * the rule then shows it instead.
+ */
+export function withRuleEffect(rule: Rule, change: (effect: RuleShow) => RuleShow): Rule {
+  const { show, layer, ...rest } = rule
+  const { effect, params, bindings } = change(ruleEffect(rule))
+  const changed: RuleShow = { effect, params, ...(bindings && { bindings }) }
+  if (!layer || effect.startsWith('hardware:')) return { ...rest, show: changed }
+  const { effect: _effect, params: _params, bindings: _bindings, ...look } = layer
+  return { ...rest, layer: { ...changed, ...look } }
 }
 
 /**
@@ -319,11 +339,12 @@ export function moved<T>(list: readonly T[], from: number, to: number): T[] {
  */
 export function ruleValues(
   manifest: Pick<EffectManifest, 'params'> | undefined,
-  kept: EffectParams,
+  // Absent from a rule written by hand, whose effect keeps its own values.
+  kept: EffectParams | undefined,
 ): EffectParams {
   if (!manifest) return {}
   const values = startingParams(manifest)
-  for (const [id, value] of Object.entries(kept)) {
+  for (const [id, value] of Object.entries(kept ?? {})) {
     if (manifest.params && id in manifest.params) values[id] = value
   }
   return values
