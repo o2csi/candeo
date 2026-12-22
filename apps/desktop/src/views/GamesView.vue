@@ -325,6 +325,7 @@ onBeforeUnmount(() => unlisten?.())
             <DevicesChip
               :devices="offeredDevices(ruleEffect(rule).effect)"
               :chosen="rule.devices"
+              :known="boardsOf(rule.devices)"
               :disabled="busy"
               @change="(chosen) => setDevices(game, chosen)"
             />

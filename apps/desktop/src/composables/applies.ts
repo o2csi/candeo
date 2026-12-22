@@ -54,20 +54,38 @@ export function offeredFor<E extends Parameters<typeof wants>[0] & { id: string 
   return effects.filter((e) => e.id === chosen || devices.every((d) => applies(wants(e), d)))
 }
 
+const sameDevice = (a: DeviceRef, b: DeviceRef) => a.vid === b.vid && a.pid === b.pid
+
 /**
- * The devices chosen once one of those `offered` is ticked, or unticked. One
- * chosen and not offered, a device Candeo no longer controls, stays: nobody
- * touched it. `null` when none of those offered would be left.
+ * The devices a picker lists: those `offered`, then those chosen and offered no
+ * more, a device released since or one the effect does not suit, so that they
+ * can be taken away. `known` names them; one it does not know shows its numbers.
  */
+export function listedDevices(
+  offered: readonly (DeviceRef & { name: string })[],
+  chosen: readonly DeviceRef[],
+  known: readonly (DeviceRef & { name: string })[],
+): (DeviceRef & { name: string })[] {
+  const hex = (n: number) => n.toString(16).padStart(4, '0')
+  const lost = chosen.filter((c) => !offered.some((o) => sameDevice(o, c)))
+  return [
+    ...offered.map(({ vid, pid, name }) => ({ vid, pid, name })),
+    ...lost.map(({ vid, pid }) => ({
+      vid,
+      pid,
+      name: known.find((k) => sameDevice(k, { vid, pid }))?.name || `${hex(vid)}:${hex(pid)}`,
+    })),
+  ]
+}
+
+/** The devices chosen once `device` is ticked, or unticked; `null` when none would be left. */
 export function withDeviceToggled(
   chosen: readonly DeviceRef[],
-  offered: readonly DeviceRef[],
   { vid, pid }: DeviceRef,
 ): DeviceRef[] | null {
-  const same = (a: DeviceRef) => a.vid === vid && a.pid === pid
-  if (!chosen.some(same)) return [...chosen, { vid, pid }]
-  const left = chosen.filter((c) => !same(c))
-  return left.some((c) => offered.some((o) => o.vid === c.vid && o.pid === c.pid)) ? left : null
+  const left = chosen.filter((c) => !sameDevice(c, { vid, pid }))
+  if (left.length === chosen.length) return [...chosen, { vid, pid }]
+  return left.length ? left : null
 }
 
 /**

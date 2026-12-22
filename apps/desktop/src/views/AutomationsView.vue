@@ -50,12 +50,12 @@ import FrequencyChip from '../components/FrequencyChip.vue'
 import PlaceChip from '../components/PlaceChip.vue'
 import ReorderControls from '../components/ReorderControls.vue'
 import RuleSettings from '../components/RuleSettings.vue'
-import { offeredFor } from '../composables/applies'
+import { applies, listedDevices, offeredFor, wants } from '../composables/applies'
 import { declaredBindings, ruleReadsSignal } from '../composables/bindings'
 import { useBoards } from '../composables/boards'
 import { setOnItsCard, valveGames } from '../composables/games'
 import { withPlace, withRuleLook } from '../composables/place'
-import { hardwareEffectsForAll, named, type HardwareEffect } from '../composables/useEffects'
+import { hardwareEffectsFor, hardwareEffectsForAll, named, type HardwareEffect } from '../composables/useEffects'
 import {
   EVERY_DAY,
   FOR_PRESETS,
@@ -350,6 +350,16 @@ function hardwareFor(rule: Rule): readonly HardwareEffect[] {
   )
 }
 
+/** The devices offered for a rule: the controlled ones its effect goes to, as its game's card does. */
+function devicesOffered(rule: Rule): DeviceInfo[] {
+  const { effect } = ruleEffect(rule)
+  if (effect.startsWith('hardware:')) {
+    return devices.value.filter((d) => hardwareEffectsFor(layouts[deviceKey(d)]).some((e) => e.id === effect))
+  }
+  const entry = manifest(rule)
+  return entry ? devices.value.filter((d) => applies(wants(entry), d)) : devices.value
+}
+
 function hasSettings(rule: Rule): boolean {
   return Object.keys(manifest(rule)?.params ?? {}).length > 0
 }
@@ -368,8 +378,9 @@ function onCard(rule: Rule): boolean {
 }
 
 function devicesText(rule: Rule): string {
-  const names = devices.value.filter((d) => rule.devices.some((r) => deviceKey(r) === deviceKey(d))).map((d) => d.name)
-  return names.join(', ') || t('devices.chip.some', { n: rule.devices.length }, rule.devices.length)
+  return listedDevices([], rule.devices, boardsOf(rule.devices))
+    .map((d) => d.name)
+    .join(', ')
 }
 
 // The places are drawn on each keyboard of a rule, controlled now or not.
@@ -463,8 +474,9 @@ function onDrop(to: number): void {
             </template>
             <template v-else>
               <DevicesChip
-                :devices="devices"
+                :devices="devicesOffered(raw)"
                 :chosen="raw.devices"
+                :known="boardsOf(raw.devices)"
                 @change="(chosen) => chooseDevices(index, chosen)"
               />
 

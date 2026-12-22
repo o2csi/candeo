@@ -753,6 +753,15 @@ without duplicating an effect.
 
 ---
 
+## Masks
+
+### `mask_choices(device, region) -> MaskChoices` · `resolve_mask(device, region, mask) -> number[]`
+
+What a mask can name on a target, and the positions one lights there, ascending.
+`MaskChoices` holds `groups`, `regions` and `savedMasks`, those lighting nothing
+left out. Without `region`, the target is the whole device, a split one included:
+a rule draws over all of it. Neither command writes anything.
+
 ## Settings
 
 ### `get_settings() -> Settings` · `set_settings(settings)`

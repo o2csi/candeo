@@ -12,14 +12,16 @@
  */
 import { computed } from 'vue'
 
-import type { DeviceInfo, DeviceRef } from '../api/types'
-import { withDeviceToggled } from '../composables/applies'
+import type { DeviceRef } from '../api/types'
+import { listedDevices, withDeviceToggled } from '../composables/applies'
 import { ids } from '../composables/devicesPage'
 import { t } from '../i18n'
 
 const props = defineProps<{
   /** The devices to choose from. */
-  devices: readonly DeviceInfo[]
+  devices: readonly (DeviceRef & { name: string })[]
+  /** Names for those chosen and offered no more: listed too, to be taken away. */
+  known: readonly (DeviceRef & { name: string })[]
   /** Those chosen now. */
   chosen: readonly DeviceRef[]
   disabled?: boolean
@@ -27,18 +29,19 @@ const props = defineProps<{
 
 const emit = defineEmits<{ change: [devices: DeviceRef[]] }>()
 
-const picked = computed(() => props.devices.filter((d) => props.chosen.some((c) => ids(c) === ids(d))))
+const listed = computed(() => listedDevices(props.devices, props.chosen, props.known))
+const picked = computed(() => listed.value.filter((d) => props.chosen.some((c) => ids(c) === ids(d))))
 
 const text = computed(() => {
   if (picked.value.length === 1) return picked.value[0].name
-  if (picked.value.length === props.devices.length && props.devices.length > 1) {
-    return t('devices.chip.all', { n: props.devices.length })
+  if (picked.value.length === listed.value.length && listed.value.length > 1) {
+    return t('devices.chip.all', { n: listed.value.length })
   }
   return t('devices.chip.some', { n: picked.value.length }, picked.value.length)
 })
 
-function toggle(device: DeviceInfo): void {
-  const next = withDeviceToggled(props.chosen, props.devices, device)
+function toggle(device: DeviceRef): void {
+  const next = withDeviceToggled(props.chosen, device)
   if (next) emit('change', next)
 }
 </script>
@@ -54,7 +57,7 @@ function toggle(device: DeviceInfo): void {
       {{ text }}
     </summary>
     <ul class="picker">
-      <li v-for="d in devices" :key="ids(d)">
+      <li v-for="d in listed" :key="ids(d)">
         <label>
           <input
             type="checkbox"

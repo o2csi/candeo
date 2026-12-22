@@ -281,10 +281,10 @@ top of what runs, for as long as it is under way, and takes it away after:
   another effect by hand changes the base and **leaves overlays**: they hide
   nothing the gesture chose.
 - **Where it shows.** The device's card and the tray name it, *Build failed adds a
-  layer*, or say it waits for one of Candeo's effects, with one *Resume* for
-  everything rules do there. Above the selected device's own layers, *Effects* lists
-  each switched-on rule that draws over it: its name, a drawing of its keys, whether
-  it draws now. Such a line only opens the rule, in Games or in Automations: it is no
+  layer*, or say it waits for one of Candeo's effects. One *Resume* ends everything
+  rules do there: in the tray, and in *Effects* for the selected device. Above the selected device's own layers, *Effects* lists
+  each rule that draws over it, switched on or being tried: its name, a drawing of its keys, whether
+  it draws now. Such a line only opens the tab where the rule is set, Games or Automations: it is no
   row of the stack, whose order and limit do not count it.
 - **One question on screen**, the same in Automations and on a game's card
   (`PlacePicker.vue`): *keep my lighting underneath* writes `layer`, *replace my
@@ -315,8 +315,10 @@ top of what runs, for as long as it is under way, and takes it away after:
   keyboard it goes to has both groups, and replaces the lighting otherwise. A rule
   made before is left as it is. A game's effect is not offered as a layer: it would
   show out of a match too. One already in a stack keeps its place, which no other
-  layer crosses, and can be removed. The rule is set on the game's card alone: its effect, devices, place, blend,
-  opacity and settings. Automations keeps its order, trigger and name, and opens the card.
+  layer crosses, and can be removed. While Candeo receives games, the rule is
+  set on the game's card alone: its effect, devices, place, blend, opacity and settings.
+  Automations keeps its order, trigger and name, and opens Games; it sets the whole
+  rule once games are off.
 
 **In the file, an overlay rule carries `layer` instead of `show`**, never both. Its
 `mask`, `blend` and `opacity` are a layer's (§3.1), with nothing its opacity

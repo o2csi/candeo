@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { applies, devicesFor, offeredFor, wants, withDeviceToggled } from './applies'
+import { applies, devicesFor, listedDevices, offeredFor, wants, withDeviceToggled } from './applies'
 
 const keyboard = { lights: 'keys' as const, capabilities: ['matrix', 'geometry'] }
 const zones = { lights: 'zones' as const, capabilities: ['geometry'] }
@@ -55,12 +55,20 @@ describe('pickers', () => {
 describe('choosing devices', () => {
   const [a, away, c] = [1, 2, 3].map((pid) => ({ vid: 1, pid }))
 
-  it('keeps one that Candeo no longer controls', () => {
-    expect(withDeviceToggled([a, away], [a, c], c)).toEqual([a, away, c])
-    expect(withDeviceToggled([a, away, c], [a, c], a)).toEqual([away, c])
+  it('changes the one ticked alone, and leaves at least one', () => {
+    expect(withDeviceToggled([a, away], c)).toEqual([a, away, c])
+    expect(withDeviceToggled([a, away, c], a)).toEqual([away, c])
+    expect(withDeviceToggled([a, away], away)).toEqual([a])
+    expect(withDeviceToggled([a], a)).toBeNull()
   })
 
-  it('leaves at least one of those offered', () => {
-    expect(withDeviceToggled([a, away], [a, c], a)).toBeNull()
+  it('lists one chosen and offered no more, so that it can be taken away', () => {
+    const named = [a, c].map((d) => ({ ...d, name: `board ${d.pid}` }))
+    expect(listedDevices(named, [a, away], [{ ...away, name: 'ring' }]).map((d) => d.name)).toEqual([
+      'board 1',
+      'board 3',
+      'ring',
+    ])
+    expect(listedDevices(named, [a, away], [])[2]).toEqual({ ...away, name: '0001:0002' })
   })
 })

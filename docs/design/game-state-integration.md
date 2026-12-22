@@ -113,8 +113,9 @@ Most people using Candeo do not play, and their screens stay as they are:
     applies, and where it draws (`composition.md` §3.6): over the lighting on the
     function and number keys, on the whole keyboard or on a group of keys, or in
     its place, with its blend and opacity; and the effect's own settings. *Try* shows it for a
-    moment without a match. None of
-    this is set in *Automations*, which names the effect and opens the card. A change
+    moment without a match; ended by *Resume*, it shows again only once that moment
+    is over (#456). None of
+    this is set in *Automations*, which names the effect and opens Games. A change
     touches what it names alone, whatever *Automations* made of the rule. A new
     rule starts over the lighting when every keyboard it goes to has both groups
     of keys, and in its place otherwise. **Disconnect** removes the rule first: if
