@@ -1,34 +1,46 @@
 <script setup lang="ts">
 /**
- * A region's pictogram (`docs/design/regions.md` §2): the device's silhouette,
- * the region's lights filled, the others faint. Interface, not light: it is
+ * A region's or a mask's pictogram (`docs/design/regions.md` §2,
+ * `docs/design/layers-ui.md` §4.3): the device's silhouette, its lights filled, the others faint. Interface, not light: it is
  * drawn in the text colour and follows the theme, where the simulator paints
  * what the device emits.
  *
- * Decorative: the region's name is always written next to it.
+ * Decorative: whatever holds it names it, in writing or for a screen reader.
  */
 import { computed } from 'vue'
 
 import type { KeyInfo, OutlinePart } from '../api/types'
-import { pictogram } from '../keyboard/pictogram'
+import { pictogram, type PictogramDetail } from '../keyboard/pictogram'
+
+/** An icon beside a name, a mask on a layer's line, a choice of the mask picker. */
+type Size = 'icon' | 'line' | 'tile'
+
+const SIZES: Record<Size, { w: number; h: number; detail?: PictogramDetail }> = {
+  icon: { w: 16, h: 18 },
+  line: { w: 30, h: 12, detail: { thinnest: 0.04, gap: 0 } },
+  tile: { w: 104, h: 36, detail: { thinnest: 0.016, gap: 0.16 } },
+}
 
 const props = defineProps<{
   /** The device's layout; `null` until it is read, and a blank of the same size is drawn. */
   layout: { keys: readonly KeyInfo[]; outline?: readonly OutlinePart[] } | null
   positions: readonly number[]
+  size?: Size
 }>()
 
+const box = computed(() => SIZES[props.size ?? 'icon'])
+
 const drawn = computed(() =>
-  props.layout ? pictogram(props.layout.keys, props.layout.outline ?? [], props.positions) : null,
+  props.layout ? pictogram(props.layout.keys, props.layout.outline ?? [], props.positions, box.value.detail) : null,
 )
 </script>
 
 <template>
   <svg
     class="rglyph"
-    :viewBox="drawn?.viewBox ?? '0 0 16 18'"
-    width="16"
-    height="18"
+    :viewBox="drawn?.viewBox ?? `0 0 ${box.w} ${box.h}`"
+    :width="box.w"
+    :height="box.h"
     preserveAspectRatio="xMidYMid meet"
     aria-hidden="true"
   >

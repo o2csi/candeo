@@ -42,6 +42,14 @@ describe('pictogram', () => {
     expect(ring.stroke).toBeGreaterThan(0)
   })
 
+  it('keeps a seam between keycaps on a larger drawing', () => {
+    const [, edge, block] = pictogram(keys, outline, [1], { thinnest: 0.01, gap: 0.2 }).lights
+    expect([block.x, block.y, block.w, block.h]).toEqual([2.1, 10.1, 3.8, 3.8])
+    // Thinner than the seam, the edge is still drawn: 1 % of 16 u.
+    expect(edge.w).toBeCloseTo(0.16)
+    expect(edge.x + edge.w / 2).toBeCloseTo(0.6)
+  })
+
   it('leaves room for a light thickened past the edge', () => {
     expect(pictogram(keys, outline, []).viewBox).toBe('-0.48 -0.48 16.96 14.96')
   })

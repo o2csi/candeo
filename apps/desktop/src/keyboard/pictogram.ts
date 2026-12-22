@@ -22,6 +22,16 @@ import { archPath } from './shapes'
  */
 const THINNEST = 0.06
 
+/** How a drawing larger than the icon is made: shares and units as above. */
+export interface PictogramDetail {
+  /** The thinnest a light is drawn; a larger drawing thickens less. */
+  thinnest: number
+  /** The seam between two keycaps, in units: none where keys are too small to tell apart. */
+  gap: number
+}
+
+const ICON: PictogramDetail = { thinnest: THINNEST, gap: 0 }
+
 /** A light as the pictogram draws it. */
 export interface PictogramLight {
   index: number
@@ -54,9 +64,10 @@ export function pictogram(
   keys: readonly KeyInfo[],
   outline: readonly OutlinePart[],
   positions: readonly number[],
+  detail: PictogramDetail = ICON,
 ): Pictogram {
   const size = extent(keys, outline)
-  const min = THINNEST * Math.max(size.w, size.h)
+  const min = detail.thinnest * Math.max(size.w, size.h)
   const lit = new Set(positions)
   const lights = keys.map((k): PictogramLight => {
     const inRegion = lit.has(k.index)
@@ -74,8 +85,8 @@ export function pictogram(
         stroke: min,
       }
     }
-    const [x, w] = widen(k.x, k.w, min)
-    const [y, h] = widen(k.y, k.h, min)
+    const [x, w] = widen(k.x + detail.gap / 2, k.w - detail.gap, min)
+    const [y, h] = widen(k.y + detail.gap / 2, k.h - detail.gap, min)
     return { index: k.index, lit: inRegion, x, y, w, h, disc: k.shape === 'disc' }
   })
   const pad = min / 2

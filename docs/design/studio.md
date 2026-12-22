@@ -185,6 +185,10 @@ But the simulator **computes** nothing: it receives frames already produced by
 the runtime engine — the preview loop's, or exactly the ones going to the
 keyboard. That is the whole point of §3.
 
+Only the drawing adapts them to a screen: a light's power follows the byte it is
+sent, a screen's does not, so dark colours are drawn brighter, as they look on
+the keyboard (`src/keyboard/ledColor.ts`).
+
 ---
 
 ## 3. A single runtime engine, on the Rust side
