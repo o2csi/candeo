@@ -108,7 +108,7 @@ this layer*, *Add the layer* — and *Cancel preview* while there is one.
 3. *Fixed colour* in the gallery: the preview shows it over the stack, on the
    whole device, with *screen* at 100 % (decision 5). The state line says
    *Preview · nothing is sent*; *Add the layer* is enabled.
-4. *Mask and blend*: *Mask* → *Movement keys · 4 keys*, *Blend* → *Cover*. The
+4. *Mask and blend*: *Mask* → the drawing with the movement keys lit, *Blend* → *Cover*. The
    preview follows at once; nothing is sent.
 5. *Add the layer*: it runs on the device, on top, selected; the device's card
    reads *Diagonal wave + 1 layer*.
@@ -125,19 +125,26 @@ and opacity stay. Selecting never writes, as today.
 
 ### 4.3 The mask
 
-A native `select`, grouped:
+A radio group of drawings of the target itself, one per choice, the keys it
+lights filled. Where a group sits differs from one keyboard to the next, and a
+name such as *the top row* is wrong on some of them: the choice is shown on the
+keyboard at hand, never described. No name is written, except a saved mask's,
+which its author typed; the others are read out and shown on hover. In order:
 
-- *The whole device* (*The whole region* in a region's stack);
-- **Key groups** this layout has, each with its count: *Number row · 13 keys*.
-  A group with no key here is absent, not disabled;
-- **Regions**, on a whole device whose definition declares them: *Lid · 3
-  zones*;
-- **Your masks** (§5.4), each with its count here: *Game keys · 9 keys*;
-- the chosen keys, when the layer has some: *Chosen keys · 5 keys*;
-- *Choose keys…* (*Choose zones…* on a zones device).
+- the whole device (the whole region in a region's stack);
+- the **key groups** this layout has. A group with no key here is absent, not
+  disabled;
+- the **regions**, on a whole device whose definition declares them;
+- the **saved masks** (§5.4), as they light here;
+- the mask in force when none of these is it: chosen keys, or a mask lighting
+  nothing here.
 
-Beside it, a **⋯ menu** when the mask is a saved one or chosen keys (§5.4); none
-for the whole device, a group or a region.
+Under them, *Choose keys…* (*Choose zones…* on a zones device), with a **⋯ menu**
+when the mask is a saved one or chosen keys (§5.4); none for the whole device, a
+group or a region.
+
+A layer's row, a saved layer in the gallery and the save dialog draw the mask the
+same way, in place of its name.
 
 **Choose keys** turns the preview into a selection:
 
@@ -265,20 +272,20 @@ row previews another effect.
 
 ### 5.4 Saved masks
 
-- **Your masks** in the mask's `select` (§4.3), each with its count on this
-  target. A saved mask that lights nothing here is absent, as a group is.
-- **The ⋯ menu** beside the `select`, for a saved mask: *Used by 3 layers*, then
+- **A drawing per saved mask** in the mask picker (§4.3), with its name and what it
+  lights on this target. A saved mask that lights nothing here is absent, as a group is.
+- **The ⋯ menu** under the drawings, for a saved mask: *Used by 3 layers*, then
   *Edit keys…*, *Rename…*, *Delete*. For chosen keys not yet saved: *Edit keys…*
   and *Save as mask…*.
 - ***Save as mask…*** opens the dialog of §5.2 with the name alone and *Keys —
-  9 keys*, and *It will appear in the Mask menu, under Your masks, and this
+  9 keys*, and *It will appear among the masks, with its name, and this
   layer will use it.* The layer then names the saved mask.
 - ***Edit keys…*** opens the selection on the mask's keys; the bar reads *Edit
   "Game keys", used by 3 layers:*, and *Done* becomes *Update the mask*. Every
   layer naming it follows at once, on every device.
 - ***Delete*** writes the mask's keys into each layer and saved layer naming it,
   then leaves *"Game keys" deleted · 3 layers keep its keys · Undo* under the
-  `select`, until the next change. Undo puts the mask and its links back.
+  drawings, until the next change. Undo puts the mask and its links back.
 - ***Rename…*** changes the name only: layers name a saved mask by its id.
 
 ### 5.5 In `settings.json`
@@ -333,22 +340,23 @@ keyboard's.
 | Component | New or reused | What it is |
 |---|---|---|
 | `LayerStack` | new | the rows under the selected target's card; group named *Layers of {target}* |
-| `LayerRow` | new | swatch, effect, line `{mask} · {blend} {opacity}`; a button with `aria-pressed`, as a region; Move up/down and Remove, 24 × 24, shown on hover and focus, always in the DOM |
+| `LayerRow` | new | swatch, effect, the mask drawn, then `{blend} {opacity}`; a button with `aria-pressed`, as a region; Move up/down and Remove, 24 × 24, shown on hover and focus, always in the DOM |
 | `DetailCard` | new | the card of §3: header with *Save the layer…*, then its sections as slots |
 | `LayerLook` | new | *Mask and blend*: `MaskPicker`, blend radio group, opacity slider and follow; absent for the base |
-| `MaskPicker` | new | the mask `select`, its ⋯ menu, the deleted mask's *Undo* |
+| `MaskPicker` | new | a drawing per mask, *Choose keys…*, the ⋯ menu, the deleted mask's *Undo* |
 | `SaveDialog` | new | name and *What is saved*, for a layer and for a mask |
 | `SavedLayers` | new | *Your layers* in the gallery, each item with its ⋯ menu |
 | `ReorderControls` | extracted | the rules' grip and *Move up* / *Move down*, shared by `AutomationsView` and `LayerStack` |
 | `BrightnessFollow` | reused | gains `subject` (`brightness` or `opacity`) for its labels |
 | `KeyboardSimulator` | extended | `selecting` (positions, or `null`), emits `toggle` and `paint`; keys become toggle buttons named by legend |
+| `RegionGlyph` | extended | three sizes: beside a region's name, on a layer's line, as a choice of `MaskPicker` |
 | Region card, `EffectPresets`, `EffectParamsForm` | reused | the last two move into the card's *Effect* and receive the selected row's values |
 
 **`LayerRow` states**, each said in words, colour as a second channel:
 
 | State | Line | Look |
 |---|---|---|
-| default | `{mask} · {blend} {opacity}` | plain |
+| default | the mask drawn, `{blend} {opacity}` | plain |
 | selected | same | accent frame and `--accent-soft`, as a selected region |
 | failed | *Stopped on an error* | `--bad` |
 | mask lights nothing here | *Nothing to light here* | `--warn`, swatch hatched |
@@ -385,11 +393,11 @@ The settled terms stay: *layer* / *calque*, *mask* / *masque*, *Add a layer* /
 | {effect} + {n} layers | {effect} + {n} calques | card and tray |
 | Save the layer… · What is saved · It will appear in the gallery, under Your layers. | Enregistrer le calque… · Ce qui est enregistré · Il apparaîtra dans la galerie, sous « Vos calques ». | the save dialog |
 | Effect: {effect}, with its settings · Linked: it will follow the mask's changes. · {opacity} %, follows {source} | {effect}, avec ses réglages · Lié : il suivra les modifications du masque. · {opacity} %, suit {source} | *What is saved* |
-| Your layers · Your masks | Vos calques · Vos masques | the gallery, the mask's `select` |
+| Your layers | Vos calques | the gallery |
 | Save as mask… · Edit keys… · Rename… · Delete | Enregistrer comme masque… · Modifier les touches… · Renommer… · Supprimer | the mask's ⋯ menu, a saved layer's |
 | Used by {n} layers | Utilisé par {n} calques | the mask's ⋯ menu |
 | Edit "{name}", used by {n} layers: · Update the mask | Modifier « {name} », utilisé par {n} calques : · Mettre à jour le masque | the selection bar on a saved mask |
-| "{name}" deleted · {n} layers keep its keys | « {name} » supprimé · {n} calques gardent ses touches | under the mask's `select` |
+| "{name}" deleted · {n} layers keep its keys | « {name} » supprimé · {n} calques gardent ses touches | under the mask's drawings |
 
 **Blend sentences**:
 
@@ -400,7 +408,7 @@ The settled terms stay: *layer* / *calque*, *mask* / *masque*, *Add a layer* /
 | Screen | Brightens what is under it, softer than Add. Black changes nothing. | Éclaircit ce qui est dessous, plus doucement qu'Additionner. Le noir ne change rien. |
 | Multiply | Tints or darkens what is under it. White changes nothing. | Teinte ou assombrit ce qui est dessous. Le blanc ne change rien. |
 
-**Key groups**, named by what the keys are, not by their legends, since a group
+**Key groups**, read out and shown on hover, never written: named by what the keys are, not by their legends, since a group
 is a physical position (`composition.md` §3.3):
 
 | Group | English | Français |
@@ -409,7 +417,7 @@ is a physical position (`composition.md` §3.3):
 | `wasd` | Movement keys | Touches de déplacement |
 | `arrows` | Arrow keys | Flèches |
 | `functionRow` | Function keys | Touches de fonction |
-| `numberRow` | Number row | Rangée des chiffres |
+| `numberRow` | Number keys | Touches des chiffres |
 | `numpad` | Numeric keypad | Pavé numérique |
 | `modifiers` | Shift, Ctrl, Alt and Windows | Maj, Ctrl, Alt et Windows |
 | `navigation` | Navigation keys | Touches de navigation |
@@ -440,16 +448,16 @@ needs when its border is what identifies it.
 | The dialog takes focus to its name, keeps it inside, gives it back to the button that opened it | 2.4.3, 2.1.2 |
 
 **Roles**: the stack a group named *Layers of {target}*, rows buttons with
-`aria-pressed` and their position in their name (*Equalizer, number row, screen
+`aria-pressed` and their position in their name (*Equalizer, number keys, screen
 100 %, layer 2 of 3*); the preview's state a `status`; blend a radio group
-described by its sentence; opacity a native range; the mask a native `select`;
+described by its sentence; opacity a native range; the mask a radio group, each drawing named;
 each ⋯ a button with `aria-haspopup="menu"`, `aria-expanded` and a name saying
 whose actions they are (*Actions of the mask "Game keys"*), its list a `menu` of
 `menuitem`s; the save dialog a modal `dialog` named by its title; the selection a
 group of toggle buttons named by legend, its bar a toolbar with a live count.
 
 **Keyboard**: Tab reaches each row, then its move and remove buttons; Enter or
-Space selects. In the blend group, arrows change the mode. In a ⋯ menu, arrows
+Space selects. In the mask and blend groups, arrows change the choice. In a ⋯ menu, arrows
 move, Enter runs, Escape closes and returns to the button. In the dialog, Enter
 saves and Escape cancels. In the selection, arrows move between keys, Space
 toggles, Enter is *Done*, Escape *Cancel*.
@@ -549,5 +557,5 @@ Taken by the maintainer on 2026-11-06, after the two rounds on the prototype.
 6. **The detail panel is a card per selected row** (§3), each *Save* inside what
    it keeps, one state line instead of explanations.
 7. **Saved layers are copied, saved masks linked** (§5.1), both offered where
-   they are used, under *Your layers* and *Your masks*, without a library
+   they are used, under *Your layers* and among the masks, without a library
    screen.

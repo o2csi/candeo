@@ -64,7 +64,7 @@ equalizer, the rest as a slow wave.
 ### Layers: a second effect over the first
 
 Put a second effect over the first on the keys you choose: a spectrum along
-the number row, the movement keys in red. Each layer has its keys, its blend
+the number keys, the movement keys in red. Each layer has its keys, its blend
 mode and its opacity.
 
 ### Lights that dance to your music
