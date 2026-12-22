@@ -14,8 +14,8 @@
 //! moves the table's **epoch** on; [`Table::set`] refuses a list whose epoch,
 //! taken before anything was read, is not the current one. On its side the loop
 //! reads the table a last time as the device takes a frame: if an overlay in it
-//! is no longer wanted, it writes the frame without that one. Only the frame being
-//! written as one ends still shows it, and none after it.
+//! is no longer wanted, it writes the frame without that one. Only the frame the
+//! device is taking as one ends still shows it, and none after it.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -145,6 +145,8 @@ impl Table {
 struct Running {
     overlay: Arc<Overlay>,
     part: Part,
+    /// Its clock runs: it is about to render, or did.
+    begun: bool,
 }
 
 /// The loop's side: what it loaded, and what its last frame showed.
@@ -167,6 +169,12 @@ impl Over {
             .iter()
             .find(|o| !o.failed() && !self.running.iter().any(|r| Arc::ptr_eq(o, &r.overlay)));
         let Some(overlay) = missing else {
+            // Together, now that all are there: the load of one is not in the
+            // time of another.
+            for running in self.running.iter_mut().filter(|r| !r.begun) {
+                running.part.begin(inputs);
+                running.begun = true;
+            }
             return false;
         };
         let load = &overlay.load;
@@ -194,6 +202,7 @@ impl Over {
                 self.running.push(Running {
                     overlay: Arc::clone(overlay),
                     part,
+                    begun: false,
                 });
             }
             Err(e) => {

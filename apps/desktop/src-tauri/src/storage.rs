@@ -1940,8 +1940,9 @@ impl Store {
         Ok(effects)
     }
 
-    /// One effect as [`Self::list_effects`] gives it, without reading the
-    /// others: `effectNotFound` when the library has none of this key, another
+    /// One effect ready to run, as [`Self::list_effects`] gives it, without
+    /// reading the others: `effectNotFound` when the library has none of this
+    /// key, `effectNotCompiled` while what it declares is not known, another
     /// error when its file cannot be read right now.
     pub fn effect(&self, key: &EffectKey) -> CmdResult<EffectEntry> {
         self.require(key)?;
@@ -1949,8 +1950,13 @@ impl Store {
         if key.source == Source::Shipped && !matches!(shipped.get(&key.name), Some(Some(_))) {
             return Err(Failure::new("effectNotFound").with("name", &key.name));
         }
-        self.entry(key.clone(), &shipped)
-            .map_err(|e| Failure::unexpected(format!("cannot read “{key}”: {e}")))
+        let entry = self
+            .entry(key.clone(), &shipped)
+            .map_err(|e| Failure::unexpected(format!("cannot read “{key}”: {e}")))?;
+        if entry.state == EffectState::Stale {
+            return Err(Failure::new("effectNotCompiled").with("name", &key.name));
+        }
+        Ok(entry)
     }
 
     fn entry(
@@ -3724,6 +3730,14 @@ mod tests {
             store.effect(&user("Gone")).unwrap_err().code,
             "effectNotFound"
         );
+        // Not compiled, what lights it is for is not known yet.
+        store
+            .save_effect_source(&user("New"), ORDERED, true)
+            .unwrap();
+        assert_eq!(
+            store.effect(&user("New")).unwrap_err().code,
+            "effectNotCompiled"
+        );
 
         #[cfg(windows)]
         {
@@ -3810,7 +3824,8 @@ mod tests {
         assert_eq!(store.recompile_cache(), 0);
         let changed = store.list_effects().unwrap().remove(0);
         assert_eq!(changed.state, EffectState::Stale);
-        store.compile_effect(&livre, &changed.hash).unwrap();
+        let hash = changed.hash.expect("a file");
+        store.compile_effect(&livre, &hash).unwrap();
         assert_eq!(store.recompile_cache(), 0, "compiled already");
     }
 

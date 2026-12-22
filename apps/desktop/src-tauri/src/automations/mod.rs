@@ -126,8 +126,8 @@ struct Tables {
     /// written, a device gone mid-write — or whose layer stopped on its own, so
     /// that one is reported once, not once a second until it ends.
     failed: HashMap<(DeviceRef, String, i64), Failed>,
-    /// The occurrence of each layer waiting for its effect to be readable: the
-    /// log says it once for each.
+    /// The occurrence of each layer waiting for its effect to be readable, or
+    /// compiled, as the log last said it: not again at every tick.
     unread: HashMap<(DeviceRef, String), Occurrence>,
     /// What the window was last told of the overlays.
     told: HashMap<DeviceRef, Vec<OverlayStatus>>,

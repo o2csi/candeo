@@ -2353,6 +2353,15 @@ impl Part {
         }
     }
 
+    /// Counts its time from now rather than from its load, and reads the presses
+    /// from now too: none is older than its clock.
+    fn begin(&mut self, inputs: &Inputs) {
+        self.started = Instant::now();
+        if let Some((reading, _)) = &mut self.keys {
+            *reading = inputs.presses.read();
+        }
+    }
+
     /// Renders one frame on its layout, which it keeps as its last.
     fn render(
         &mut self,
@@ -6970,6 +6979,29 @@ mod tests {
             assert_eq!(frame[space], Rgb::new(0, 200, 0));
         }
         assert!(!red.drawn() && green.drawn());
+        engine.stop(FIRST);
+    }
+
+    /// Two that come together start together: the first does not spend its time
+    /// waiting for the second to load.
+    #[test]
+    fn an_overlay_does_not_age_while_another_loads() {
+        let engine = Engine::default();
+        let out = Arc::new(Output::default());
+        let slow =
+            format!("const until = Date.now() + 300\nwhile (Date.now() < until) {{}}\n{FILL}");
+        let clocks = covering("clocks", effect("clocks", CLOCKS), mask_group("wasd"));
+        let slow = covering("slow", effect("slow", &slow), mask_group("space"));
+        want(&engine, FIRST, &[&clocks, &slow]);
+        start_stack(
+            &engine,
+            FIRST,
+            layout(),
+            &out,
+            based(solid("blue", [0, 0, 200])),
+        );
+        let first = frames_since(&out).swap_remove(0)[key_at(0x11)];
+        assert_eq!(first, Rgb::new(0, 0, 1), "300 ms would be 7 in red");
         engine.stop(FIRST);
     }
 
