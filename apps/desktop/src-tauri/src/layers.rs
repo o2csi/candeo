@@ -27,7 +27,7 @@ use crate::runtime::composition::{
 };
 use crate::runtime::dimming::Dimming;
 use crate::runtime::{Bindings, PartError};
-use crate::storage::{EffectEntry, Manifest, Settings};
+use crate::storage::{EffectEntry, EffectKey, Manifest, Settings};
 use crate::{AppState, CmdResult, DeviceRef, Scope};
 
 /// Longest name of a saved layer or mask, in characters: an effect's and a
@@ -1193,10 +1193,10 @@ pub(crate) fn rule_layer_start(
     app: &AppHandle,
     rule: &str,
     layer: &RuleLayer,
-    library: &[EffectEntry],
     device: &'static Layout,
 ) -> CmdResult<LayerStart> {
-    let planned = check_layer(&layer.into(), library, &[], device, None)?;
+    let effect = crate::storage::store(app)?.effect(&EffectKey::parse(&layer.effect)?)?;
+    let planned = check_layer(&layer.into(), &[effect], &[], device, None)?;
     layer_start(app, rule, planned)
 }
 

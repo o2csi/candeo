@@ -126,8 +126,9 @@ struct Tables {
     /// written, a device gone mid-write — or whose layer stopped on its own, so
     /// that one is reported once, not once a second until it ends.
     failed: HashMap<(DeviceRef, String, i64), Failed>,
-    /// Layers waiting for the library to be readable, said once in the log.
-    unread: HashSet<(DeviceRef, String)>,
+    /// The occurrence of each layer waiting for its effect to be readable: the
+    /// log says it once for each.
+    unread: HashMap<(DeviceRef, String), Occurrence>,
     /// What the window was last told of the overlays.
     told: HashMap<DeviceRef, Vec<OverlayStatus>>,
 }
@@ -147,8 +148,7 @@ struct Listed {
     name: String,
     /// As [`Running::continued`].
     continued: bool,
-    /// None while its effect could not be read: it waits.
-    overlay: Option<Arc<Overlay>>,
+    overlay: Arc<Overlay>,
 }
 
 struct Running {
@@ -213,6 +213,15 @@ struct Ticked {
     /// Something ended overlays while this tick was deciding: it stopped there,
     /// and the next one is due at once.
     late: bool,
+}
+
+/// Why an occurrence is not listed.
+enum Absent {
+    /// It cannot start: the one after it has its place from the next tick.
+    Failed,
+    /// Its effect cannot be read now. It takes no place: the others do not wait
+    /// for the disk with it.
+    Unread,
 }
 
 /// Where a tick looks and acts besides the engine: the application's side,
@@ -296,14 +305,10 @@ fn tick(app: &AppHandle) {
         idle: crate::idle::idle_ms(),
         signals: &signals,
     };
-    // Read once a tick, and only when a layer is new.
-    let mut library = None;
     let mut hands = Hands {
         layout: &|device| crate::find_layout(device).ok(),
         prepare: &mut |rule, layer, layout| {
-            let library = library.get_or_insert_with(|| crate::storage::store(app)?.list_effects());
-            let library = library.as_ref().map_err(Clone::clone)?;
-            crate::layers::rule_layer_start(app, rule, layer, library, layout)
+            crate::layers::rule_layer_start(app, rule, layer, layout)
         },
         act: &mut |device, change| match change {
             Change::Interrupt(occurrence) => interrupt(app, device, *occurrence, &rules),
@@ -359,10 +364,7 @@ impl Automations {
                     now,
                     hands,
                 );
-                // One whose effect could not be read waits without a place: the
-                // others must not wait for the disk with it. One that failed
-                // gives its place at the next tick.
-                if one.as_ref().is_none_or(|l| l.overlay.is_some()) {
+                if !matches!(one, Err(Absent::Unread)) {
                     places += 1;
                 }
                 listed.extend(one);
@@ -373,7 +375,7 @@ impl Automations {
                 // is not to be drawn on.
                 let staying = listed
                     .iter()
-                    .filter_map(|l| l.overlay.clone())
+                    .map(|l| Arc::clone(&l.overlay))
                     .filter(|o| current.iter().any(|c| c.is(o)))
                     .collect();
                 if !engine.overlays().set(epoch, device, staying) {
@@ -383,7 +385,7 @@ impl Automations {
                 (hands.act)(device, change);
                 ticked.changed = true;
             }
-            let wanted = listed.iter().filter_map(|l| l.overlay.clone()).collect();
+            let wanted = listed.iter().map(|l| Arc::clone(&l.overlay)).collect();
             if !engine.overlays().set(epoch, device, wanted) {
                 ticked.late = true;
                 break;
@@ -396,8 +398,7 @@ impl Automations {
 
     /// `occurrence` as the device's list holds it: the overlay there already
     /// when its rule's layer did not change and its run goes on, a new one
-    /// otherwise, or none yet when the library could not be read. `None`, with why in the log, for one
-    /// that cannot start.
+    /// otherwise. Why there is none is in the log.
     #[allow(clippy::too_many_arguments)]
     fn list(
         &self,
@@ -408,7 +409,7 @@ impl Automations {
         rules: &[Rule],
         now: i64,
         hands: &mut Hands,
-    ) -> Option<Listed> {
+    ) -> Result<Listed, Absent> {
         let name = name_of(rules, &occurrence.rule);
         let same = current
             .iter()
@@ -419,23 +420,23 @@ impl Automations {
             let (before, after) = (&same.occurrence, &occurrence);
             before.tried == after.tried && (same.continued || after.since > before.since)
         });
-        if let Some(same) = same.filter(|l| l.overlay.is_some()) {
+        if let Some(same) = same {
             if !same.failed() {
-                return Some(Listed {
-                    overlay: same.overlay.clone(),
+                return Ok(Listed {
+                    overlay: Arc::clone(&same.overlay),
                     continued,
                     occurrence,
                     name,
                 });
             }
             if same.occurrence.since == occurrence.since {
-                // Stopped since this tick planned: the next one gives its place.
+                // Stopped since this tick planned.
                 self.tables.lock().unwrap().fail(device, &occurrence, now);
-                return None;
+                return Err(Absent::Failed);
             }
         }
 
-        let layer = occurrence.layer()?;
+        let layer = occurrence.layer().ok_or(Absent::Failed)?;
         // Outside the tables' lock: this reads the library.
         let made = (hands.prepare)(&occurrence.rule, layer, layout)
             .and_then(|start| Overlay::new(layout, start).map_err(crate::layers::refusal_failure));
@@ -444,16 +445,17 @@ impl Automations {
         match made {
             Ok(overlay) => {
                 tables.unread.remove(&waiting);
-                Some(Listed {
+                Ok(Listed {
                     occurrence,
                     name,
                     continued,
-                    overlay: Some(overlay),
+                    overlay,
                 })
             }
             // The disk said no, not the effect: the next second asks again.
             Err(e) if e.code == "unexpected" => {
-                if tables.unread.insert(waiting) {
+                let before = tables.unread.insert(waiting, occurrence.clone());
+                if before.is_none_or(|b| b.since != occurrence.since || b.what != occurrence.what) {
                     tracing::warn!(
                         device = %device,
                         rule = %occurrence.rule,
@@ -461,12 +463,7 @@ impl Automations {
                         "a rule's layer waits, its effect was not read: {e}"
                     );
                 }
-                Some(Listed {
-                    occurrence,
-                    name,
-                    continued,
-                    overlay: None,
-                })
+                Err(Absent::Unread)
             }
             Err(e) => {
                 tracing::warn!(
@@ -477,7 +474,7 @@ impl Automations {
                 );
                 tables.unread.remove(&waiting);
                 tables.fail(device, &occurrence, now);
-                None
+                Err(Absent::Failed)
             }
         }
     }
@@ -608,7 +605,7 @@ impl Tables {
         // effect, and the next tick interrupts it again if a rule still applies.
         self.running.retain(|device, _| open.contains(device));
         self.listed.retain(|device, _| open.contains(device));
-        self.unread.retain(|(device, _)| open.contains(device));
+        self.unread.retain(|(device, _), _| open.contains(device));
 
         open.iter()
             .map(|&device| {
@@ -650,7 +647,7 @@ impl Tables {
         let wanted = engine.overlays().of(device);
         let listed = self.listed.get(&device).into_iter().flatten();
         listed
-            .filter(|l| l.overlay.is_none() || wanted.iter().any(|o| l.is(o)))
+            .filter(|l| wanted.iter().any(|o| l.is(o)))
             .cloned()
             .collect()
     }
@@ -1022,26 +1019,21 @@ impl Running {
 
 impl Listed {
     fn is(&self, overlay: &Arc<Overlay>) -> bool {
-        self.overlay
-            .as_ref()
-            .is_some_and(|o| Arc::ptr_eq(o, overlay))
+        Arc::ptr_eq(&self.overlay, overlay)
     }
 
     /// It stopped on its own.
     fn failed(&self) -> bool {
-        self.overlay.as_ref().is_some_and(|o| o.failed())
+        self.overlay.failed()
     }
 
     fn status(&self) -> OverlayStatus {
         OverlayStatus {
             rule: self.occurrence.rule.clone(),
             name: self.name.clone(),
-            effect: self.overlay.as_ref().map_or_else(
-                || self.occurrence.effect().to_owned(),
-                |overlay| overlay.effect(),
-            ),
+            effect: self.overlay.effect(),
             until: end_of(&self.occurrence, self.continued),
-            drawn: self.overlay.as_ref().is_some_and(|o| o.drawn()),
+            drawn: self.overlay.drawn(),
         }
     }
 }
@@ -1560,26 +1552,20 @@ pub(crate) mod tests {
     }
 
     /// An effect that could not be read is another matter than one that is
-    /// broken: it waits, and is read again at the next tick.
+    /// broken: it is read again at the next tick, and nothing is said to be
+    /// drawn meanwhile.
     #[test]
     fn an_overlay_waits_for_its_effect_to_be_readable() {
         let unread = held("a", serde_json::json!({ "layer": { "effect": "unread" } }));
         let mut desk = Desk::new(vec![unread]);
-        assert!(desk.tick().changed);
-        assert_eq!(
-            desk.status().overlays,
-            [OverlayStatus {
-                rule: "a".into(),
-                name: "a".into(),
-                effect: "unread".into(),
-                until: None,
-                drawn: false,
-            }]
-        );
-        assert!(!desk.tick().changed);
-        assert_eq!(desk.read, ["a"]);
+        for _ in 0..2 {
+            assert!(!desk.tick().changed);
+            assert_eq!(desk.read, ["a"]);
+            assert!(desk.listed().is_empty());
+        }
         desk.resume();
-        assert!(desk.listed().is_empty());
+        desk.tick();
+        assert!(desk.read.is_empty(), "resumed, it waits no more");
     }
 
     /// Waiting for the disk takes no place: those below are drawn meanwhile, as
@@ -1593,7 +1579,7 @@ pub(crate) mod tests {
         rules.extend(["a", "b", "c", "d", "e"].map(drawing));
         let mut desk = Desk::new(rules);
         desk.tick();
-        assert_eq!(desk.listed(), ["z", "a", "b", "c", "d"]);
+        assert_eq!(desk.listed(), ["a", "b", "c", "d"]);
         assert_eq!(desk.overlays().len(), 4);
     }
 

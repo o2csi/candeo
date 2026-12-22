@@ -1932,18 +1932,35 @@ impl Store {
                 if source == Source::Shipped && !matches!(shipped.get(&name), Some(Some(_))) {
                     continue;
                 }
-                let key = EffectKey { source, name };
                 // A file that cannot be read right now — locked by an editor,
                 // say — is skipped for this listing rather than failing all of it.
-                let Ok(bytes) = fs::read(self.source_path(&key)) else {
-                    continue;
-                };
-                let hash = sha256_hex(&bytes);
-                let record = self.read_cache(&key).filter(|r| r.hash == hash);
-                effects.push(library_entry(key, hash, record, &shipped));
+                effects.extend(self.entry(EffectKey { source, name }, &shipped));
             }
         }
         Ok(effects)
+    }
+
+    /// One effect as [`Self::list_effects`] gives it, without reading the
+    /// others: `effectNotFound` when the library has none of this key, another
+    /// error when its file cannot be read right now.
+    pub fn effect(&self, key: &EffectKey) -> CmdResult<EffectEntry> {
+        self.require(key)?;
+        let shipped = self.shipped_records();
+        if key.source == Source::Shipped && !matches!(shipped.get(&key.name), Some(Some(_))) {
+            return Err(Failure::new("effectNotFound").with("name", &key.name));
+        }
+        self.entry(key.clone(), &shipped)
+            .map_err(|e| Failure::unexpected(format!("cannot read “{key}”: {e}")))
+    }
+
+    fn entry(
+        &self,
+        key: EffectKey,
+        shipped: &BTreeMap<String, Option<String>>,
+    ) -> std::io::Result<EffectEntry> {
+        let hash = sha256_hex(&fs::read(self.source_path(&key))?);
+        let record = self.read_cache(&key).filter(|r| r.hash == hash);
+        Ok(library_entry(key, hash, record, shipped))
     }
 
     /// An effect's source, to open it in the editor.
@@ -3681,6 +3698,37 @@ mod tests {
             declared,
             "read back from the cache"
         );
+    }
+
+    /// One effect is what the listing says of it. A file another program holds is
+    /// not an effect that is gone: a rule waiting for it asks again.
+    #[test]
+    fn one_effect_is_read_without_the_others() {
+        let (tmp, store) = temp_store();
+        create_and_compile(&store, "Ordered", ORDERED);
+        let entry = store.effect(&user("Ordered")).unwrap();
+        assert_eq!(entry.id, "user:Ordered");
+        assert_eq!(entry.state, EffectState::Ready);
+        assert_eq!(
+            store.effect(&user("Gone")).unwrap_err().code,
+            "effectNotFound"
+        );
+
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            let mut alone = fs::OpenOptions::new();
+            let _held = alone
+                .read(true)
+                .share_mode(0)
+                .open(effects_dir(&tmp).join("Ordered.ts"))
+                .unwrap();
+            assert_eq!(
+                store.effect(&user("Ordered")).unwrap_err().code,
+                "unexpected"
+            );
+        }
+        drop(tmp);
     }
 
     /// A cache written by an older version is compiled again from its file,
