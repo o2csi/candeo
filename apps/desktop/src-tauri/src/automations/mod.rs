@@ -1497,9 +1497,9 @@ pub(crate) mod tests {
 
         // Tried by hand while under way: first, and once.
         let mut desk = Desk::new(["a", "b", "c", "d", "e"].map(drawing).to_vec());
-        desk.try_rule("d");
+        desk.try_rule("b");
         desk.tick();
-        assert_eq!(desk.listed(), ["d", "a", "b", "c"]);
+        assert_eq!(desk.listed(), ["b", "a", "c", "d"]);
 
         // A mask with none of the keyboard's lights.
         let mut desk = Desk::new(["a", "b", "c", "d", "e"].map(drawing).to_vec());
