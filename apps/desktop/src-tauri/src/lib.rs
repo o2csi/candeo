@@ -508,11 +508,14 @@ impl AppState {
     /// rules draw left: what ended while it was away must not show when it opens
     /// again, and the next look at the rules fills it.
     fn set_open(&self, device: DeviceRef, keyboard: Option<Keyboard>) {
-        let closes = keyboard.is_none();
-        *self.handle(device).lock().unwrap() = keyboard;
-        if closes {
+        let handle = self.handle(device);
+        let mut open = handle.lock().unwrap();
+        // Under the handle's lock: whoever sees it closed, or opens it again,
+        // comes after.
+        if keyboard.is_none() {
             self.engine.overlays().clear(device);
         }
+        *open = keyboard;
     }
 
     /// The devices actually open right now.

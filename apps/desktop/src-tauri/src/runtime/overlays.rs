@@ -13,9 +13,9 @@
 //! comes in between, the list is out of date before it is handed over. Each of them
 //! moves the table's **epoch** on; [`Table::set`] refuses a list whose epoch,
 //! taken before anything was read, is not the current one. On its side the loop
-//! reads the table again once a frame is composed, last thing before writing it:
-//! if an overlay in it is no longer wanted, it writes the frame without any. Only
-//! a frame past that point still shows one ended meanwhile, and none after it.
+//! reads the table a last time as the device takes a frame: if an overlay in it
+//! is no longer wanted, it writes the frame without that one. Only the frame being
+//! written as one ends still shows it, and none after it.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -156,16 +156,19 @@ pub(super) struct Over {
 }
 
 impl Over {
-    /// Drops what `wanted` no longer holds and loads the first it lacks: one a
-    /// frame, so that a command waiting for the loop waits for one load. Says
-    /// nothing of a failure but in the log and on the overlay.
-    pub fn follow(&mut self, wanted: &[Arc<Overlay>], inputs: &super::Inputs) {
+    /// Drops what `wanted` no longer holds and loads the first it lacks, false
+    /// when it lacks none: one a call, so that a command waiting for the loop
+    /// waits for one load. Says nothing of a failure but in the log and on the
+    /// overlay.
+    pub fn follow(&mut self, wanted: &[Arc<Overlay>], inputs: &super::Inputs) -> bool {
         self.running
             .retain(|r| wanted.iter().any(|o| Arc::ptr_eq(o, &r.overlay)));
         let missing = wanted
             .iter()
             .find(|o| !o.failed() && !self.running.iter().any(|r| Arc::ptr_eq(o, &r.overlay)));
-        let Some(overlay) = missing else { return };
+        let Some(overlay) = missing else {
+            return false;
+        };
         let load = &overlay.load;
         let effect = overlay.effect();
         if effect != load.start.effect_id {
@@ -175,7 +178,7 @@ impl Over {
                 effect = %load.start.effect_id,
                 "a rule's layer not started: its effect was renamed {effect}"
             );
-            return;
+            return true;
         }
         let loaded = Part::load(
             Arc::clone(&overlay.shared),
@@ -199,6 +202,7 @@ impl Over {
                 tracing::error!(rule = %load.id, effect, "a rule's layer not started: {error}");
             }
         }
+        true
     }
 
     /// Runs none any more: a stack with nothing left to draw them over.
