@@ -5844,6 +5844,15 @@ mod tests {
         engine.stop(FIRST);
     }
 
+    /// As [`SOLID`], its green declared: a setting follows a signal only then.
+    const FOLLOWS: &str = r#"export default {
+        params: { g: { kind: 'number', label: 'Green', min: 0, max: 255, default: 0 } },
+        render({ layout, frame, params }) {
+            const colour = { r: 0, g: params.g, b: Number(params.b ?? 0) }
+            for (const key of layout.keys) frame.set(key, colour)
+        },
+    }"#;
+
     /// The preview's layers take their look and their settings live, as a
     /// device's do, and nothing reaches a device.
     #[test]
@@ -5861,7 +5870,7 @@ mod tests {
             base: Some(solid("base", [100, 0, 0])),
             layers: vec![layer_of(
                 "e",
-                solid("blue", [0, 0, 200]),
+                with_params("follows", FOLLOWS, r#"{"b":200}"#),
                 mask_group("escape"),
                 Blend::Cover,
                 100,
@@ -5879,6 +5888,19 @@ mod tests {
         engine.set_preview_params(Some("e"), r#"{"g":200}"#.into());
         wait_for("the layer's parameters were not set", || {
             at(escape) == Some(vec![0, 200, 0])
+        });
+        let level = serde_json::json!({ "level": 50 });
+        let now = wall_clock_ms() as i64;
+        engine
+            .signals()
+            .lock()
+            .unwrap()
+            .apply(&level, None, now)
+            .unwrap();
+        let follows = [("g".to_owned(), "signal:level".to_owned())].into();
+        engine.set_preview_bindings(Some("e"), follows);
+        wait_for("the layer does not follow its signal", || {
+            at(escape) == Some(vec![0, 50, 0])
         });
         engine.set_preview_look(
             "e",
