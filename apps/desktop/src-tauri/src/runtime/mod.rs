@@ -1223,8 +1223,14 @@ impl DeviceLoop {
         // it.
         let mut thread = self.thread.lock().unwrap();
         let previous = self.shared.lock().unwrap().take();
+        // An empty stack takes the place of nothing, as in [`Self::stop`].
+        let nothing = regions.is_none()
+            && stacks
+                .iter()
+                .all(|s| s.base.is_none() && s.layers.iter().all(|(_, _, load)| load.is_err()));
         if let Some(s) = &previous {
-            s.stop.store(true, Ordering::Relaxed);
+            s.leaves_nothing.store(nothing, Ordering::Relaxed);
+            s.stop.store(true, Ordering::Release);
         }
         if let Some(h) = thread.take() {
             let _ = h.join();
@@ -6815,6 +6821,23 @@ mod tests {
         engine.stop(FIRST);
         assert_eq!((colour(&out, w), colour(&out, escape)), (blue, blue));
 
+        // Stopped while a rule's effect ran: an empty stack takes its place.
+        let out = start_paced(&engine, based(solid("blue", [0, 0, 200])));
+        wait_for("the overlay was not drawn", || colour(&out, w).r == 200);
+        let nothing = StackStart {
+            base: None,
+            layers: Vec::new(),
+        };
+        start_stack(
+            &engine,
+            FIRST,
+            layout(),
+            &Arc::new(Output::default()),
+            nothing,
+        );
+        assert!(!status(&engine, FIRST).running);
+        assert_eq!((colour(&out, w), colour(&out, escape)), (blue, blue));
+
         let out = Arc::new(Output::default());
         let stack = StackStart {
             base: Some(solid("blue", [0, 0, 200])),
@@ -7003,6 +7026,20 @@ mod tests {
         // A list made before, handed over after.
         assert!(!engine.overlays().set(epoch, FIRST, vec![gone("after")]));
         assert!(next_frames(&out, 5).iter().all(|f| f[w] == blue));
+
+        // A list made before a renaming names an effect that is gone, and so
+        // does an overlay loaded again after it.
+        let epoch = engine.overlays().epoch();
+        let again = gone("old");
+        want(&engine, FIRST, &[&again]);
+        wait_for("the overlay was not drawn", || again.drawn());
+        engine.rename_everywhere("old", "new");
+        assert!(!engine.overlays().set(epoch, FIRST, vec![gone("old")]));
+        want(&engine, FIRST, &[]);
+        wait_for("its colours stayed", || colour(&out, w) == blue);
+        want(&engine, FIRST, &[&again]);
+        wait_for("it was loaded under another name", || again.failed());
+        assert!(next_frames(&out, 3).iter().all(|f| f[w] == blue));
 
         // Still loading when it is deleted.
         let slow =

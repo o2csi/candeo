@@ -114,6 +114,8 @@ struct Tables {
     dismissed: HashMap<(DeviceRef, String), i64>,
     /// Rules tried by hand, and when.
     tried: HashMap<String, i64>,
+    /// When the computer was last used, as [`Tables::unused_for`] holds it.
+    last_input: Option<i64>,
     /// What the scheduler put on each device.
     running: HashMap<DeviceRef, Running>,
     /// The overlays of each device, the first on top. The engine's table says
@@ -590,6 +592,7 @@ impl Tables {
         layout: &dyn Fn(DeviceRef) -> Option<&'static Layout>,
     ) -> Vec<(DeviceRef, Option<Change>, Vec<Occurrence>)> {
         let now = moment.now.timestamp_millis();
+        let idle = moment.idle.map(|idle| self.unused_for(idle, now));
         self.note_stopped(now);
         self.forget_old(moment.rules, now);
         // A device that closed keeps nothing. Reopened, it resumes its applied
@@ -606,7 +609,7 @@ impl Tables {
                         rules: moment.rules,
                         paused: moment.paused,
                         tried: &self.tried,
-                        idle: moment.idle,
+                        idle,
                         signals: moment.signals,
                     },
                     device,
@@ -621,6 +624,16 @@ impl Tables {
                 (device, change, answer.overlays)
             })
             .collect()
+    }
+
+    /// `idle`, counted from the last input as it was first seen. The system
+    /// counts by steps of about 16 ms on another clock than ours: the instant it
+    /// gives moves by as much at each look, and an idle rule's occurrence, named
+    /// by its start, would be another one each second.
+    fn unused_for(&mut self, idle: i64, now: i64) -> i64 {
+        let seen = now - idle;
+        let kept = self.last_input.filter(|kept| (seen - kept).abs() < 1000);
+        now - *self.last_input.insert(kept.unwrap_or(seen))
     }
 
     /// The overlays listed on `device` that the engine still wants there.
@@ -665,7 +678,12 @@ impl Tables {
                 failed.seen = now;
                 true
             }
-            _ => false,
+            // The rule changed: back to what failed, it is tried again too.
+            Some(_) => {
+                self.failed.remove(&key);
+                false
+            }
+            None => false,
         }
     }
 
@@ -1227,6 +1245,7 @@ pub(crate) mod tests {
         acted: Vec<Change>,
         over_change: Vec<usize>,
         pub paused: bool,
+        pub idle: Option<i64>,
     }
 
     /// A rule under way while the signal of its name is held, with `branch`.
@@ -1267,6 +1286,7 @@ pub(crate) mod tests {
                 acted: Vec::new(),
                 over_change: Vec::new(),
                 paused: false,
+                idle: None,
             };
             for rule in &rules {
                 desk.hold(&rule.id, 1_000);
@@ -1306,12 +1326,13 @@ pub(crate) mod tests {
                 acted,
                 over_change,
                 paused,
+                idle,
             } = self;
             let moment = Moment {
                 now: chrono::Utc.timestamp_millis_opt(*now).unwrap(),
                 rules,
                 paused: *paused,
-                idle: None,
+                idle: *idle,
                 signals,
             };
             read.clear();
@@ -1569,6 +1590,38 @@ pub(crate) mod tests {
         desk.hold("a", desk.now);
         desk.tick();
         assert_eq!(desk.read, ["a"]);
+
+        // Changed, then back to what failed: its file may have been repaired.
+        desk.rules = vec![layer("paints")];
+        desk.tick();
+        desk.rules = vec![layer("broken")];
+        desk.tick();
+        assert_eq!(desk.read, ["a"]);
+        desk.tick();
+        assert!(desk.read.is_empty());
+    }
+
+    /// The system's idle count moves by a few milliseconds against the clock:
+    /// one stretch without anybody is one occurrence all the same.
+    #[test]
+    fn a_layer_failing_while_nobody_is_there_is_tried_once() {
+        let mut rule = held("a", serde_json::json!({ "layer": { "effect": "broken" } }));
+        rule.when = resolver::Trigger::Idle { minutes: 1 };
+        let mut desk = Desk::new(vec![rule]);
+        // Each tick is a second after the last one.
+        let mut reads = |idles: &[i64]| -> usize {
+            idles
+                .iter()
+                .map(|&idle| {
+                    desk.idle = Some(idle);
+                    desk.tick();
+                    desk.read.len()
+                })
+                .sum()
+        };
+        assert_eq!(reads(&[60_016, 61_000, 62_015, 62_999]), 1);
+        // Somebody came, then nobody for another minute.
+        assert_eq!(reads(&[10, 60_010, 61_020]), 1);
     }
 
     /// Turned from a layer to a `show` and back while its signal is held: it

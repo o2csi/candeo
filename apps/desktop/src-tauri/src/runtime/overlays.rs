@@ -9,8 +9,8 @@
 //! # What is late is not drawn
 //!
 //! A list takes time to make: rules, signals and effects are read first. If
-//! *Resume*, the deletion of an effect or the closing of the device comes in
-//! between, the list is out of date before it is handed over. Each of them
+//! *Resume*, the deletion or renaming of an effect or the closing of the device
+//! comes in between, the list is out of date before it is handed over. Each of them
 //! moves the table's **epoch** on; [`Table::set`] refuses a list whose epoch,
 //! taken before anything was read, is not the current one. An overlay loading
 //! at that moment is safe by construction: the loop draws only what the table
@@ -129,8 +129,12 @@ impl Table {
         }
     }
 
+    /// The overlays drawing `from` go on under its new name. A list being made
+    /// was read under the old one.
     pub(super) fn rename(&self, from: &str, to: &str) {
-        for overlay in self.0.lock().unwrap().devices.values().flatten() {
+        let mut wanted = self.0.lock().unwrap();
+        wanted.epoch += 1;
+        for overlay in wanted.devices.values().flatten() {
             overlay.shared.rename(from, to);
         }
     }
@@ -163,6 +167,15 @@ impl Over {
         let Some(overlay) = missing else { return };
         let load = &overlay.load;
         let effect = overlay.effect();
+        if effect != load.start.effect_id {
+            overlay.shared.stopped.store(true, Ordering::Relaxed);
+            tracing::warn!(
+                rule = %load.id,
+                effect = %load.start.effect_id,
+                "a rule's layer not started: its effect was renamed {effect}"
+            );
+            return;
+        }
         let loaded = Part::load(
             Arc::clone(&overlay.shared),
             load.layout,

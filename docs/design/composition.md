@@ -294,6 +294,9 @@ top of what runs, for as long as it is under way, and takes it away after:
 - **What ended is not drawn late.** *Resume*, an effect deleted and a device closed
   each end a device's overlays at once, and a list the scheduler made from what it
   read before is refused (`runtime/overlays.rs`).
+- **A renamed effect** goes on while its overlay runs. Loaded again, after a wait
+  over a firmware effect for instance, it is one its rule no longer names, and the
+  overlay fails with why in the log.
 - **Games.** The *while playing* rule of a game's card can be an overlay: the
   Counter-Strike 2 effect on the function and number rows, over the person's
   own effect. The card offers both: *the whole keyboard*, as today, or *the two
