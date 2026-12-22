@@ -19,6 +19,7 @@ import {
   type LayerRecord,
   type Look,
   type Mask,
+  type MaskChoices,
   type NewLayer,
   type SavedLayerRecord,
   type SavedMaskRecord,
@@ -142,7 +143,7 @@ export function maskKind(mask: Mask | undefined): MaskKind {
   return 'chosen'
 }
 
-/** The `select`'s value for a mask. */
+/** The picker's value for a mask. */
 export function maskValue(mask: Mask | undefined): string {
   const m = cleanMask(mask)
   switch (maskKind(m)) {
@@ -159,7 +160,7 @@ export function maskValue(mask: Mask | undefined): string {
   }
 }
 
-/** What choosing an option of the `select` asks for. */
+/** What choosing in the picker asks for. */
 export type MaskPick =
   | { kind: 'mask'; mask: Mask | undefined }
   | { kind: 'choose' }
@@ -178,6 +179,63 @@ export function maskOfValue(value: string): MaskPick {
   }
   // `chosen`: the keys the layer already has.
   return { kind: 'keep' }
+}
+
+/** One drawing of the mask picker: what it lights here, and what it is read out as. */
+export interface MaskTile {
+  value: string
+  positions: readonly number[]
+  label: string
+  /** A saved mask's own name, the only one the picker writes. */
+  name?: string
+}
+
+/**
+ * What the mask picker draws, in its order: the whole target, the groups, the
+ * regions, the saved masks, then the mask in force when none of them is it —
+ * chosen keys, or a mask lighting nothing here. `lit` is what that one lights.
+ */
+export function maskTiles(
+  mask: Mask | undefined,
+  choices: MaskChoices | null,
+  ctx: MaskContext,
+  whole: readonly number[],
+  lit: readonly number[] | null,
+): MaskTile[] {
+  const counted = (name: string, n: number) => countedName(name, n, ctx.lights)
+  const tiles: MaskTile[] = [
+    { value: 'whole', positions: whole, label: wholeName(ctx) },
+    ...(choices?.groups ?? []).map((c) => ({
+      value: `group:${c.id}`,
+      positions: c.positions,
+      label: counted(groupName(c.id), c.positions.length),
+    })),
+    ...(choices?.regions ?? []).map((c) => ({
+      value: `region:${c.id}`,
+      positions: c.positions,
+      label: counted(ctx.regionName(c.id), c.positions.length),
+    })),
+    ...(choices?.savedMasks ?? []).map((c) => {
+      const name = savedMaskName(c.id, ctx.savedMasks) ?? c.id
+      return {
+        value: `saved:${c.id}`,
+        positions: c.positions,
+        label: counted(name, c.positions.length),
+        name,
+      }
+    }),
+  ]
+  const value = maskValue(mask)
+  if (!tiles.some((tile) => tile.value === value)) {
+    const name = mask?.saved ? savedMaskName(mask.saved, ctx.savedMasks) : null
+    tiles.push({
+      value,
+      positions: lit ?? [],
+      label: maskLabel(mask, ctx, lit?.length ?? null),
+      ...(name === null ? {} : { name }),
+    })
+  }
+  return tiles
 }
 
 /** What a mask's ⋯ menu asks for (§5.4). */
@@ -316,7 +374,15 @@ export function rowState(
   return 'default'
 }
 
-/** A row's line: `{mask} · {blend} {opacity}`. */
+/** A row's look, beside the drawing of its mask: `{blend} {opacity}`. */
+export function lookLine(look: Look): string {
+  return t('layers.lookLine', {
+    blend: blendName(blendOf(look)),
+    opacity: t('effects.percent', { n: opacityOf(look) }),
+  })
+}
+
+/** A row's line as it is read out: `{mask} · {blend} {opacity}`. */
 export function layerLine(layer: Look & { mask?: Mask }, ctx: MaskContext, count: number | null): string {
   return t('layers.line', {
     mask: maskName(layer.mask, ctx, count),
@@ -330,7 +396,12 @@ export interface StackRowView {
   kind: 'layer'
   id: string
   name: string
+  /** Read out: the mask, the blend, the opacity. */
   line: string
+  /** Seen beside the mask's drawing: the blend and the opacity. */
+  look: string
+  /** What its mask lights on the target, for the drawing. */
+  lit: readonly number[]
   swatch: string[]
   state: RowState
   /** 1 for the layer just over the base. */
@@ -340,7 +411,12 @@ export interface StackRowView {
 /** A saved layer in the gallery, as the view words it for `SavedLayers`. */
 export interface SavedLayerView {
   name: string
+  /** Read out: the effect, the mask, the blend, the opacity. */
   line: string
+  effect: string
+  look: string
+  /** What its mask lights on the selected target, for the drawing. */
+  lit: readonly number[]
   swatch: string[]
   pressed: boolean
 }
@@ -682,6 +758,8 @@ export function opacityText(look: Look): string {
 export interface SavedItem {
   label: string
   value: string
+  /** Drawn in the value's place, which is then only read out: a mask's lights. */
+  lit?: readonly number[]
   /** Under the value: *Linked: …* for a saved mask. */
   note?: string
 }
@@ -691,9 +769,13 @@ export function layerSaveItems(
   effect: string,
   layer: Look & { mask?: Mask },
   ctx: MaskContext,
-  count: number | null,
+  lit: readonly number[],
 ): SavedItem[] {
-  const mask: SavedItem = { label: t('layers.save.mask'), value: maskLabel(layer.mask, ctx, count) }
+  const mask: SavedItem = {
+    label: t('layers.save.mask'),
+    value: maskLabel(layer.mask, ctx, lit.length),
+    lit,
+  }
   if (maskKind(layer.mask) === 'saved') mask.note = t('layers.save.linked')
   return [
     { label: t('layers.save.effect'), value: t('layers.save.effectValue', { effect }) },
@@ -704,11 +786,12 @@ export function layerSaveItems(
 }
 
 /** *What is saved*, for a mask (§5.4): its keys, or its zones. */
-export function maskSaveItems(count: number, lights: 'keys' | 'zones'): SavedItem[] {
+export function maskSaveItems(lit: readonly number[], lights: 'keys' | 'zones'): SavedItem[] {
   return [
     {
       label: lights === 'zones' ? t('layers.save.zones') : t('layers.save.keys'),
-      value: countText(count, lights),
+      value: countText(lit.length, lights),
+      lit,
     },
   ]
 }

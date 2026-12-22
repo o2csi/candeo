@@ -4,19 +4,23 @@
  * or *Add a layer* (`docs/design/layers-ui.md` §5.3).
  *
  * Each item: the effect's swatch framed in dashes — a layer, not an effect —
- * its name, and `{effect} · {mask} · {blend} {opacity}`. Picking one previews
+ * its name, then its effect, what its mask lights here, drawn, and its look. Picking one previews
  * it whole in the selected row's place; nothing is written until the sending
  * button puts a copy there. Its ⋯ menu, shown on hover and focus and always in
  * the DOM, renames or deletes it; a deletion leaves *Undo* in the item's place
  * until the next change.
  */
+import type { KeyInfo, OutlinePart } from '../api/types'
 import type { SavedLayerView } from '../composables/layers'
 import { t } from '../i18n'
 import ActionsMenu from './ActionsMenu.vue'
 import EffectSwatch from './EffectSwatch.vue'
+import RegionGlyph from './RegionGlyph.vue'
 
 const props = defineProps<{
   items: readonly SavedLayerView[]
+  /** The selected target's layout, for the drawing of each mask. */
+  layout: { keys: readonly KeyInfo[]; outline?: readonly OutlinePart[] } | null
   /** The one just deleted, at its place in the list, until the next change. */
   deleted: { at: number; name: string } | null
 }>()
@@ -55,13 +59,17 @@ function onAction(name: string, id: string): void {
           class="pick"
           :aria-pressed="row.pressed"
           :aria-label="`${row.name}, ${row.line}`"
-          :title="row.line"
+          :title="`${row.effect} · ${row.look}`"
           @click="emit('pick', row.name)"
         >
           <EffectSwatch class="mark" :colors="row.swatch" />
           <span class="text">
             <span class="name">{{ row.name }}</span>
-            <span class="line">{{ row.line }}</span>
+            <span class="line">
+              {{ row.effect }}
+              <RegionGlyph size="line" :layout="layout" :positions="row.lit" />
+              {{ row.look }}
+            </span>
           </span>
         </button>
         <ActionsMenu
@@ -150,6 +158,11 @@ function onAction(name: string, id: string): void {
 .line {
   color: var(--text-muted);
   font-size: 11px;
+}
+
+.line :deep(.rglyph) {
+  margin: 0 3px;
+  vertical-align: -2px;
 }
 
 /* Shown on hover and focus, always in the DOM for Tab. */

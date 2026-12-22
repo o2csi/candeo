@@ -1,27 +1,29 @@
 <script setup lang="ts">
 /**
- * A layer's mask: a native `select`, its ⋯ menu, and the deleted mask's *Undo*
+ * A layer's mask, chosen on drawings of the target itself
  * (`docs/design/layers-ui.md` §4.3, §5.4).
  *
- * The `select` groups what this target offers, each with what it lights here:
- * the whole device, the key groups its layout has, the regions its definition
- * declares, *Your masks*, the chosen keys, and *Choose keys…*. What lights
- * nothing here is absent, not disabled — but the mask in force is always
- * listed, so the `select` never shows another than the one the layer has.
+ * One drawing per choice, the keys it lights filled: the whole target, the key
+ * groups its layout has, the regions its definition declares, the saved masks,
+ * the chosen keys. Where a group sits differs from one keyboard to the next, so
+ * it is shown, never described: a drawing's name is only read out, and shown on
+ * hover. A saved mask shows the name its author gave it.
  *
- * The ⋯ menu is offered for a saved mask (*Used by*, *Edit keys…*, *Rename…*,
- * *Delete*) and for chosen keys (*Edit keys…*, *Save as mask…*); none for the
- * whole device, a group or a region, which nobody edits.
+ * What lights nothing here is absent, not disabled — but the mask in force is
+ * always there, so the picker never shows another than the one the layer has.
+ *
+ * Native radios, as the blend's: arrows change the mask. *Choose keys…* opens a
+ * selection and is a button. The mask in force has a ⋯ menu when it is a saved
+ * one or chosen keys; the others are edited by nobody.
  */
 import { computed } from 'vue'
 
 import type { Mask, MaskChoices } from '../api/layers'
+import type { KeyInfo, OutlinePart } from '../api/types'
 import {
-  countedName,
-  groupName,
   maskKind,
-  maskLabel,
   maskOfValue,
+  maskTiles,
   maskValue,
   savedMaskName,
   type MaskAction,
@@ -31,16 +33,22 @@ import {
 } from '../composables/layers'
 import { t } from '../i18n'
 import ActionsMenu from './ActionsMenu.vue'
+import RegionGlyph from './RegionGlyph.vue'
 
 const props = defineProps<{
-  /** The `select`'s id, for its label. */
+  /** Names the radio group, and the label it is read under. */
   id: string
+  labelledby: string
   mask: Mask | undefined
+  /** The target's layout, which every choice is drawn on. */
+  layout: { keys: readonly KeyInfo[]; outline?: readonly OutlinePart[] } | null
+  /** Every light of the target: a region's, or the device's. */
+  whole: readonly number[]
   /** What this target offers; `null` until Rust answered. */
   choices: MaskChoices | null
   ctx: MaskContext
   /** What the mask in force lights here, `null` while unknown. */
-  count: number | null
+  lit: readonly number[] | null
   /** How many layers and saved layers name the saved mask in force. */
   usage: number
   /** A saved mask just deleted, until the next change: its *Undo* line. */
@@ -54,46 +62,11 @@ const emit = defineEmits<{
   undo: []
 }>()
 
-interface Option {
-  value: string
-  label: string
-}
-
 const current = computed(() => maskValue(props.mask))
 const kind = computed(() => maskKind(props.mask))
 const zones = computed(() => props.ctx.lights === 'zones')
 
-const groups = computed<Option[]>(() =>
-  (props.choices?.groups ?? []).map((c) => ({
-    value: `group:${c.id}`,
-    label: countedName(groupName(c.id), c.positions.length, props.ctx.lights),
-  })),
-)
-
-const regions = computed<Option[]>(() =>
-  (props.choices?.regions ?? []).map((c) => ({
-    value: `region:${c.id}`,
-    label: countedName(props.ctx.regionName(c.id), c.positions.length, props.ctx.lights),
-  })),
-)
-
-const saved = computed<Option[]>(() =>
-  (props.choices?.savedMasks ?? []).map((c) => ({
-    value: `saved:${c.id}`,
-    label: countedName(savedMaskName(c.id, props.ctx.savedMasks) ?? c.id, c.positions.length, props.ctx.lights),
-  })),
-)
-
-/**
- * The mask in force when no group lists it: a group or a saved mask lighting
- * nothing here, a region of another definition. Listed alone, said as it is.
- */
-const stray = computed<Option | null>(() => {
-  const value = current.value
-  if (value === 'whole' || value === 'chosen') return null
-  if ([...groups.value, ...regions.value, ...saved.value].some((o) => o.value === value)) return null
-  return { value, label: maskLabel(props.mask, props.ctx, props.count ?? 0) }
-})
+const tiles = computed(() => maskTiles(props.mask, props.choices, props.ctx, props.whole, props.lit))
 
 const savedName = computed(() =>
   props.mask?.saved ? (savedMaskName(props.mask.saved, props.ctx.savedMasks) ?? '') : '',
@@ -121,12 +94,8 @@ const menu = computed<{ label: string; note?: string; items: MenuItem[] } | null
   return null
 })
 
-function onChange(e: Event): void {
-  const select = e.target as HTMLSelectElement
-  const pick = maskOfValue(select.value)
-  // *Choose keys…* opens the selection: until it ends, the layer keeps its mask,
-  // and the `select` says so.
-  if (pick.kind !== 'mask') select.value = current.value
+function onPick(value: string): void {
+  const pick = maskOfValue(value)
   if (pick.kind !== 'keep') emit('pick', pick)
 }
 
@@ -137,34 +106,48 @@ function onAction(id: string): void {
 
 <template>
   <div class="mask">
-    <div class="line">
-      <select :id="id" class="field" :value="current" :disabled="disabled" @change="onChange">
-        <option value="whole">
-          {{ ctx.region ? t('layers.mask.wholeRegion') : t('layers.mask.whole') }}
-        </option>
-        <optgroup v-if="groups.length" :label="t('layers.mask.groups')">
-          <option v-for="o in groups" :key="o.value" :value="o.value">{{ o.label }}</option>
-        </optgroup>
-        <optgroup v-if="regions.length" :label="t('layers.mask.regions')">
-          <option v-for="o in regions" :key="o.value" :value="o.value">{{ o.label }}</option>
-        </optgroup>
-        <optgroup v-if="saved.length" :label="t('layers.mask.saved')">
-          <option v-for="o in saved" :key="o.value" :value="o.value">{{ o.label }}</option>
-        </optgroup>
-        <option v-if="stray" :value="stray.value">{{ stray.label }}</option>
-        <option v-if="kind === 'chosen'" value="chosen">{{ maskLabel(mask, ctx, count) }}</option>
-        <option value="choose">
+    <div class="tiles">
+      <div class="choices" role="radiogroup" :aria-labelledby="labelledby">
+        <label
+          v-for="tile in tiles"
+          :key="tile.value"
+          class="tile"
+          :class="{ on: tile.value === current }"
+          :title="tile.label"
+        >
+          <input
+            type="radio"
+            class="radio"
+            :name="id"
+            :value="tile.value"
+            :checked="tile.value === current"
+            :aria-label="tile.label"
+            :disabled="disabled"
+            @change="onPick(tile.value)"
+          />
+          <RegionGlyph size="tile" :layout="layout" :positions="tile.positions" />
+          <!-- The only name shown: the one its author typed. -->
+          <span v-if="tile.name" class="name">{{ tile.name }}</span>
+        </label>
+      </div>
+      <div class="more">
+        <button
+          type="button"
+          class="choose"
+          :disabled="disabled"
+          @click="emit('pick', { kind: 'choose' })"
+        >
           {{ zones ? t('layers.mask.chooseZones') : t('layers.mask.chooseKeys') }}
-        </option>
-      </select>
-      <ActionsMenu
-        v-if="menu"
-        :label="menu.label"
-        :note="menu.note"
-        :items="menu.items"
-        :disabled="disabled"
-        @pick="onAction"
-      />
+        </button>
+        <ActionsMenu
+          v-if="menu"
+          :label="menu.label"
+          :note="menu.note"
+          :items="menu.items"
+          :disabled="disabled"
+          @pick="onAction"
+        />
+      </div>
     </div>
     <div v-if="deleted" class="deleted" role="status">
       <span>{{ t('layers.mask.deleted', { name: deleted.name, n: deleted.count }, deleted.count) }}</span>
@@ -174,34 +157,101 @@ function onAction(id: string): void {
 </template>
 
 <style scoped>
-.mask {
+.mask,
+.tiles {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--gap-2);
   min-width: 0;
 }
 
-.line {
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-items: center;
+  justify-content: center;
+  padding: 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-md);
+  background: var(--raised);
+  cursor: pointer;
+}
+
+.tile:hover {
+  background: var(--raised-2);
+}
+
+.tile.on {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+/* The keys lit take the accent in the mask in force: read with its frame, not alone. */
+.tile :deep(.rglyph) {
+  color: var(--text-muted);
+}
+
+.tile.on :deep(.rglyph) {
+  color: var(--accent);
+}
+
+.tile:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* The radio is read out and takes the arrows; the drawing is what is seen. */
+.radio {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+.name {
+  max-width: 104px;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tile.on .name {
+  color: var(--text);
+}
+
+.more {
   display: flex;
   gap: 6px;
   align-items: center;
 }
 
-.field {
-  flex: 0 1 340px;
-  min-width: 0;
-  min-height: 32px;
+.choose {
+  min-height: 28px;
   padding: 4px var(--gap-2);
-  background: var(--raised);
   border: 1px solid var(--line-strong);
   border-radius: var(--r-md);
   color: var(--text);
-  font: inherit;
   font-size: 13px;
 }
 
-.field:disabled {
-  opacity: 0.7;
+.choose:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.tile:has(.radio:disabled),
+.choose:disabled {
   cursor: not-allowed;
 }
 

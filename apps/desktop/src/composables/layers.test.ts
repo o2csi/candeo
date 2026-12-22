@@ -18,11 +18,13 @@ import {
   layerRow,
   layerSaveItems,
   layerToSave,
+  lookLine,
   maskKind,
   maskLabel,
   maskName,
   maskOfValue,
   maskSaveItems,
+  maskTiles,
   maskValue,
   movedOrder,
   nameTaken,
@@ -104,7 +106,43 @@ describe('masks', () => {
     expect(maskKind({ group: 'wasd', keys: ['01'] })).toBe('chosen')
   })
 
-  it('goes to the select and back', () => {
+  it('draws what each choice lights here, writing no name but a saved mask\'s', () => {
+    const choices = {
+      groups: [{ id: 'numberRow', positions: [23, 24] }],
+      regions: [{ id: 'lid', positions: [90] }],
+      savedMasks: [{ id: 'k1', positions: [5, 6, 7] }],
+    }
+    const whole = [5, 6, 7, 23, 24, 90]
+    const offered = [
+      { value: 'whole', positions: whole, label: 'The whole device' },
+      { value: 'group:numberRow', positions: [23, 24], label: 'Number keys · 2 keys' },
+      { value: 'region:lid', positions: [90], label: 'Lid · 1 key' },
+      { value: 'saved:k1', positions: [5, 6, 7], label: 'Game keys · 3 keys', name: 'Game keys' },
+    ]
+    expect(maskTiles({ group: 'numberRow' }, choices, ctx, whole, [23, 24])).toEqual(offered)
+    // Rust has not answered yet: the whole target, and the mask in force.
+    expect(maskTiles({ group: 'numberRow' }, null, ctx, whole, null).map((t) => t.value)).toEqual([
+      'whole',
+      'group:numberRow',
+    ])
+  })
+
+  it('always draws the mask in force, chosen keys or one lighting nothing here', () => {
+    const none = { groups: [], regions: [], savedMasks: [] }
+    expect(maskTiles({ keys: ['01', '02'] }, none, ctx, [1, 2, 3], [1, 2])[1]).toEqual({
+      value: 'chosen',
+      positions: [1, 2],
+      label: 'Chosen keys · 2 keys',
+    })
+    expect(maskTiles({ saved: 'k1' }, none, ctx, [1, 2, 3], [])[1]).toEqual({
+      value: 'saved:k1',
+      positions: [],
+      label: 'Game keys · 0 keys',
+      name: 'Game keys',
+    })
+  })
+
+  it('goes to the picker and back', () => {
     for (const mask of [{ group: 'wasd' }, { region: 'lid' }, { saved: 'k1' }]) {
       expect(maskOfValue(maskValue(mask))).toEqual({ kind: 'mask', mask })
     }
@@ -123,7 +161,7 @@ describe('masks', () => {
     expect(maskName({ saved: 'zz' }, ctx, 0)).toBe('Deleted mask')
     expect(maskName({ keys: ['01', '02'] }, ctx, null)).toBe('2 keys')
 
-    expect(maskLabel({ group: 'numberRow' }, ctx, 13)).toBe('Number row · 13 keys')
+    expect(maskLabel({ group: 'numberRow' }, ctx, 13)).toBe('Number keys · 13 keys')
     expect(maskLabel({ keys: ['01'] }, ctx, 1)).toBe('Chosen keys · 1 key')
     expect(maskLabel({ region: 'lid' }, { ...ctx, lights: 'zones' }, 3)).toBe('Lid · 3 zones')
     expect(maskLabel({ lights: [3, 7] }, { ...ctx, lights: 'zones' }, null)).toBe(
@@ -162,7 +200,8 @@ describe('rows', () => {
   })
 
   it('reads mask, blend and opacity on one line', () => {
-    expect(layerLine(eq, ctx, 13)).toBe('Number row · Screen 100%')
+    expect(layerLine(eq, ctx, 13)).toBe('Number keys · Screen 100%')
+    expect(lookLine(eq)).toBe('Screen 100%')
     expect(layerLine({ ...red, opacity: 80 }, ctx, 4)).toBe('Game keys · Cover 80%')
     showIn('fr')
     expect(layerLine(red, ctx, 4)).toBe('Game keys · Couvrir 100 %')
@@ -368,14 +407,15 @@ describe('saving', () => {
   })
 
   it('lists what a saved layer keeps, the link to a saved mask said', () => {
-    const items = layerSaveItems('Fixed colour', red, ctx, 9)
+    const nine = [1, 2, 3, 4, 5, 6, 7, 8, 9]
+    const items = layerSaveItems('Fixed colour', red, ctx, nine)
     expect(items).toEqual([
       { label: 'Effect', value: 'Fixed colour, with its settings' },
-      { label: 'Mask', value: 'Game keys · 9 keys', note: 'Linked: it will follow the mask\'s changes.' },
+      { label: 'Mask', value: 'Game keys · 9 keys', lit: nine, note: 'Linked: it will follow the mask\'s changes.' },
       { label: 'Blend', value: 'Cover' },
       { label: 'Opacity', value: '100%' },
     ])
-    expect(maskSaveItems(9, 'keys')).toEqual([{ label: 'Keys', value: '9 keys' }])
+    expect(maskSaveItems(nine, 'keys')).toEqual([{ label: 'Keys', value: '9 keys', lit: nine }])
   })
 
   it('says what the opacity follows', () => {

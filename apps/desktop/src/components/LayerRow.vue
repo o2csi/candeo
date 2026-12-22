@@ -12,16 +12,21 @@
  * error* in `--bad`, *Nothing to light here* in `--warn` with the swatch
  * hatched.
  */
+import type { KeyInfo, OutlinePart } from '../api/types'
 import type { RowState } from '../composables/layers'
 import { t } from '../i18n'
 import EffectSwatch from './EffectSwatch.vue'
+import RegionGlyph from './RegionGlyph.vue'
 import ReorderControls from './ReorderControls.vue'
 
 const props = defineProps<{
   /** The effect it runs, or the one previewed in its place. */
   name: string
-  /** `{mask} · {blend} {opacity}`, or *base*. */
+  /** `{blend} {opacity}` beside the mask's drawing, or *base*. */
   line: string
+  /** The target's layout and what the layer lights on it; absent for the base. */
+  layout?: { keys: readonly KeyInfo[]; outline?: readonly OutlinePart[] } | null
+  lit?: readonly number[]
   swatch: string[]
   state: RowState
   pressed: boolean
@@ -69,7 +74,10 @@ function shownLine(): string {
       <EffectSwatch class="mark" :colors="state === 'nothing' ? [] : swatch" />
       <span class="text">
         <span class="name">{{ name }}</span>
-        <span class="line">{{ shownLine() }}</span>
+        <span class="line">
+          <RegionGlyph v-if="lit && state === 'default'" size="line" :layout="layout ?? null" :positions="lit" />
+          {{ shownLine() }}
+        </span>
       </span>
     </button>
     <span v-if="!base || canUp" class="tools">
@@ -167,6 +175,11 @@ function shownLine(): string {
 .line {
   color: var(--text-muted);
   font-size: 11px;
+}
+
+.line :deep(.rglyph) {
+  margin-right: 4px;
+  vertical-align: -2px;
 }
 
 .lrow.failed .line {

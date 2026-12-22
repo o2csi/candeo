@@ -11,6 +11,7 @@
  */
 import { computed, nextTick, ref } from 'vue'
 
+import type { KeyInfo, OutlinePart } from '../api/types'
 import { sameSelection, type Selection, type StackRowView } from '../composables/layers'
 import { t } from '../i18n'
 import LayerRow from './LayerRow.vue'
@@ -18,6 +19,8 @@ import LayerRow from './LayerRow.vue'
 const props = defineProps<{
   /** The device or region the stack is over: *Layers of {target}*. */
   target: string
+  /** The target's layout, for the drawing of each layer's mask. */
+  layout: { keys: readonly KeyInfo[]; outline?: readonly OutlinePart[] } | null
   /** Top first, the removed layer's placeholder where it stood. */
   rows: ReadonlyArray<StackRowView | { kind: 'removed' }>
   base: { name: string; line: string; swatch: string[] }
@@ -146,7 +149,9 @@ function onDrop(onto: string): void {
         >
           <LayerRow
             :name="row.name"
-            :line="row.line"
+            :line="row.look"
+            :layout="layout"
+            :lit="row.lit"
             :swatch="row.swatch"
             :state="row.state"
             :pressed="isSelected({ kind: 'layer', id: row.id })"

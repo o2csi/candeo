@@ -14,6 +14,7 @@ import { useId } from 'vue'
 
 import type { Dimming, HeldSignal } from '../api/candeo'
 import type { Blend, Look, Mask, MaskChoices } from '../api/layers'
+import type { KeyInfo, OutlinePart } from '../api/types'
 import {
   BLENDS,
   blendName,
@@ -35,8 +36,11 @@ defineProps<{
   readOnly: boolean
   choices: MaskChoices | null
   ctx: MaskContext
+  /** The target's layout, which the masks are drawn on, and all its lights. */
+  layout: { keys: readonly KeyInfo[]; outline?: readonly OutlinePart[] } | null
+  whole: readonly number[]
   /** What the mask lights here, `null` while unknown. */
-  count: number | null
+  lit: readonly number[] | null
   /** How many layers name the saved mask in force. */
   usage: number
   deleted: { name: string; count: number } | null
@@ -64,14 +68,17 @@ function onOpacity(e: Event, commit: boolean): void {
   <section class="section look" :aria-labelledby="`${uid}-title`">
     <h2 :id="`${uid}-title`" class="title">{{ t('layers.look.title') }}</h2>
     <fieldset class="grid" :disabled="readOnly">
-      <label class="label" :for="`${uid}-mask`">{{ t('layers.look.mask') }}</label>
+      <span :id="`${uid}-mask-label`" class="label">{{ t('layers.look.mask') }}</span>
       <div class="control">
         <MaskPicker
           :id="`${uid}-mask`"
+          :labelledby="`${uid}-mask-label`"
           :mask="mask"
+          :layout="layout"
+          :whole="whole"
           :choices="choices"
           :ctx="ctx"
-          :count="count"
+          :lit="lit"
           :usage="usage"
           :deleted="deleted"
           :disabled="readOnly"
@@ -80,7 +87,7 @@ function onOpacity(e: Event, commit: boolean): void {
           @undo="emit('undoMask')"
         />
         <!-- Said where it is chosen: the row says it too, in fewer words. -->
-        <p v-if="count === 0" class="nothing" role="status">{{ t('layers.nothingHereCard') }}</p>
+        <p v-if="lit?.length === 0" class="nothing" role="status">{{ t('layers.nothingHereCard') }}</p>
       </div>
 
       <span :id="`${uid}-blend`" class="label">{{ t('layers.look.blend') }}</span>

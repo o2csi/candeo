@@ -177,6 +177,7 @@ import {
   layerRecord,
   layerRow,
   layerSaveItems,
+  lookLine,
   layerToSave,
   lookOf,
   maskKey,
@@ -1907,16 +1908,26 @@ function positionsOf(mask: Mask | undefined): number[] | null {
   return resolved.value[maskKey(where, mask)] ?? null
 }
 
-/** How many lights a mask lights here: the whole target's when it names nothing. */
-function countOf(mask: Mask | undefined): number | null {
-  if (!cleanMask(mask)) return selectedRegion.value?.positions.length ?? board.value?.keys.length ?? null
-  return positionsOf(mask)?.length ?? null
+/** Every light of the selected target: the region's, or the device's. */
+const wholeLights = computed<readonly number[]>(
+  () => selectedRegion.value?.positions ?? board.value?.keys.map((k) => k.index) ?? [],
+)
+
+/** What a mask lights here, for its drawing: `null` while unknown. */
+function litBy(mask: Mask | undefined): readonly number[] | null {
+  return cleanMask(mask) ? positionsOf(mask) : wholeLights.value
 }
 
 function resolveMissing(): void {
   const where = target.value
   if (!where) return
-  for (const mask of [...stack.value.map((l) => l.mask), rowLook.value?.mask]) {
+  const masks = [
+    ...stack.value.map((l) => l.mask),
+    rowLook.value?.mask,
+    // *Your layers* draws each one's mask on this target.
+    ...(showSavedLayers.value ? savedLayers.value.map((s) => s.mask) : []),
+  ]
+  for (const mask of masks) {
     const clean = cleanMask(mask)
     if (!clean) continue
     const k = maskKey(where, clean)
@@ -1937,7 +1948,6 @@ function forgetResolved(): void {
   resolved.value = {}
 }
 
-watch([targetId, stack, () => rowLook.value?.mask], resolveMissing, { immediate: true })
 
 /** What the mask picker offers on the selected target; `null` until Rust answered. */
 const choicesHere = ref<MaskChoices | null>(null)
@@ -1997,6 +2007,8 @@ const stackRows = computed<Array<StackRowView | { kind: 'removed' }>>(() => {
       id: l.id,
       name: effectName(effect) ?? effect,
       line: layerLine(look, ctx, positions?.length ?? null),
+      look: lookLine(look),
+      lit: litBy(look.mask) ?? [],
       swatch: swatchOf(effect),
       state: rowState(engine, positions),
       position: item.position,
@@ -2413,7 +2425,7 @@ const canSend = computed(() => {
   }
   if (selection.value.kind === 'base') return true
   // A layer runs a library effect, through a mask that lights something here.
-  return !c.hardware && countOf(rowLook.value?.mask) !== 0
+  return !c.hardware && litBy(rowLook.value?.mask)?.length !== 0
 })
 
 /**
@@ -2475,10 +2487,19 @@ const showSavedLayers = computed(
     (savedLayers.value.length > 0 || savedDeleted.value !== null),
 )
 
+watch(
+  [targetId, stack, () => rowLook.value?.mask, showSavedLayers, savedLayers, resolved],
+  resolveMissing,
+  { immediate: true },
+)
+
 const savedViews = computed<SavedLayerView[]>(() =>
   savedLayers.value.map((s) => ({
     name: s.name,
     line: savedLine(s, effectName(s.effect) ?? s.effect, maskCtx.value, null),
+    effect: effectName(s.effect) ?? s.effect,
+    look: lookLine(s),
+    lit: litBy(s.mask) ?? [],
     swatch: swatchOf(s.effect),
     pressed: savedPicked.value === s.name,
   })),
@@ -2610,11 +2631,11 @@ const dialogContent = computed<DialogContent | null>(() => {
     const l = layer.value
     const c = selectedEffect.value
     if (!l || !c) return null
-    const count = countOf(l.mask)
+    const lit = litBy(l.mask) ?? []
     return {
       title: t('layers.save.layerTitle'),
-      name: proposedName(c.name, maskName(l.mask, ctx, count)),
-      items: layerSaveItems(c.name, l, ctx, count),
+      name: proposedName(c.name, maskName(l.mask, ctx, lit.length)),
+      items: layerSaveItems(c.name, l, ctx, lit),
       note: t('layers.save.layerNote'),
       confirm: t('layers.save.save'),
       taken: (name) => nameTaken(name, layerNames),
@@ -2631,7 +2652,7 @@ const dialogContent = computed<DialogContent | null>(() => {
     return {
       title: t('layers.save.maskTitle'),
       name: '',
-      items: maskSaveItems(countOf(mask) ?? 0, ctx.lights),
+      items: maskSaveItems(litBy(mask) ?? [], ctx.lights),
       note: t('layers.save.maskNote'),
       confirm: t('layers.save.save'),
       taken: (name) => nameTaken(name, maskNames),
@@ -2917,6 +2938,7 @@ onBeforeUnmount(() => {
                 <LayerStack
                   v-if="regionSelected(d, r) && loaded"
                   :target="`${d.name} · ${localized(r.name)}`"
+                  :layout="board"
                   :rows="stackRows"
                   :base="baseRow"
                   :selection="selection"
@@ -3037,6 +3059,7 @@ onBeforeUnmount(() => {
             <LayerStack
               v-if="deviceKey === key(d) && loaded"
               :target="d.name"
+              :layout="board"
               :rows="stackRows"
               :base="baseRow"
               :selection="selection"
@@ -3083,6 +3106,7 @@ onBeforeUnmount(() => {
         <!-- Above the effects, for a layer's row and the new layer's (§5.3). -->
         <SavedLayers
           v-if="showSavedLayers"
+          :layout="board"
           :items="savedViews"
           :deleted="savedDeletedView"
           @pick="pickSaved"
@@ -3386,7 +3410,7 @@ onBeforeUnmount(() => {
           </button>
         </div>
         <div v-else class="bar">
-          <span class="state" :class="stateLine" role="status">
+          <span class="state" :class="`is-${stateLine}`" role="status">
             <span class="dot" aria-hidden="true" />
             {{ t(`layers.state.${stateLine}`) }}
           </span>
@@ -3460,7 +3484,9 @@ onBeforeUnmount(() => {
           :read-only="savedPick !== null"
           :choices="choicesHere"
           :ctx="maskCtx"
-          :count="countOf(rowLook.mask)"
+          :layout="board"
+          :whole="wholeLights"
+          :lit="litBy(rowLook.mask)"
           :usage="maskUsage"
           :deleted="maskDeletedView"
           :signals="held"
@@ -3668,6 +3694,7 @@ onBeforeUnmount(() => {
         :title="dialogContent.title"
         :name="dialogContent.name"
         :items="dialogContent.items"
+        :layout="board"
         :note="dialogContent.note"
         :confirm="dialogContent.confirm"
         :taken="dialogContent.taken"
@@ -4336,15 +4363,15 @@ onBeforeUnmount(() => {
   background: currentColor;
 }
 
-.state.live {
+.state.is-live {
   color: var(--ok);
 }
 
-.state.preview {
+.state.is-preview {
   color: var(--accent);
 }
 
-.state.hardware {
+.state.is-hardware {
   color: var(--text-muted);
 }
 

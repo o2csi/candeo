@@ -15,8 +15,10 @@
 import { computed, nextTick, ref, useId, watch } from 'vue'
 
 import { message } from '../api/journal'
+import type { KeyInfo, OutlinePart } from '../api/types'
 import { SAVED_NAME_MAX, savedName, type SavedItem } from '../composables/layers'
 import { t } from '../i18n'
+import RegionGlyph from './RegionGlyph.vue'
 
 const props = defineProps<{
   open: boolean
@@ -25,6 +27,8 @@ const props = defineProps<{
   name: string
   /** *What is saved*; empty for a rename. */
   items: readonly SavedItem[]
+  /** The target's layout, for an item drawn on it. */
+  layout: { keys: readonly KeyInfo[]; outline?: readonly OutlinePart[] } | null
   /** Under the list: where it will appear. */
   note?: string
   /** *Save*, or *Rename*. */
@@ -125,13 +129,14 @@ async function onSubmit(): Promise<void> {
       <div v-if="items.length" class="saved">
         <p :id="`${uid}-list`" class="list-title">{{ t('layers.save.whatIsSaved') }}</p>
         <ul class="list" :aria-labelledby="`${uid}-list`">
-          <li v-for="item in items" :key="item.label" class="item">
+          <li v-for="item in items" :key="item.label" class="item" :class="{ drawn: item.lit }">
             <svg class="tick" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
               <path d="M2 6.5 4.8 9 10 3" />
             </svg>
             <span class="key">{{ item.label }}</span>
             <span class="value">
-              <span>{{ item.value }}</span>
+              <RegionGlyph v-if="item.lit" size="tile" :layout="layout" :positions="item.lit" />
+              <span :class="{ 'sr-only': item.lit }">{{ item.value }}</span>
               <span v-if="item.note" class="sub">{{ item.note }}</span>
             </span>
           </li>
@@ -244,6 +249,11 @@ h2 {
   gap: var(--gap-2);
   align-items: baseline;
   font-size: 13px;
+}
+
+/* A drawing has no baseline to share with its label. */
+.item.drawn {
+  align-items: center;
 }
 
 .tick {
