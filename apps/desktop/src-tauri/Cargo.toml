@@ -51,7 +51,7 @@ tauri-plugin-notification = "2"
 
 # Effects engine. `loader` resolves `@candeo/effects-api` to an internal
 # module, with no bundler and no `node_modules`.
-rquickjs = { version = "0.14", features = ["loader"] }
+rquickjs = { version = "0.15", features = ["loader"] }
 
 # Log — see `src/journal.rs`. `tracing` rather than `tauri-plugin-log`, which is
 # first-party and would settle most of it in a few lines: there is one render
@@ -83,7 +83,7 @@ chrono = { version = "0.4", default-features = false, features = ["clock", "std"
 # fields or six with seconds, found backwards from now across daylight-saving
 # changes. One trigger that says "the hour", "weekdays at 9" and "at 22:00", rather
 # than a schedule of our own grown one option at a time.
-croner = "4"
+croner = "5"
 # The signals API (#108): a blocking HTTP server in a thread of its own, since
 # nothing else in the application runs on an async runtime; the interfaces it
 # may listen on; and the token's randomness. See `src/signals/`.
@@ -109,7 +109,7 @@ tokio-util = "0.7"
 # presses through Raw Input (`src/runtime/presses.rs`) and the display language
 # (`src/language.rs`). Already in the tree through Tauri.
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = [
+windows-sys = { version = "0.101", features = [
   # Devices plugged in and unplugged (`src/hotplug.rs`).
   "Win32_Devices_DeviceAndDriverInstallation",
   "Win32_Devices_HumanInterfaceDevice",
