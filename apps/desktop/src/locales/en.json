@@ -1,6 +1,6 @@
 {
   "app": {
-    "title": "Candeo - {summary}",
+    "title": "Candeo {build} - {summary}",
     "tabs": {
       "effects": "Effects",
       "automations": "Automations",

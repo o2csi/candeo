@@ -28,15 +28,16 @@ const THEMES: readonly ThemeSetting[] = ['system', 'light', 'dark']
 /**
  * The controlled-device count lives in the window title, not in the window:
  * it is read at a glance in the title bar and the taskbar, and each device card
- * already says its own state. Here rather than in a view, since this component
- * lives as long as the webview.
+ * already says its own state. The version is beside it, so a screenshot or
+ * someone asking for help tells which Candeo it is. Here rather than in a view,
+ * since this component lives as long as the webview.
  */
 watch(
   // Follows the language too: the summary is translated as it is computed.
   () => controlledSummary(devices.value),
   (summary) => {
     getCurrentWindow()
-      .setTitle(t('app.title', { summary }))
+      .setTitle(t('app.title', { build: __BUILD__, summary }))
       .catch((e: unknown) => warn('App', `window title not updated: ${message(e, 'en')}`, e))
   },
   { immediate: true },
