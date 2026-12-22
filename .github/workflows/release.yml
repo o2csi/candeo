@@ -175,6 +175,8 @@ jobs:
       # The executable alone: Windows ships the package the Store signs (#305),
       # no installer of its own.
       - run: pnpm --filter @candeo/desktop exec tauri build --no-bundle
+        # The window title says the version alone.
+        env: { CANDEO_RELEASE: true }
 
       # The Store package, from the executable just built (docs/design/msix.md).
       # Not attached to the release: outside the Store, an unsigned MSIX does not
@@ -222,6 +224,7 @@ jobs:
       # No AppImage: it cannot install the udev rule, and without it the
       # keyboard is unreachable.
       - run: pnpm --filter @candeo/desktop exec tauri build --bundles deb,rpm
+        env: { CANDEO_RELEASE: true }
       - name: Check the udev rule and attach the packages
         env:
           GH_TOKEN: ${{ github.token }}
