@@ -629,19 +629,23 @@ function groupOf(c: Choice): Group {
   return c.game === null ? c.nature : 'game'
 }
 
+/** A game's effect shows during its matches, by the game's rule (§3.6), and is no layer. */
+const forTarget = computed(() =>
+  selection.value.kind === 'base' ? choices.value : offeredAsLayer(choices.value),
+)
+
 const grouped = computed(() =>
   GROUPS.map((nature) => ({
     nature,
     title: t(`effects.groups.${nature}`),
-    items: choices.value.filter((c) => groupOf(c) === nature),
+    items: forTarget.value.filter((c) => groupOf(c) === nature),
   })).filter(
     // *Off* keeps the hardware section on any whole device; a split one has none.
     (g) => (g.nature !== 'game' && g.nature !== 'hardware') || g.items.length > 0,
   )
     // A layer is composed from frames, which a firmware effect never sends
-    // (`composition.md` §3.2): the base alone is offered one. A game's effect
-    // shows during its matches, by the game's rule (§3.6), and is no layer.
-    .filter((g) => (g.nature !== 'hardware' && g.nature !== 'game') || selection.value.kind === 'base'),
+    // (`composition.md` §3.2): the base alone is offered one.
+    .filter((g) => g.nature !== 'hardware' || selection.value.kind === 'base'),
 )
 
 /**

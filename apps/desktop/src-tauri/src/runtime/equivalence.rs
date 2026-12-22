@@ -27,6 +27,9 @@ fn fixtures() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/typescript")
 }
 
+/// The shipped effects changed since the move: they have no fixture.
+const CHANGED: [&str; 2] = ["Counter-Strike 2", "Dota 2"];
+
 struct Case {
     name: String,
     source: String,
@@ -41,6 +44,7 @@ fn read(path: &Path) -> String {
 fn cases() -> Vec<Case> {
     let mut cases: Vec<Case> = crate::shipped::ALL
         .iter()
+        .filter(|s| !CHANGED.contains(&s.name))
         .map(|s| Case {
             name: s.name.to_owned(),
             source: s.source.to_owned(),
@@ -233,7 +237,7 @@ fn run(js: &str, layout: &'static Layout) -> Result<Run, String> {
 #[test]
 fn every_case_renders_the_same_frames_compiled_by_oxc_as_by_typescript() {
     let cases = cases();
-    assert_eq!(cases.len(), crate::shipped::ALL.len() + 6);
+    assert_eq!(cases.len(), crate::shipped::ALL.len() - CHANGED.len() + 6);
     let mut stale = Vec::new();
     for case in &cases {
         if compiled_from(&case.typescript) != sha256(&case.source) {
@@ -267,6 +271,7 @@ fn every_case_renders_the_same_frames_compiled_by_oxc_as_by_typescript() {
     assert!(
         stale.is_empty(),
         "changed since the move to Oxc (#381), so no TypeScript output describes \
-         them any more: delete their fixture in fixtures/typescript/: {stale:?}"
+         them any more: name them in CHANGED and delete their fixture in \
+         fixtures/typescript/: {stale:?}"
     );
 }
