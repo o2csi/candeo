@@ -8,6 +8,9 @@
  * it shows the engine's result, the same frame that goes to the keyboard
  * (`docs/design/studio.md` §3).
  *
+ * One thing differs, the drawing's: a dark light is drawn as bright as it looks
+ * on the keyboard, not as the byte would look on a screen (`onScreen`).
+ *
  * ## SVG, not a CSS grid or a canvas
  *
  * **Not a CSS grid**: the ISO arrangement is not a grid. Widths are 1, 1.25,
@@ -54,6 +57,7 @@ import { error } from '../api/journal'
 import { t } from '../i18n'
 import type { KeyShape, Rgb } from '../api/types'
 import { ARROWS, nearestKey, startKey } from '../keyboard/keySelection'
+import { onScreen } from '../keyboard/ledColor'
 import { extent, focusBounds, layoutProblems, type LayoutView } from '../keyboard/layout'
 import { archPath, archStroke } from '../keyboard/shapes'
 
@@ -176,7 +180,7 @@ const label = computed(() => {
  */
 const caps = computed<Cap[]>(() =>
   props.layout.keys.map((k) => {
-    const fill = css(props.frame[k.index] ?? BLACK)
+    const fill = css(onScreen(props.frame[k.index] ?? BLACK))
     const faded = focused.value !== null && !focused.value.has(k.index)
     // A shaped light is drawn as its rectangle says, without the seam between
     // keycaps: the two halves of a ring meet edge to edge.
