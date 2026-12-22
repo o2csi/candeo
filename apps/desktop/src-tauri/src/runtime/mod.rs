@@ -6604,7 +6604,8 @@ mod tests {
         desk.next();
         wait_for("it did not start from zero", || {
             let frames = out.first.lock().unwrap();
-            frames.iter().any(|f| (1..200).contains(&f[w].g))
+            // The frame number at nought, the script's own count at one.
+            frames.iter().any(|f| (f[w].g, f[w].b) == (0, 14))
         });
         desk.engine.stop(KEYBOARD);
     }
@@ -6747,7 +6748,8 @@ mod tests {
         wait_for("it was not said to have failed", || broken.failed());
         assert!(!broken.drawn());
         for frame in next_frames(&out, 5) {
-            assert!(frame.iter().all(|&c| c == blue || c == Rgb::default()));
+            let keys = layout().keys.iter();
+            assert!(keys.map(|k| frame[usize::from(k.index)]).all(|c| c == blue));
         }
 
         let once = r#"let drawn = false
@@ -6773,25 +6775,34 @@ mod tests {
     }
 
     /// A base that stops on its own turns the device off, with an overlay as
-    /// without one.
+    /// without one, whether it had drawn or not.
     #[test]
     fn an_overlay_does_not_keep_a_loop_alive() {
         let engine = Engine::default();
         let out = Arc::new(Output::default());
         let red = covering("red", solid("red", [200, 0, 0]), Mask::default());
         want(&engine, FIRST, &[&red]);
-        start_stack(
-            &engine,
-            FIRST,
-            layout(),
-            &out,
-            based(effect("throws", THROWS)),
-        );
-        wait_for("the device was not turned off", || {
-            out.turned_off.load(Ordering::Relaxed)
-        });
-        wait_for("it is still said to be drawn", || !red.drawn());
-        assert!(!status(&engine, FIRST).running);
+        let once = "let drawn = false
+        export default { render({ frame }) {
+            if (drawn) throw new Error('boum')
+            drawn = true
+            frame.fill({ r: 0, g: 0, b: 200 })
+        } }";
+        for code in [THROWS, once] {
+            out.turned_off.store(false, Ordering::Relaxed);
+            start_stack(
+                &engine,
+                FIRST,
+                layout(),
+                &out,
+                based(effect("throws", code)),
+            );
+            wait_for("the device was not turned off", || {
+                out.turned_off.load(Ordering::Relaxed)
+            });
+            wait_for("it is still said to be drawn", || !red.drawn());
+            assert!(!status(&engine, FIRST).running);
+        }
         engine.stop(FIRST);
     }
 
@@ -7025,6 +7036,8 @@ mod tests {
                 .all(|&c| c == Rgb::default())
         });
         assert!(!red.drawn());
+        start_paced_on(&engine, &out, based(solid("blue", [0, 0, 200])));
+        wait_for("it waited for nothing", || red.drawn());
         engine.stop(FIRST);
 
         // Without a rule too, the last effect gone leaves nothing lit.
@@ -7034,6 +7047,35 @@ mod tests {
         engine.stop_base(FIRST, None);
         wait_for("its colours stayed", || {
             colour(&out, key_at(0x11)) == Rgb::default()
+        });
+        engine.stop(FIRST);
+    }
+
+    /// An overlay goes on moving over a base whose picture stands still.
+    #[test]
+    fn an_overlay_moves_over_a_still_picture() {
+        let still = "let drawn = false
+        export default { render({ frame }) {
+            if (drawn) throw new Error('boum')
+            drawn = true
+            frame.fill({ r: 0, g: 0, b: 200 })
+        } }";
+        let engine = Engine::default();
+        let clocks = covering("clocks", effect("clocks", CLOCKS), mask_group("wasd"));
+        want(&engine, FIRST, &[&clocks]);
+        let out = Arc::new(Output::default());
+        start_stack(
+            &engine,
+            FIRST,
+            layout(),
+            &out,
+            based(effect("still", still)),
+        );
+        // The base throws from its second frame on, and the loop ends at the
+        // thirtieth: well after this.
+        wait_for("it stood still too", || {
+            let frames = out.first.lock().unwrap();
+            frames.iter().any(|f| f[key_at(0x11)].b == 14 * 15)
         });
         engine.stop(FIRST);
     }
@@ -7131,6 +7173,7 @@ mod tests {
         wait_for("too few frames", || previewed.lock().unwrap().len() > 5);
         for frame in previewed.lock().unwrap().iter() {
             assert!(frame.iter().step_by(3).all(|&r| r == 0), "red");
+            assert_eq!(frame[key_at(0x11) * 3 + 2], 100, "not its own colour");
         }
         engine.stop_preview();
         engine.stop(FIRST);

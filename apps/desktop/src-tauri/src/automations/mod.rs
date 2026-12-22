@@ -1463,7 +1463,10 @@ pub(crate) mod tests {
     /// what is under it is hidden, and without one all are, the first on top.
     #[test]
     fn an_overlay_draws_over_the_rules_listed_below_it() {
-        let mut desk = Desk::new(vec![drawing("a"), showing("b"), drawing("c")]);
+        let layer =
+            |id: &str, effect: &str| held(id, serde_json::json!({ "layer": { "effect": effect } }));
+        let rules = vec![layer("a", "first"), showing("b"), layer("c", "second")];
+        let mut desk = Desk::new(rules);
         assert!(desk.tick().changed);
         assert_eq!(desk.listed(), ["a"]);
         assert_eq!(desk.interrupted_by(), Some("b".into()));
@@ -1485,7 +1488,7 @@ pub(crate) mod tests {
         );
         // As the engine composes them.
         let effects: Vec<String> = desk.overlays().iter().map(|o| o.effect()).collect();
-        assert_eq!(effects, ["paints", "paints"]);
+        assert_eq!(effects, ["first", "second"]);
 
         // Nothing changed: no effect is read again, and nobody is told.
         assert_eq!(desk.tick(), Ticked::default());
@@ -1661,6 +1664,8 @@ pub(crate) mod tests {
         desk.rules = vec![layer("paints")];
         desk.tick();
         assert_eq!(desk.listed(), ["a"]);
+        let handed: Vec<String> = desk.overlays().iter().map(|o| o.effect()).collect();
+        assert_eq!(handed, ["paints"]);
 
         // Another occurrence of a rule that failed is another try.
         desk.rules = vec![layer("broken")];
