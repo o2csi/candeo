@@ -577,9 +577,11 @@ fn continues(since: i64, until: i64) -> bool {
 
 /// Whether the end of a run is unknown once `after` comes after `before`, whose
 /// own was if `continued`. A try is no part of the rule's run, nor of another
-/// try: it has its end.
+/// try: it has its end. So has what follows an occurrence with none, its rule
+/// turned from *while a signal holds* to a time.
 fn goes_on(before: &Occurrence, continued: bool, after: &Occurrence) -> bool {
-    !before.tried && !after.tried && (continued || after.since > before.since)
+    let timed = |o: &Occurrence| !o.tried && !o.open;
+    timed(before) && timed(after) && (continued || after.since > before.since)
 }
 
 /// What the occurrences under way ask of a device: the first with a `show`
@@ -686,7 +688,11 @@ impl Tables {
                 let answer = choose(under_way, device, &mut self.dismissed, |layer| {
                     layout(device).is_some_and(|l| layer.mask().resolve(l, None).is_ok())
                 });
-                let change = decide(self.running.get_mut(&device), answer.interruption);
+                let running = self.running.get_mut(&device);
+                let change = decide(running, answer.interruption);
+                if let (None, Some(running)) = (&change, self.running.get_mut(&device)) {
+                    running.name = name_of(moment.rules, &running.interruption.rule);
+                }
                 (device, change, answer.overlays)
             })
             .collect()
@@ -1490,8 +1496,8 @@ pub(crate) mod tests {
                         };
                         let start = crate::runtime::EffectStart {
                             effect_id: show.effect.clone(),
-                            js: effects[&*show.effect].into(),
-                            params: "{}".into(),
+                            js: effects.get(&*show.effect).copied().unwrap_or(PAINTS).into(),
+                            params: serde_json::to_string(&show.params).unwrap(),
                             bindings: show.bindings.clone(),
                         };
                         let layout = layout(device).expect("a layout");
@@ -1510,7 +1516,7 @@ pub(crate) mod tests {
                             Change::Interrupt(occurrence) => {
                                 let running = Running {
                                     interruption: (**occurrence).clone(),
-                                    name: String::new(),
+                                    name: name_of(rules, &occurrence.rule),
                                     resting: Resting::Applied,
                                     continued: false,
                                 };
@@ -2035,9 +2041,31 @@ pub(crate) mod tests {
         desk.tick();
         assert_eq!(desk.changes(), 3, "another setting of the same effect");
 
+        desk.rules[0].name = "renamed".into();
+        assert!(desk.tick().changed);
+        assert_eq!(desk.status().interruption.unwrap().name, "renamed");
+        assert_eq!(desk.changes(), 3, "its name is not what it shows");
+
         desk.signals.clear();
         desk.tick();
         assert_eq!(desk.acted.last(), Some(&Change::GiveBack));
+    }
+
+    /// A rule turned, while shown, from *as long as its signal holds* to five
+    /// seconds from each receipt says when it ends from then on.
+    #[test]
+    fn a_rule_given_an_end_while_shown_says_it() {
+        let mut desk = Desk::new(vec![showing("a")]);
+        desk.tick();
+        desk.signals.get_mut("a").unwrap().received = 2_500;
+        let when = serde_json::json!({
+            "kind": "signal", "name": "a", "equals": "", "hold": false
+        });
+        let show = serde_json::json!({ "show": { "effect": "paints" }, "when": when });
+        desk.rules = vec![held("a", show)];
+        assert!(desk.tick().changed);
+        assert_eq!(desk.status().interruption.unwrap().until, Some(7_500));
+        assert_eq!(desk.changes(), 1);
     }
 
     /// A try during the rule's own run, then that run again: the effect goes on,
@@ -2048,19 +2076,59 @@ pub(crate) mod tests {
         desk.tick();
         let until = |desk: &Desk| desk.status().interruption.unwrap().until;
         assert_eq!(until(&desk), None, "while its signal is held");
+        assert!(!desk.tick().changed, "nothing to tell while it lasts");
 
         desk.try_rule("a");
         assert!(desk.tick().changed);
-        assert_eq!(until(&desk), Some(7_000), "five seconds from 2 s");
+        assert_eq!(until(&desk), Some(8_000), "five seconds from 3 s");
         assert!(!desk.tick().changed);
 
         desk.try_rule("a");
         assert!(desk.tick().changed);
-        assert_eq!(until(&desk), Some(9_000), "tried again at 4 s");
+        assert_eq!(until(&desk), Some(10_000), "tried again at 5 s");
 
-        desk.now = 8_500;
+        desk.now = 9_500;
         assert!(desk.tick().changed);
         assert_eq!(until(&desk), None, "the try is over");
+        assert_eq!(desk.changes(), 1);
+
+        // A layer says the same.
+        let mut desk = Desk::new(vec![drawing("a")]);
+        for end in [6_000, 7_000] {
+            desk.try_rule("a");
+            desk.tick();
+            assert_eq!(desk.status().overlays[0].until, Some(end));
+        }
+    }
+
+    /// Every fifteen seconds for fifteen: one run, with no end announced once it
+    /// goes on. After a try, the occurrence it comes back to has one, and
+    /// shortened, it ends sooner. Nothing restarts.
+    #[test]
+    fn a_rule_by_the_clock_says_its_end_as_it_is_now() {
+        let lasting = |seconds: u32| {
+            let show = serde_json::json!({
+                "show": { "effect": "paints" }, "for": { "seconds": seconds },
+            });
+            let mut rule = held("a", show);
+            rule.when = resolver::Trigger::Cron {
+                expr: "*/15 * * * * *".into(),
+            };
+            rule
+        };
+        let mut desk = Desk::new(vec![lasting(15)]);
+        let until_at = |desk: &mut Desk, now: i64| {
+            desk.now = now - 1_000;
+            desk.tick();
+            desk.status().interruption.unwrap().until
+        };
+        assert_eq!(until_at(&mut desk, 60_000), Some(75_000));
+        assert_eq!(until_at(&mut desk, 75_000), None);
+        desk.try_rule("a");
+        assert_eq!(until_at(&mut desk, 76_000), Some(90_000));
+        assert_eq!(until_at(&mut desk, 90_000), Some(105_000));
+        desk.rules = vec![lasting(10)];
+        assert_eq!(until_at(&mut desk, 91_000), Some(100_000));
         assert_eq!(desk.changes(), 1);
     }
 
