@@ -666,8 +666,8 @@ engine:
   on the device is dismissed**, found by asking the resolver at the gesture: a first
   version dismissed only the run on screen, and a lower rule under way took the
   device back at the next tick.
-  A *Try* is a run of its own: made after the gesture, it is shown, and the
-  rule's run stays dismissed when it ends (#456).
+  A *Try* is dismissed apart from the rule's own run: made after the gesture, it
+  is shown, and that run stays dismissed when it ends (#456).
 - **What a rule shows is loaded before anything stops for it.** Its effect loads
   on the thread that will draw it, while what runs goes on; a firmware effect is
   looked up in the device's family. One that does not load, or that the device

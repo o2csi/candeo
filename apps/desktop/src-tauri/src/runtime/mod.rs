@@ -6797,6 +6797,7 @@ mod tests {
         );
         desk.settle();
         assert_eq!(out.written.load(Ordering::Relaxed), 0);
+        assert_eq!(out.taken_over.load(Ordering::Relaxed), 0);
         assert_eq!(desk.changes(), 0);
     }
 

@@ -630,6 +630,7 @@ fn decide(current: Option<&mut Running>, answer: Option<Occurrence>) -> Option<C
                 running.continued = true;
             }
             running.interruption.until = running.interruption.until.max(answer.until);
+            running.interruption.tried = answer.tried;
             None
         }
         (_, Some(answer)) => Some(Change::Interrupt(Box::new(answer))),
@@ -1040,30 +1041,14 @@ fn dismiss_runs(
     let on_screen = tables
         .running
         .get(&device)
-        .map(|r| (r.interruption.rule.clone(), r.interruption.until));
+        .map(|r| (Run::of(device, &r.interruption), r.interruption.until));
     let was_on_screen = on_screen.is_some();
-    let mut ended: Vec<(Run, i64)> = under_way
+    let under_way = under_way
         .into_iter()
-        .map(|o| (Run::of(device, &o), o.until))
-        .collect();
-    if let Some((rule, until)) = on_screen {
-        // Not among those under way when the rules could not be read: whether
-        // a try prolonged it is not known then, and both are ended.
-        if !ended.iter().any(|(run, _)| run.rule == rule) {
-            ended.extend([false, true].map(|tried| {
-                let rule = rule.clone();
-                (
-                    Run {
-                        device,
-                        rule,
-                        tried,
-                    },
-                    until,
-                )
-            }));
-        }
-    }
-    for (run, until) in ended {
+        .map(|o| (Run::of(device, &o), o.until));
+    // The one on screen may be under way no more: over since the last tick, or
+    // the rules could not be read.
+    for (run, until) in under_way.chain(on_screen) {
         let end = tables.dismissed.entry(run).or_insert(until);
         *end = (*end).max(until);
     }
@@ -1963,6 +1948,26 @@ pub(crate) mod tests {
         desk.now = 19_000;
         desk.tick();
         assert_eq!(desk.listed(), ["a"], "at 20 s");
+    }
+
+    /// The same for a try that is over and still on screen, until the next tick.
+    #[test]
+    fn resuming_a_try_just_over_leaves_the_next_occurrence() {
+        let mut rule = showing("a");
+        rule.when = resolver::Trigger::Cron {
+            expr: "0 * * * * *".into(),
+        };
+        let mut desk = Desk::new(vec![rule]);
+        desk.now = 53_600;
+        desk.tick();
+        assert_eq!(desk.interrupted_by(), None);
+        desk.try_rule("a");
+        desk.tick();
+        assert_eq!(desk.interrupted_by(), Some("a".into()), "to 59.6 s");
+        desk.now = 59_800;
+        desk.resume();
+        desk.tick();
+        assert_eq!(desk.interrupted_by(), Some("a".into()), "at 60.8 s");
     }
 
     /// A tick that read the rules before *Resume*, and hands its list over
