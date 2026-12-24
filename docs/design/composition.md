@@ -14,7 +14,8 @@ have, and the first version.
 Status: decided on 2026-11-06. The maintainer took every recommendation of the
 study; §6 lists the decisions, and §5.1 the three pull requests that build the
 first version, in their order. All three are built: the engine (§7), layers in the
-settings and the window, and overlay rules (§3.6).
+settings and the window, and overlay rules (§3.6). So is the *Gauge* effect
+(§4, idea 5).
 
 ## 1. Terms
 
@@ -613,7 +614,8 @@ and the data an agent assembles. 11 is striking too, and the most expensive.
    in *Automations*, the device's card and the tray; *Resume* and *Pause* as in
    §3.6. The games' cards offering to keep one's lighting underneath.
 
-Shipped with it, at almost no cost: a *Gauge* effect (idea 5). Each step users
+Beside it, at almost no cost: a *Gauge* effect (idea 5), built in
+`packages/effects/Gauge.ts`. Each step users
 can see adds its Store *What's new* line, and layers go into the Store listings,
 the README and the site before the release that ships them (AGENTS.md).
 

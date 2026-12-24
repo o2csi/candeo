@@ -722,7 +722,7 @@ All are read-only and idempotent.
 | `candeo://effects-api` | `index.ts` of the installed `@candeo/effects-api`: every type and helper, with its documentation. `apiVersion` and Candeo's version in `_meta`. | `text/x-typescript` | yes |
 | `candeo://effects-api/guide` | How to write an effect for this version: the module's shape, its one import, inputs, lights, limits, what validation checks, and the workflow (validate, preview, save, then ask before applying). Written once in the repository; a test validates its examples. | `text/markdown` | yes |
 | `candeo://effects-api/example` | `example.ts`, the editor's starting point | `text/x-typescript` | yes |
-| `candeo://effects/{source}/{name}` | an effect's source; `source` is `shipped` or `user`, as in the effect's id. The 26 shipped effects are the examples. Names are percent-encoded. | `text/x-typescript` | each effect |
+| `candeo://effects/{source}/{name}` | an effect's source; `source` is `shipped` or `user`, as in the effect's id. The 27 shipped effects are the examples. Names are percent-encoded. | `text/x-typescript` | each effect |
 | `candeo://devices/{vid}-{pid}/layout` | a device's layout, as `get_layout` gives it; VID and PID in four hexadecimal digits each | `application/json` | each known device, and `candeo://devices/default/layout` |
 | `candeo://state` | what runs on each device and region, interruptions, what rules draw over it, the pause | `application/json` | yes |
 
