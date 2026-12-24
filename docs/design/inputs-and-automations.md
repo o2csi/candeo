@@ -677,10 +677,10 @@ engine:
   and turns the lights off.
 - **A rule changed while it is shown is shown as it is now**, at the next tick:
   another effect, other settings or bindings take the device again. When the new
-  effect does not load, the scheduler decides again at once without that rule. One
-  that did not change keeps its effect between occurrences that touch, and between
-  a try and the rule's own run; the end announced is that of the one on screen
-  (#465).
+  effect does not load, the scheduler decides again at once without that
+  occurrence. One that did not change keeps its effect from an occurrence to the
+  next, unless a tick finds none under way in between, and between a try and the
+  rule's own run; the end announced is that of the one on screen (#465).
 - **Rules are raw JSON in the file, read one by one.** A broken rule stays as
   written and does nothing; saving from the tab refuses a new broken rule — an
   expression that is not cron typed in the advanced field — not one already there.

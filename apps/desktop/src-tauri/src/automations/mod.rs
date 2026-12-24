@@ -578,10 +578,13 @@ fn continues(since: i64, until: i64) -> bool {
 /// Whether the end of a run is unknown once `after` comes after `before`, whose
 /// own was if `continued`. A try is no part of the rule's run, nor of another
 /// try: it has its end. So has what follows an occurrence with none, its rule
-/// turned from *while a signal holds* to a time.
+/// turned from *while a signal holds* to a time, and one whose rule was made to
+/// last otherwise meanwhile.
 fn goes_on(before: &Occurrence, continued: bool, after: &Occurrence) -> bool {
     let timed = |o: &Occurrence| !o.tried && !o.open;
-    timed(before) && timed(after) && (continued || after.since > before.since)
+    timed(before)
+        && timed(after)
+        && (after.since > before.since || (continued && after.until == before.until))
 }
 
 /// What the occurrences under way ask of a device: the first with a `show`
@@ -2066,6 +2069,16 @@ pub(crate) mod tests {
         assert!(desk.tick().changed);
         assert_eq!(desk.status().interruption.unwrap().until, Some(7_500));
         assert_eq!(desk.changes(), 1);
+
+        // A layer too.
+        let mut desk = Desk::new(vec![drawing("a")]);
+        desk.tick();
+        let drawn = desk.overlays();
+        desk.signals.get_mut("a").unwrap().received = 1_500;
+        desk.rules[0].when = serde_json::from_value(when).unwrap();
+        assert!(desk.tick().changed);
+        assert_eq!(desk.status().overlays[0].until, Some(6_500));
+        assert!(Arc::ptr_eq(&drawn[0], &desk.overlays()[0]));
     }
 
     /// A try during the rule's own run, then that run again: the effect goes on,
@@ -2102,34 +2115,50 @@ pub(crate) mod tests {
     }
 
     /// Every fifteen seconds for fifteen: one run, with no end announced once it
-    /// goes on. After a try, the occurrence it comes back to has one, and
-    /// shortened, it ends sooner. Nothing restarts.
+    /// goes on, unless the rule is made to last otherwise. After a try, the
+    /// occurrence it comes back to has one. Nothing restarts, a layer included.
     #[test]
     fn a_rule_by_the_clock_says_its_end_as_it_is_now() {
-        let lasting = |seconds: u32| {
-            let show = serde_json::json!({
-                "show": { "effect": "paints" }, "for": { "seconds": seconds },
-            });
-            let mut rule = held("a", show);
-            rule.when = resolver::Trigger::Cron {
-                expr: "*/15 * * * * *".into(),
+        for (kind, changes) in [("show", 1), ("layer", 0)] {
+            let lasting = |seconds: u32| {
+                let mut rule = held(
+                    "a",
+                    serde_json::json!({
+                        kind: { "effect": "paints" }, "for": { "seconds": seconds },
+                    }),
+                );
+                rule.when = resolver::Trigger::Cron {
+                    expr: "*/15 * * * * *".into(),
+                };
+                rule
             };
-            rule
-        };
-        let mut desk = Desk::new(vec![lasting(15)]);
-        let until_at = |desk: &mut Desk, now: i64| {
-            desk.now = now - 1_000;
-            desk.tick();
-            desk.status().interruption.unwrap().until
-        };
-        assert_eq!(until_at(&mut desk, 60_000), Some(75_000));
-        assert_eq!(until_at(&mut desk, 75_000), None);
-        desk.try_rule("a");
-        assert_eq!(until_at(&mut desk, 76_000), Some(90_000));
-        assert_eq!(until_at(&mut desk, 90_000), Some(105_000));
-        desk.rules = vec![lasting(10)];
-        assert_eq!(until_at(&mut desk, 91_000), Some(100_000));
-        assert_eq!(desk.changes(), 1);
+            let mut desk = Desk::new(vec![lasting(15)]);
+            let until_at = |desk: &mut Desk, now: i64| {
+                desk.now = now - 1_000;
+                desk.tick();
+                let status = desk.status();
+                match status.interruption {
+                    Some(interruption) => interruption.until,
+                    None => status.overlays[0].until,
+                }
+            };
+            assert_eq!(until_at(&mut desk, 60_000), Some(75_000), "{kind}");
+            let drawn = desk.overlays();
+            assert_eq!(until_at(&mut desk, 75_000), None, "{kind}");
+            assert_eq!(until_at(&mut desk, 76_000), None, "{kind}");
+            desk.rules = vec![lasting(10)];
+            assert_eq!(until_at(&mut desk, 77_000), Some(85_000), "{kind}");
+            desk.rules = vec![lasting(15)];
+            assert_eq!(until_at(&mut desk, 78_000), Some(90_000), "{kind}");
+            assert_eq!(until_at(&mut desk, 90_000), None, "{kind}");
+            desk.try_rule("a");
+            assert_eq!(until_at(&mut desk, 91_000), Some(105_000), "{kind}");
+            assert_eq!(until_at(&mut desk, 105_000), Some(120_000), "{kind}");
+            assert_eq!(desk.changes(), changes, "{kind}");
+            for (before, after) in drawn.iter().zip(desk.overlays()) {
+                assert!(Arc::ptr_eq(before, &after));
+            }
+        }
     }
 
     /// *Resume* while a rule is both under way and tried ends the two.

@@ -6938,12 +6938,23 @@ mod tests {
 
         desk.rules = vec![rule("effect", "clocks".into())];
         desk.next();
-        frames_since(&out);
+        let changes = desk.changes();
+        // From before the try to after it.
+        out.first.lock().unwrap().clear();
+        let mut frames = frames_since(&out);
         desk.try_rule("a");
         for _ in 0..7 {
             desk.next();
         }
-        going(&frames_since(&out), key);
+        frames.extend(frames_since(&out));
+        going(&frames, key);
+        assert_eq!(desk.changes(), changes);
+
+        // Nothing else applies: the device is given back.
+        desk.effects.insert("unread", "not a module");
+        desk.rules = vec![rule("effect", "unread".into())];
+        desk.settle();
+        assert_eq!(desk.interrupted_by(), None);
         desk.engine.stop(KEYBOARD);
     }
 
