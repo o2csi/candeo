@@ -113,7 +113,7 @@
           "required": ["atLeastMs"],
           "description": "For a device that takes changes rather than a stream.",
           "properties": {
-            "atLeastMs": { "type": "integer", "minimum": 0, "description": "The shortest gap between two images sent, in milliseconds." },
+            "atLeastMs": { "type": "integer", "minimum": 0, "maximum": 1000, "description": "The shortest gap between two images sent, in milliseconds. Turning the lights off waits for it." },
             "skipUnchanged": { "type": "boolean", "description": "Send nothing when the image did not change." }
           }
         },

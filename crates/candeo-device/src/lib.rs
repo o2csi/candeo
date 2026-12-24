@@ -253,8 +253,8 @@ fn effect_report(
     }
 }
 
-/// Sends one frame, unless the device's pace drops it. One that did not get
-/// through whole is not taken for what the device shows.
+/// Sends one frame, unless the device's pace drops it. One whose write fails is
+/// not taken for what the device shows.
 fn send_frame(
     layout: &Layout,
     frame: &[Rgb],

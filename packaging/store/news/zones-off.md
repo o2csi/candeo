@@ -1,2 +1,2 @@
-en: Turning off an Alienware laptop's light zones during an effect no longer goes unheard.
-fr: Éteindre les zones lumineuses d'un portable Alienware pendant un effet ne reste plus sans suite.
+en: Off, during an effect, now waits until an Alienware laptop's light zones can take it.
+fr: Éteindre, pendant un effet, attend que les zones lumineuses des portables Alienware puissent le recevoir.

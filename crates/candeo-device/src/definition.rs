@@ -1569,6 +1569,11 @@ mod tests {
         assert!(e.starts_with("/report/command: "), "{e}");
         assert!(parse(&positional).is_ok(), "serde alone takes it");
 
+        // Turning the lights off waits as long.
+        let e = load(&with("\"atLeastMs\": 100", "\"atLeastMs\": 1001"));
+        let e = e.err().expect("refused");
+        assert!(e.starts_with("/frame/pace/atLeastMs: "), "{e}");
+
         let e = load(&with("\"name\"", "\"nom\"")).err().expect("refused");
         assert!(!e.starts_with(':'), "no path for the root: {e}");
     }
