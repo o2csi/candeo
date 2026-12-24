@@ -256,15 +256,11 @@ mod tests {
     use super::*;
 
     fn inspected(verdict: Verdict) -> Inspection {
-        let keyboard =
-            definition::builtin_layout("razer-deathstalker-v2-pro.json").expect("built in");
-        let report = keyboard.lighting.firmware_effect("hardware:wave", &[]);
-        let command = report.and_then(|r| r.command).expect("a command");
         Inspection {
             firmware: Err("not read".into()),
             serial: Err("not read".into()),
             checks: vec![Check {
-                command,
+                command: candeo_protocol::SET_EFFECT,
                 name: "effect",
                 verdict,
             }],
@@ -274,7 +270,7 @@ mod tests {
     /// A firmware effect is known to fail before anything stops for it: one the
     /// family does not have, or one the device refuses.
     #[test]
-    fn a_firmware_effect_a_device_lacks_is_refused_unsent() {
+    fn a_firmware_effect_a_device_lacks_is_refused() {
         let keyboard =
             definition::builtin_layout("razer-deathstalker-v2-pro.json").expect("built in");
         let zones = definition::builtin_layout("alienware-17-r5-zones.json").expect("built in");

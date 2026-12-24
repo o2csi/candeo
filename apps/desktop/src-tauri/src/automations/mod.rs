@@ -50,7 +50,7 @@ use tauri::{AppHandle, Manager};
 
 use crate::runtime::composition::LayerStart;
 use crate::runtime::overlays::{Overlay, MAX_OVERLAYS};
-use crate::runtime::{DeviceEngineStatus, Engine, EngineStatus};
+use crate::runtime::{Candidate, DeviceEngineStatus, Engine, EngineStatus};
 use crate::signals::store::Held;
 use crate::{AppState, CmdResult, DeviceRef, Failure};
 use resolver::{Context, Occurrence, Rule, RuleLayer, Show, What};
@@ -110,8 +110,9 @@ struct Tables {
     /// Runs someone ended — Resume, or an effect applied by hand — as the end of
     /// the run, per device and rule: every run under way on the device then, not
     /// only the one on screen. An occurrence continuing the run stays dismissed
-    /// and pushes that end further; one after a gap starts over.
-    dismissed: HashMap<(DeviceRef, String), Dismissal>,
+    /// and pushes that end further; one after a gap starts over. A try has its
+    /// own: see [`Run`].
+    dismissed: HashMap<Run, i64>,
     /// Rules tried by hand, and when.
     tried: HashMap<String, i64>,
     /// When the computer was last used, as [`Tables::unused_for`] holds it.
@@ -133,32 +134,29 @@ struct Tables {
     told: HashMap<DeviceRef, Vec<OverlayStatus>>,
 }
 
-/// A gesture that ended a rule's run on a device, in epoch milliseconds.
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct Dismissal {
-    /// When the gesture was made.
-    at: i64,
-    /// The end of the run it ended.
-    until: i64,
+/// What a gesture dismisses: a rule's run on a device, or a try of it, which
+/// ends apart from the run it was made during.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+struct Run {
+    device: DeviceRef,
+    rule: String,
+    tried: bool,
 }
 
-impl Dismissal {
-    /// Whether `occurrence` is a *Try* made after the gesture: the last gesture
-    /// wins, and the rule's own run stays dismissed for when the try ends.
-    fn gives_way_to(&self, occurrence: &Occurrence) -> bool {
-        occurrence.tried && occurrence.since > self.at
-    }
-
-    /// Whether `occurrence` belongs to what the gesture ended.
-    fn ends(&self, occurrence: &Occurrence) -> bool {
-        !self.gives_way_to(occurrence) && continues(occurrence.since, self.until)
+impl Run {
+    fn of(device: DeviceRef, occurrence: &Occurrence) -> Self {
+        Self {
+            device,
+            rule: occurrence.rule.clone(),
+            tried: occurrence.tried,
+        }
     }
 }
 
 struct Failed {
-    /// The layer that failed, `None` for an interruption: another one, once the
-    /// rule is corrected, is worth another try.
-    layer: Option<RuleLayer>,
+    /// What failed: something else, once the rule is corrected, is worth
+    /// another try.
+    what: What,
     /// When its occurrence was last under way, in epoch milliseconds.
     seen: i64,
 }
@@ -253,10 +251,10 @@ struct Hands<'a> {
     layout: &'a dyn Fn(DeviceRef) -> Option<&'static Layout>,
     /// Reads a rule's layer from the library, ready to start on a device.
     prepare: &'a mut dyn FnMut(&str, &RuleLayer, &'static Layout) -> CmdResult<LayerStart>,
-    /// Whether what a rule shows can run on a device, asked before anything
-    /// there stops for it.
-    ready: &'a mut dyn FnMut(DeviceRef, &Show) -> CmdResult<()>,
-    act: &'a mut dyn FnMut(DeviceRef, Change),
+    /// Loads what a rule shows on a device, before anything there stops for it.
+    ready: &'a mut dyn FnMut(DeviceRef, &Show) -> CmdResult<Ready>,
+    /// Makes the change, with what [`Self::ready`] loaded for it.
+    act: &'a mut dyn FnMut(DeviceRef, Change, Option<Ready>),
 }
 
 /// Starts the scheduler: a thread of its own, for as long as the process runs,
@@ -337,8 +335,12 @@ fn tick(app: &AppHandle) {
             crate::layers::rule_layer_start(app, rule, layer, layout)
         },
         ready: &mut |device, show| ready(app, device, show),
-        act: &mut |device, change| match change {
-            Change::Interrupt(occurrence) => interrupt(app, device, *occurrence, &rules),
+        act: &mut |device, change, ready| match change {
+            Change::Interrupt(occurrence) => {
+                if let Some(ready) = ready {
+                    interrupt(app, device, *occurrence, ready, &rules);
+                }
+            }
             Change::GiveBack => give_back(app, device),
         },
     };
@@ -375,19 +377,21 @@ impl Automations {
             let Some(layout) = (hands.layout)(device) else {
                 continue;
             };
+            let mut ready = None;
             if let Some(Change::Interrupt(occurrence)) = &change {
-                if let Err(e) = occurrence
-                    .show()
-                    .map_or(Ok(()), |show| (hands.ready)(device, show))
-                {
-                    tracing::warn!(
-                        device = %device,
-                        rule = %occurrence.rule,
-                        "a rule could not interrupt the device: {e}"
-                    );
-                    self.tables.lock().unwrap().fail(device, occurrence, now);
-                    ticked.late = true;
-                    continue;
+                match occurrence.show().map(|show| (hands.ready)(device, show)) {
+                    Some(Err(e)) => {
+                        tracing::warn!(
+                            device = %device,
+                            rule = %occurrence.rule,
+                            effect = %occurrence.effect(),
+                            "a rule could not interrupt the device: {e}"
+                        );
+                        self.tables.lock().unwrap().fail(device, occurrence, now);
+                        ticked.late = true;
+                        continue;
+                    }
+                    loaded => ready = loaded.and_then(Result::ok),
                 }
             }
             let current = self.tables.lock().unwrap().current(engine, device);
@@ -424,7 +428,7 @@ impl Automations {
                     ticked.late = true;
                     break;
                 }
-                (hands.act)(device, change);
+                (hands.act)(device, change, ready.take());
                 ticked.changed = true;
             }
             let wanted = listed.iter().map(|l| Arc::clone(&l.overlay)).collect();
@@ -524,13 +528,7 @@ impl Automations {
 
     /// *Resume*: ends every run under way on `device`, overlays included, and
     /// says whether a rule interrupted it.
-    fn end_all(
-        &self,
-        engine: &Engine,
-        device: DeviceRef,
-        under_way: Vec<Occurrence>,
-        now: i64,
-    ) -> bool {
+    fn end_all(&self, engine: &Engine, device: DeviceRef, under_way: Vec<Occurrence>) -> bool {
         let interrupted = {
             let mut tables = self.tables.lock().unwrap();
             // Those listed too: `under_way` is empty when the rules could not
@@ -539,7 +537,7 @@ impl Automations {
             tables.listed.remove(&device);
             let drawn = listed.into_iter().map(|l| l.occurrence);
             let under_way = under_way.into_iter().chain(drawn);
-            dismiss_runs(&mut tables, device, under_way, now)
+            dismiss_runs(&mut tables, device, under_way)
         };
         // After the dismissals: a list made without them is refused from here.
         engine.overlays().clear(device);
@@ -580,26 +578,24 @@ fn continues(since: i64, until: i64) -> bool {
 ///
 /// A dismissed run follows its rule while occurrences keep touching: each pushes
 /// the dismissal's end further, so Resume on "every second for a second" holds.
-/// After a gap the rule comes back — the hour, the next hour. A *Try* made after
-/// the gesture is shown.
+/// After a gap the rule comes back — the hour, the next hour. A try is no part
+/// of that run: a new one is shown.
 fn choose(
     under_way: Vec<Occurrence>,
     device: DeviceRef,
-    dismissed: &mut HashMap<(DeviceRef, String), Dismissal>,
+    dismissed: &mut HashMap<Run, i64>,
     lights: impl Fn(&RuleLayer) -> bool,
 ) -> Answer {
     let mut answer = Answer::default();
     let mut counted = HashSet::new();
     for occurrence in under_way {
-        let key = (device, occurrence.rule.clone());
-        if let Some(dismissal) = dismissed.get_mut(&key) {
-            if dismissal.ends(&occurrence) {
-                dismissal.until = dismissal.until.max(occurrence.until);
+        let key = Run::of(device, &occurrence);
+        if let Some(until) = dismissed.get_mut(&key) {
+            if continues(occurrence.since, *until) {
+                *until = (*until).max(occurrence.until);
                 continue;
             }
-            if !dismissal.gives_way_to(&occurrence) {
-                dismissed.remove(&key);
-            }
+            dismissed.remove(&key);
         }
         // Under what interrupts, nothing is chosen, but the loop goes on: a
         // dismissed run hidden there must not come back once it is not.
@@ -724,7 +720,7 @@ impl Tables {
         self.failed.insert(
             (device, occurrence.rule.clone(), occurrence.since),
             Failed {
-                layer: occurrence.layer().cloned(),
+                what: occurrence.what.clone(),
                 seen: now,
             },
         );
@@ -733,7 +729,7 @@ impl Tables {
     fn has_failed(&mut self, device: DeviceRef, occurrence: &Occurrence, now: i64) -> bool {
         let key = (device, occurrence.rule.clone(), occurrence.since);
         match self.failed.get_mut(&key) {
-            Some(failed) if failed.layer.as_ref() == occurrence.layer() => {
+            Some(failed) if failed.what == occurrence.what => {
                 failed.seen = now;
                 true
             }
@@ -768,6 +764,15 @@ impl Tables {
         changed
     }
 
+    /// Tries the rule `id` at `now`: the gesture wins over a try of it ended
+    /// before. The rule's own run, when it was dismissed, stays so once the try
+    /// is over (#456).
+    fn try_rule(&mut self, id: &str, now: i64) {
+        self.dismissed
+            .retain(|run, _| !(run.tried && run.rule == id));
+        self.tried.insert(id.to_owned(), now);
+    }
+
     /// Tries whose occurrence is over — or whose rule is gone — are dropped, and
     /// so are dismissals and failures older than a day.
     fn forget_old(&mut self, rules: &[Rule], now: i64) {
@@ -777,7 +782,7 @@ impl Tables {
                 .find(|r| &r.id == id)
                 .is_some_and(|r| now < *since + i64::from(r.lasts.seconds) * 1000)
         });
-        self.dismissed.retain(|_, d| now - d.until < DAY_MS);
+        self.dismissed.retain(|_, until| now - *until < DAY_MS);
         self.failed.retain(|_, failed| now - failed.seen < DAY_MS);
     }
 }
@@ -792,22 +797,38 @@ fn hardware(id: &str) -> Option<&str> {
     id.starts_with("hardware:").then_some(id)
 }
 
-/// Whether `show` can run on a device: its firmware has that effect, or the
-/// effect loads there. An effect that cannot must cost the device nothing:
-/// starting one stops what runs first (#455).
-fn ready(app: &AppHandle, device: DeviceRef, show: &Show) -> CmdResult<()> {
+/// What a rule shows, ready to take a device over. Until it does, what runs
+/// there goes on: a rule whose effect cannot start costs it nothing (#455).
+enum Ready {
+    /// An effect of its firmware, which it has.
+    Firmware,
+    Effect(Box<Candidate>),
+}
+
+fn ready(app: &AppHandle, device: DeviceRef, show: &Show) -> CmdResult<Ready> {
     match hardware(&show.effect) {
         Some(effect) => {
             let state = app.state::<AppState>();
             let colours = crate::colours_of(&show.params);
-            crate::with_keyboard(&state, device, |kb| Ok(kb.check_effect(effect, &colours)?))
+            crate::with_keyboard(&state, device, |kb| Ok(kb.check_effect(effect, &colours)?))?;
+            Ok(Ready::Firmware)
         }
-        None => crate::runtime::check(app, device, &show.effect),
+        None => {
+            let (params, bindings) = (Some(&show.params), show.bindings.clone());
+            crate::runtime::prepare_rule(app, device, &show.effect, params, bindings)
+                .map(|candidate| Ready::Effect(Box::new(candidate)))
+        }
     }
 }
 
 /// Puts a rule's effect on a device.
-fn interrupt(app: &AppHandle, device: DeviceRef, interruption: Occurrence, rules: &[Rule]) {
+fn interrupt(
+    app: &AppHandle,
+    device: DeviceRef,
+    interruption: Occurrence,
+    ready: Ready,
+    rules: &[Rule],
+) {
     let What::Show(show) = interruption.what.clone() else {
         return;
     };
@@ -822,8 +843,8 @@ fn interrupt(app: &AppHandle, device: DeviceRef, interruption: Occurrence, rules
         // gesture wins.
         let dismissed = tables
             .dismissed
-            .get(&(device, interruption.rule.clone()))
-            .is_some_and(|dismissal| dismissal.ends(&interruption));
+            .get(&Run::of(device, &interruption))
+            .is_some_and(|until| continues(interruption.since, *until));
         if dismissed {
             return;
         }
@@ -833,22 +854,21 @@ fn interrupt(app: &AppHandle, device: DeviceRef, interruption: Occurrence, rules
 
     // On a split device the rule's effect runs over all of it, the regions set
     // aside and their follows still scaling their lights: see
-    // [`crate::runtime::run_effect`].
-    let started = match hardware(&show.effect) {
-        Some(effect) => {
+    // [`crate::runtime::prepare_rule`].
+    let started = match ready {
+        Ready::Firmware => {
             // The loop stops first, and is awaited: its next frame would light
             // up again what the firmware was just told to do.
             state.engine.stop(device);
             let colours = crate::colours_of(&show.params);
-            crate::with_keyboard(&state, device, |kb| Ok(kb.set_effect(effect, &colours)?))
+            crate::with_keyboard(&state, device, |kb| {
+                Ok(kb.set_effect(&show.effect, &colours)?)
+            })
         }
-        None => crate::runtime::run_with(
-            app,
-            device,
-            &show.effect,
-            Some(&show.params),
-            show.bindings.clone(),
-        ),
+        Ready::Effect(candidate) => {
+            state.engine.commit(device, *candidate);
+            Ok(())
+        }
     };
 
     let name = name_of(rules, &interruption.rule);
@@ -1016,32 +1036,44 @@ fn dismiss_runs(
     tables: &mut Tables,
     device: DeviceRef,
     under_way: impl IntoIterator<Item = Occurrence>,
-    now: i64,
 ) -> bool {
     let on_screen = tables
         .running
         .get(&device)
         .map(|r| (r.interruption.rule.clone(), r.interruption.until));
     let was_on_screen = on_screen.is_some();
-    let ends = under_way.into_iter().map(|o| (o.rule, o.until));
-    for (rule, until) in ends.chain(on_screen) {
-        let gesture = Dismissal { at: now, until };
-        let dismissal = tables.dismissed.entry((device, rule)).or_insert(gesture);
-        dismissal.at = now;
-        dismissal.until = dismissal.until.max(until);
+    let mut ended: Vec<(Run, i64)> = under_way
+        .into_iter()
+        .map(|o| (Run::of(device, &o), o.until))
+        .collect();
+    if let Some((rule, until)) = on_screen {
+        // Not among those under way when the rules could not be read: whether
+        // a try prolonged it is not known then, and both are ended.
+        if !ended.iter().any(|(run, _)| run.rule == rule) {
+            ended.extend([false, true].map(|tried| {
+                let rule = rule.clone();
+                (
+                    Run {
+                        device,
+                        rule,
+                        tried,
+                    },
+                    until,
+                )
+            }));
+        }
+    }
+    for (run, until) in ended {
+        let end = tables.dismissed.entry(run).or_insert(until);
+        *end = (*end).max(until);
     }
     was_on_screen
 }
 
 /// [`dismiss_runs`] for the rules that interrupt, their layers left alone.
-fn dismiss_shown(
-    tables: &mut Tables,
-    device: DeviceRef,
-    under_way: Vec<Occurrence>,
-    now: i64,
-) -> bool {
+fn dismiss_shown(tables: &mut Tables, device: DeviceRef, under_way: Vec<Occurrence>) -> bool {
     let shown = under_way.into_iter().filter(|o| o.layer().is_none());
-    dismiss_runs(tables, device, shown, now)
+    dismiss_runs(tables, device, shown)
 }
 
 /// Ends the interruption on `device` because someone acted on it — applied an
@@ -1057,8 +1089,7 @@ pub(crate) fn dismiss(app: &AppHandle, device: DeviceRef) {
     let signals = crate::signals::held(app);
     let mut tables = automations.tables.lock().unwrap();
     let under_way = under_way_now(&tables, device, read, &signals);
-    let now = chrono::Local::now().timestamp_millis();
-    if dismiss_shown(&mut tables, device, under_way, now) {
+    if dismiss_shown(&mut tables, device, under_way) {
         if let Some(running) = tables.running.remove(&device) {
             tracing::info!(
                 device = %device,
@@ -1160,8 +1191,7 @@ pub fn resume_device(app: AppHandle, device: DeviceRef) {
         let read = read_rules(&app);
         let signals = crate::signals::held(&app);
         let under_way = under_way_now(&automations.tables.lock().unwrap(), device, read, &signals);
-        let now = chrono::Local::now().timestamp_millis();
-        automations.end_all(&app.state::<AppState>().engine, device, under_way, now);
+        automations.end_all(&app.state::<AppState>().engine, device, under_way);
     }
     give_back(&app, device);
     crate::tray::refresh(&app);
@@ -1237,10 +1267,8 @@ pub fn try_rule(app: AppHandle, id: String) -> CmdResult<()> {
         return Err(Failure::new("ruleNotFound").with("name", &id));
     }
     if let Some(automations) = app.try_state::<Automations>() {
-        let mut tables = automations.tables.lock().unwrap();
-        tables
-            .tried
-            .insert(id, chrono::Local::now().timestamp_millis());
+        let now = chrono::Local::now().timestamp_millis();
+        automations.tables.lock().unwrap().try_rule(&id, now);
     }
     wake(&app);
     Ok(())
@@ -1274,14 +1302,15 @@ pub(crate) mod tests {
     /// The rule interrupting [`KEYBOARD`] given these occurrences.
     fn interrupting(
         under_way: Vec<Occurrence>,
-        dismissed: &mut HashMap<(DeviceRef, String), Dismissal>,
+        dismissed: &mut HashMap<Run, i64>,
     ) -> Option<String> {
         let answer = choose(under_way, KEYBOARD, dismissed, |_| true);
         answer.interruption.map(|o| o.rule)
     }
 
-    fn dismissal(at: i64, until: i64) -> Dismissal {
-        Dismissal { at, until }
+    /// The rule's own run on [`KEYBOARD`].
+    fn run(rule: &str) -> Run {
+        Run::of(KEYBOARD, &occurrence(rule, 0, 0))
     }
 
     fn running(rule: &str, since: i64, until: i64) -> Running {
@@ -1302,9 +1331,6 @@ pub(crate) mod tests {
         },
     }"#;
 
-    /// Starts an effect, by its id, and says whether it did.
-    pub(crate) type Start = Box<dyn Fn(&Engine, &str) -> bool>;
-
     /// A scheduler with its engine, and what the application would give it:
     /// rules, signals and a clock, turned by the test. [`KEYBOARD`] is open.
     pub(crate) struct Desk {
@@ -1324,9 +1350,9 @@ pub(crate) mod tests {
         over_change: Vec<usize>,
         pub paused: bool,
         pub idle: Option<i64>,
-        /// Starts what a rule shows on [`Self::engine`], and says whether it
-        /// did. Without it, every effect starts.
-        pub start: Option<Start>,
+        /// Gives what [`Self::engine`] writes to. Without it, what a rule shows
+        /// runs nowhere.
+        pub out: Option<Box<dyn Fn() -> Box<dyn crate::runtime::DeviceOut>>>,
         /// The layout of an open device.
         pub layout: fn(DeviceRef) -> Option<&'static Layout>,
     }
@@ -1370,7 +1396,7 @@ pub(crate) mod tests {
                 over_change: Vec::new(),
                 paused: false,
                 idle: None,
-                start: None,
+                out: None,
                 layout: |device| crate::find_layout(device).ok(),
             };
             for rule in &rules {
@@ -1412,7 +1438,7 @@ pub(crate) mod tests {
                 over_change,
                 paused,
                 idle,
-                start,
+                out,
                 layout,
             } = self;
             let moment = Moment {
@@ -1457,21 +1483,28 @@ pub(crate) mod tests {
                         })
                     },
                     ready: &mut |device, show| {
-                        let js = effects.get(&*show.effect).copied().unwrap_or(PAINTS);
-                        crate::runtime::loads(js, layout(device).expect("a layout"))
+                        let Some(out) = out else {
+                            return Ok(Ready::Firmware);
+                        };
+                        let start = crate::runtime::EffectStart {
+                            effect_id: show.effect.clone(),
+                            js: effects[&*show.effect].into(),
+                            params: "{}".into(),
+                            bindings: show.bindings.clone(),
+                        };
+                        let layout = layout(device).expect("a layout");
+                        engine
+                            .prepare(device, start, layout, out(), false)
+                            .map(|candidate| Ready::Effect(Box::new(candidate)))
                             .map_err(|e| crate::runtime::not_started(&show.effect, e))
                     },
                     // What `interrupt` and `give_back` keep, without a device.
-                    act: &mut |device, change| {
+                    act: &mut |device, change, ready| {
+                        if let Some(Ready::Effect(candidate)) = ready {
+                            engine.commit(device, *candidate);
+                        }
                         let mut tables = automations.tables.lock().unwrap();
                         match &change {
-                            Change::Interrupt(occurrence)
-                                if start
-                                    .as_ref()
-                                    .is_some_and(|start| !start(engine, occurrence.effect())) =>
-                            {
-                                tables.fail(device, occurrence, *now);
-                            }
                             Change::Interrupt(occurrence) => {
                                 let running = Running {
                                     interruption: (**occurrence).clone(),
@@ -1502,6 +1535,11 @@ pub(crate) mod tests {
             assert!((0..3).any(|_| !self.tick().late), "never settles");
         }
 
+        /// How many times a device changed hands.
+        pub fn changes(&self) -> usize {
+            self.acted.len()
+        }
+
         /// The occurrences under way, as a gesture reads them.
         fn under_way(&self) -> Vec<Occurrence> {
             let tables = self.automations.tables.lock().unwrap();
@@ -1521,13 +1559,12 @@ pub(crate) mod tests {
         /// What [`resume_device`] does to the tables and the engine.
         pub fn resume(&self) {
             let under_way = self.under_way();
-            self.automations
-                .end_all(&self.engine, KEYBOARD, under_way, self.now);
+            self.automations.end_all(&self.engine, KEYBOARD, under_way);
         }
 
         pub fn try_rule(&self, id: &str) {
             let mut tables = self.automations.tables.lock().unwrap();
-            tables.tried.insert(id.into(), self.now);
+            tables.try_rule(id, self.now);
         }
 
         fn status(&self) -> EngineStatus {
@@ -1841,7 +1878,7 @@ pub(crate) mod tests {
         let under_way = desk.under_way();
         {
             let mut tables = desk.automations.tables.lock().unwrap();
-            assert!(dismiss_shown(&mut tables, KEYBOARD, under_way, desk.now));
+            assert!(dismiss_shown(&mut tables, KEYBOARD, under_way));
         }
         desk.tick();
         assert_eq!(desk.interrupted_by(), None, "nor the second");
@@ -1858,8 +1895,7 @@ pub(crate) mod tests {
         // The rules not read: what the engine holds is ended all the same.
         let mut desk = Desk::new(rules());
         desk.tick();
-        desk.automations
-            .end_all(&desk.engine, KEYBOARD, Vec::new(), desk.now);
+        desk.automations.end_all(&desk.engine, KEYBOARD, Vec::new());
         desk.tick();
         assert_eq!(desk.listed().len(), 0);
     }
@@ -1904,6 +1940,31 @@ pub(crate) mod tests {
         }
     }
 
+    /// *Resume* on a try does not reach the rule's next occurrence: every ten
+    /// seconds for two, the one after the try is shown.
+    #[test]
+    fn resuming_a_try_leaves_the_next_occurrence() {
+        let mut rule = drawing("a");
+        rule.when = resolver::Trigger::Cron {
+            expr: "*/10 * * * * *".into(),
+        };
+        let mut desk = Desk::new(vec![rule]);
+        desk.now = 9_000;
+        desk.tick();
+        assert_eq!(desk.listed(), ["a"], "at 10 s");
+        desk.resume();
+        desk.now = 16_000;
+        desk.try_rule("a");
+        desk.tick();
+        assert_eq!(desk.listed(), ["a"], "tried, to 21 s");
+        desk.resume();
+        desk.tick();
+        assert!(desk.listed().is_empty(), "at 18 s");
+        desk.now = 19_000;
+        desk.tick();
+        assert_eq!(desk.listed(), ["a"], "at 20 s");
+    }
+
     /// A tick that read the rules before *Resume*, and hands its list over
     /// after: nothing of it is taken, and the next tick knows.
     #[test]
@@ -1912,7 +1973,7 @@ pub(crate) mod tests {
         let under_way = desk.under_way();
         let epoch = desk.engine.overlays().epoch();
         let ticked = desk.tick_from(epoch, |automations, engine| {
-            automations.end_all(engine, KEYBOARD, under_way.clone(), 2_000);
+            automations.end_all(engine, KEYBOARD, under_way.clone());
         });
         assert!(ticked.late);
         assert!(desk.overlays().is_empty());
@@ -2071,8 +2132,7 @@ pub(crate) mod tests {
     /// and gives way to a rule that starts meanwhile.
     #[test]
     fn a_dismissed_run_stays_dismissed_while_it_continues() {
-        let mut dismissed =
-            HashMap::from([((KEYBOARD, "steady".to_string()), dismissal(500, 1_000))]);
+        let mut dismissed = HashMap::from([(run("steady"), 1_000)]);
 
         let answer = interrupting(
             vec![
@@ -2082,11 +2142,7 @@ pub(crate) mod tests {
             &mut dismissed,
         );
         assert_eq!(answer, Some("rain".into()));
-        assert_eq!(
-            dismissed[&(KEYBOARD, "steady".to_string())],
-            dismissal(500, 2_000),
-            "pushed on"
-        );
+        assert_eq!(dismissed[&run("steady")], 2_000, "pushed on");
 
         // After a gap, the rule comes back, and its dismissal is gone.
         let answer = interrupting(vec![occurrence("steady", 60_000, 61_000)], &mut dismissed);
@@ -2097,8 +2153,7 @@ pub(crate) mod tests {
     /// Resume on the hourly clock dismisses this hour, not the next.
     #[test]
     fn a_dismissed_hour_comes_back_the_next_hour() {
-        let mut dismissed =
-            HashMap::from([((KEYBOARD, "hourly".to_string()), dismissal(500, 10_000))]);
+        let mut dismissed = HashMap::from([(run("hourly"), 10_000)]);
         assert!(interrupting(vec![occurrence("hourly", 0, 10_000)], &mut dismissed).is_none());
         assert!(interrupting(
             vec![occurrence("hourly", 3_600_000, 3_610_000)],
@@ -2124,7 +2179,6 @@ pub(crate) mod tests {
             &mut tables,
             KEYBOARD,
             vec![hourly(1), night(0)],
-            HOUR,
         ));
         let dismissed = &mut tables.dismissed;
         assert!(interrupting(vec![hourly(1), night(0)], dismissed).is_none());
@@ -2159,7 +2213,6 @@ pub(crate) mod tests {
                 occurrence("hourly", 0, 10_000),
                 occurrence("steady", 5_000, 6_000),
             ],
-            5_500,
         );
         assert!(interrupting(
             vec![occurrence("steady", 6_000, 7_000)],

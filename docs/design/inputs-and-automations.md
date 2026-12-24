@@ -666,12 +666,15 @@ engine:
   on the device is dismissed**, found by asking the resolver at the gesture: a first
   version dismissed only the run on screen, and a lower rule under way took the
   device back at the next tick.
-  A *Try* made after the gesture is shown all the same, and the run stays
-  dismissed when the try ends (#456).
-- **What a rule shows is checked before anything stops for it.** Its effect is
-  loaded once apart, or its firmware effect looked up in the device's family. One
-  that cannot run leaves the device as it is, the rules below it included, and is
-  not tried again before the rule's next occurrence (#455).
+  A *Try* is a run of its own: made after the gesture, it is shown, and the
+  rule's run stays dismissed when it ends (#456).
+- **What a rule shows is loaded before anything stops for it.** Its effect loads
+  on the thread that will draw it, while what runs goes on; a firmware effect is
+  looked up in the device's family. One that does not load, or that the device
+  does not have, leaves the device as it is, the rules below it included. It is
+  not tried again before the rule's next occurrence, unless the rule changes
+  (#455). One that loads and then fails at every frame stops as any effect does,
+  and turns the lights off.
 - **Rules are raw JSON in the file, read one by one.** A broken rule stays as
   written and does nothing; saving from the tab refuses a new broken rule — an
   expression that is not cron typed in the advanced field — not one already there.
