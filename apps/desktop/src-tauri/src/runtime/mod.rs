@@ -6950,7 +6950,7 @@ mod tests {
         going(&frames, key);
         assert_eq!(desk.changes(), changes);
 
-        // Nothing else applies: the device is given back.
+        // Nothing else applies: the scheduler lets the device go.
         desk.effects.insert("unread", "not a module");
         desk.rules = vec![rule("effect", "unread".into())];
         desk.settle();
