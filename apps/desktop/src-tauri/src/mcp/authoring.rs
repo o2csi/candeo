@@ -317,8 +317,9 @@ fn refused_by(spec: &Value, value: &Value) -> Option<String> {
         }
         "text" => {
             // As the engine and the window read it (`textLimit`).
-            let declared = spec["maxLength"].as_u64().filter(|&n| n > 0);
-            let most = declared.unwrap_or(64).min(256);
+            let declared = spec["maxLength"].as_f64();
+            let whole = declared.filter(|n| *n > 0.0 && n.fract() == 0.0);
+            let most = whole.unwrap_or(64.0).min(256.0) as u64;
             let fits = value
                 .as_str()
                 .is_some_and(|v| v.chars().count() as u64 <= most);

@@ -1450,10 +1450,11 @@ const missingBuiltinNames = ref<string[]>([])
 /** The reading of the library asked for last: an earlier one, ending after it, shows nothing. */
 let reading = 0
 
-async function readLibrary(): Promise<void> {
+async function readLibrary(list = refreshLibrary): Promise<void> {
   const mine = ++reading
-  const [entries, missing] = await Promise.all([refreshLibrary(), missingBuiltins()])
-  if (mine === reading) library.value = entries
+  const [entries, missing] = await Promise.all([list(), missingBuiltins()])
+  if (mine !== reading) return
+  library.value = entries
   missingBuiltinNames.value = missing
 }
 
@@ -2842,12 +2843,7 @@ onMounted(async () => {
   // An effect an assistant saved shows without a refresh.
   void onLibraryChanged((part) => {
     if (part !== 'effects') return
-    const mine = ++reading
-    void relistLibrary()
-      .then((entries) => {
-        if (mine === reading) library.value = entries
-      })
-      .catch((e: unknown) => (listError.value = e))
+    void readLibrary(relistLibrary).catch((e: unknown) => (listError.value = e))
   })
     .then((stop) => {
       if (alive) unlistenLibrary = stop

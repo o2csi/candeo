@@ -191,7 +191,10 @@ fn bands(layout: &'static Layout) -> Vec<Vec<u16>> {
     (0..SAMPLES)
         .map(|k| {
             let start = k * lit.len() / SAMPLES;
-            let end = (k + 1) * lit.len() / SAMPLES;
+            // One light at least: with fewer lights than bands, some share one.
+            let end = ((k + 1) * lit.len() / SAMPLES)
+                .max(start + 1)
+                .min(lit.len());
             lit[start..end].iter().map(|&(_, index)| index).collect()
         })
         .collect()
@@ -247,6 +250,20 @@ mod tests {
             && c[1..]
                 .chars()
                 .all(|ch| ch.is_ascii_hexdigit() && !ch.is_ascii_uppercase())
+    }
+
+    /// A device of a few zones has fewer lights than a swatch has colours: a
+    /// band without a light would read as black.
+    #[test]
+    fn a_few_lights_show_their_colour() {
+        let few = *candeo_device::definition::builtin()
+            .iter()
+            .find(|l| l.lit_count() < SAMPLES)
+            .expect("a built-in device of a few zones");
+        let frame = [0, 90, 160].repeat(few.led_count());
+        assert_eq!(of_frames(&[(0, frame.clone())], few), ["#005aa0"]);
+        let frames = [0, 1, 2, 3].map(|at| (at, frame.clone()));
+        assert_eq!(of_frames(&frames, few), ["#005aa0"; SAMPLES]);
     }
 
     /// Every shipped effect must produce a complete swatch: that is the promise

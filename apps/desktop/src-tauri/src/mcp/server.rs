@@ -265,8 +265,9 @@ fn told(failure: &Failure) -> Failure {
             tracing::warn!("an assistant's call failed: {failure}");
             Failure::unexpected(LOGGED)
         }
+        // Its detail may quote a value of the settings: kept out of the log too.
         "settingsUnreadable" => {
-            tracing::warn!("an assistant's call failed: {failure}");
+            tracing::warn!("an assistant's call failed: settings.json cannot be read");
             Failure::new("settingsUnreadable")
                 .with("path", "settings.json")
                 .with("detail", LOGGED)
@@ -1384,11 +1385,7 @@ mod tests {
             device: DeviceRef,
             region: Option<&str>,
         ) -> Result<&'static Layout, Failure> {
-            // `find_layout` leaves out the devices of other machines.
-            let layout = candeo_device::definition::builtin()
-                .iter()
-                .find(|l| DeviceRef::of(l) == device)
-                .ok_or_else(|| Failure::new("noLayout").with("device", device))?;
+            let layout = super::super::domain::known(device)?;
             super::super::domain::lights(layout, region)
         }
         fn save_effect(&self, name: &str, source: &str) -> Result<SavedEffectView, Failure> {
@@ -1501,6 +1498,18 @@ mod tests {
             ContentBlock::Text(t) => t.text.clone(),
             other => panic!("not text: {other:?}"),
         }
+    }
+
+    /// The device a preview names is taken back by the tools: one built in for
+    /// another machine too, which `layouts()` leaves out there.
+    #[test]
+    fn every_built_in_device_is_known() {
+        for layout in candeo_device::definition::builtin() {
+            let found = super::super::domain::known(DeviceRef::of(layout)).unwrap();
+            assert_eq!(found.name, layout.name);
+        }
+        let nobody = DeviceRef { vid: 1, pid: 1 };
+        assert!(super::super::domain::known(nobody).is_err());
     }
 
     /// A disk that fails names a file, and a path stays on the computer.

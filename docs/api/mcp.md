@@ -123,9 +123,10 @@ lights anything.
   `step` is `size`, `syntax`, `unsupported`, `import`, `load` or `render`; the
   line and column count from 1 in the TypeScript, in UTF-16 units, and are absent
   when the problem has no place there. Types are not checked.
-- **Without a `device`**, the effect runs on the default layout, or on a built-in
-  device it is for when it is not for a keyboard: `device`, in a preview's
-  answer, says which. One that suits no device, or not the one given, has a
+- **Without a `device`**, the effect runs on the default layout or, when it is not
+  for a keyboard, on the first device it is for: one known here, otherwise one
+  built in for another computer. `device`, in a preview's answer, says which, and
+  the other tools take it. One that suits no device, or not the one given, has a
   diagnostic instead of frames.
 - **`bindings`** name what a setting follows: `signal:<name>`; `sound:volume`,
   `beat`, `bass`, `mids`, `highs` or `tone`; `system:cpu`, `memory`, `gpu`,

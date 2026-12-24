@@ -76,6 +76,15 @@ pub(super) fn entry(store: &storage::Store, id: &str) -> Result<storage::EffectE
         .ok_or_else(|| Failure::new("effectNotFound").with("name", id))
 }
 
+/// A device's layout, one built in for another machine included: a preview runs
+/// on such a device when the effect suits none here, and names it.
+pub(super) fn known(device: DeviceRef) -> Result<&'static Layout, Failure> {
+    crate::find_layout(device).or_else(|unknown| {
+        let mut builtin = candeo_device::definition::builtin().iter().copied();
+        builtin.find(|l| DeviceRef::of(l) == device).ok_or(unknown)
+    })
+}
+
 /// A device's lights, or one region's.
 pub(super) fn lights(
     layout: &'static Layout,
@@ -115,7 +124,8 @@ impl Domain for AppDomain {
     fn layout(&self, device: Option<DeviceRef>) -> Result<LayoutView, Failure> {
         let layout = match device {
             None => LayoutInfo::from(crate::default_layout()),
-            Some(device) => crate::get_layout(self.0.state::<AppState>(), device)?,
+            Some(device) => crate::get_layout(self.0.state::<AppState>(), device)
+                .or_else(|_| known(device).map(LayoutInfo::from))?,
         };
         Ok(layout.into())
     }
@@ -159,7 +169,7 @@ impl Domain for AppDomain {
     fn target(&self, device: DeviceRef, region: Option<&str>) -> Result<&'static Layout, Failure> {
         let state = self.0.state::<AppState>();
         let layout = crate::with_keyboard(&state, device, |kb| Ok(kb.layout()))
-            .or_else(|_| crate::find_layout(device))?;
+            .or_else(|_| known(device))?;
         lights(layout, region)
     }
 
