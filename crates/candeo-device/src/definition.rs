@@ -546,6 +546,11 @@ impl Lighting for Template {
             .map_or(Duration::ZERO, |at| gap.saturating_sub(at.elapsed()))
     }
 
+    fn forget_frame(&self) {
+        let mut last = self.last.lock().expect("no panic holds this lock");
+        last.0.clear();
+    }
+
     fn frame(&self, layout: &Layout, frame: &[Rgb]) -> Vec<Outgoing> {
         if let Some((gap, skip_unchanged)) = self.pace {
             let (sent, when) = &mut *self.last.lock().expect("no panic holds this lock");
@@ -1533,6 +1538,19 @@ mod tests {
             layout.lighting.frame(&layout, &blue).is_empty(),
             "within 100 ms"
         );
+    }
+
+    /// A device plugged back in shows its own lights: the frame it had before
+    /// is sent again.
+    #[test]
+    fn a_forgotten_frame_is_sent_again() {
+        let (layout, _, _) = parse(ZONES).unwrap();
+        let red = [Rgb::new(255, 0, 0); 3];
+        assert!(!layout.lighting.frame(&layout, &red).is_empty());
+        std::thread::sleep(layout.lighting.frame_wait());
+        assert!(layout.lighting.frame(&layout, &red).is_empty());
+        layout.lighting.forget_frame();
+        assert!(!layout.lighting.frame(&layout, &red).is_empty());
     }
 
     /// `write` sends every report of the file the way most makers' software

@@ -61,6 +61,11 @@ pub trait Lighting: Sync {
         Duration::ZERO
     }
 
+    /// Forgets the last frame, for a family that does not send the same one
+    /// twice: the device was just opened, or did not get it, and shows
+    /// something else.
+    fn forget_frame(&self) {}
+
     /// The reports taking the lights back from the firmware, sent once when a
     /// host effect starts on the device: a firmware animation otherwise goes on
     /// redrawing over every frame. None where a frame already does it — the

@@ -94,6 +94,9 @@ impl Keyboard {
             })?;
 
         let device = info.open_device(api)?;
+        // The layout outlives the device: unplugged and back, it shows its own
+        // lights, not the last frame it was sent.
+        layout.lighting.forget_frame();
         // What a device is asked on opening belongs to its family: a command of
         // another maker's protocol is a guess, not a question.
         Ok(layout
@@ -223,7 +226,11 @@ impl Keyboard {
     }
 
     fn send_frame(&self, reports: &[Outgoing]) -> Result<(), Error> {
-        reports.iter().try_for_each(|report| self.send(report))
+        let sent = reports.iter().try_for_each(|report| self.send(report));
+        if sent.is_err() {
+            self.layout.lighting.forget_frame();
+        }
+        sent
     }
 }
 
