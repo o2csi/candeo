@@ -1522,6 +1522,17 @@ impl Settings {
                 effect.clone_from(name);
             }
         }
+        // Read as [`Self::lights_up`] does: a rule stays as the file has it.
+        for rule in &mut self.rules {
+            for part in ["show", "layer"] {
+                let effect = rule.get_mut(part).and_then(|p| p.get_mut("effect"));
+                if let Some(effect) = effect {
+                    if let Some(name) = effect.as_str().and_then(|e| renames.get(e)) {
+                        *effect = name.as_str().into();
+                    }
+                }
+            }
+        }
         self.number_twin_presets();
     }
 }
@@ -6022,6 +6033,28 @@ mod tests {
 
         // Nothing refers to it: the file has no reason to be rewritten.
         assert!(!settings.rename_effect("Absent", "Ailleurs"));
+    }
+
+    /// What a rule shows or draws follows too, and nothing else of it changes,
+    /// a rule that cannot be read included (#481).
+    #[test]
+    fn renaming_an_effect_reaches_the_rules() {
+        let rules = |effect: &str| {
+            vec![
+                serde_json::json!({ "id": "a", "name": "user:Onde",
+                    "show": { "effect": effect, "params": { "speed": 3 } } }),
+                serde_json::json!({ "id": "b", "show": null,
+                    "layer": { "effect": effect, "opacity": 40 } }),
+                serde_json::json!({ "id": "c", "show": { "effect": "user:Autre" } }),
+                serde_json::json!("broken"),
+            ]
+        };
+        let mut settings = Settings {
+            rules: rules("user:Onde"),
+            ..Settings::default()
+        };
+        assert!(settings.rename_effect("user:Onde", "user:Vague"));
+        assert_eq!(settings.rules, rules("user:Vague"));
     }
 
     /// Effect parameters go out in camelCase like the rest of the DTOs.
