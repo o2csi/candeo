@@ -113,6 +113,14 @@ pub enum Cause {
 }
 
 impl Cause {
+    /// Follows a renamed effect: it names a rule nobody named.
+    pub fn rename(&mut self, from: &str, to: &str) {
+        match self {
+            Self::Rule { effect, .. } if effect == from => to.clone_into(effect),
+            _ => {}
+        }
+    }
+
     /// The same rule, once what it shows ends.
     pub fn over(&self) -> Self {
         match self {
@@ -316,7 +324,7 @@ mod tests {
         );
     }
 
-    /// Up to two seconds, and not when the clock was set back in between.
+    /// Less than two seconds later, and not when the clock was set back in between.
     #[test]
     fn an_effect_replaces_the_one_stopped_within_two_seconds() {
         for (at, lines) in [(1_999, 1), (2_000, 2), (-1, 2)] {

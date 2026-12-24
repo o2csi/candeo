@@ -890,6 +890,9 @@ impl Tables {
         for noted in self.noted.values_mut().filter(|n| n.effect == from) {
             to.clone_into(&mut noted.effect);
         }
+        let layers = self.noted.values_mut().map(|n| &mut n.cause);
+        let shows = self.running.values_mut().map(|r| &mut r.cause);
+        layers.chain(shows).for_each(|c| c.rename(from, to));
     }
 
     /// The rules' layers listed no more since this was last asked. One under a
@@ -1921,6 +1924,17 @@ pub(crate) mod tests {
         assert_eq!(told(&mut desk), []);
         desk.overlays()[0].draw();
         assert_eq!(told(&mut desk), []);
+
+        // The rule too goes by the new name, when it has none of its own.
+        desk.signals.remove("a");
+        desk.tick();
+        let ended = Cause::Rule {
+            part: Part::Ended,
+            name: "a".into(),
+            effect: "other".into(),
+            signal: None,
+        };
+        assert_eq!(desk.told, [(KEYBOARD, removed("other"), ended)]);
     }
 
     /// A rule tried goes above all of them: the layers it hides are not gone,

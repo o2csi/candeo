@@ -670,6 +670,7 @@ engine:
     changed, turned off or deleted. The scheduler sees only that it is no longer
     under way; guessing who ended it named the wrong one. *Resume* is *You*, since
     the gesture says so itself. So is *Try*, which names no signal.
+    When another rule takes the device at once, its own line says it all.
 
 ### 3.6 What the implementation decided
 
