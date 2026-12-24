@@ -450,7 +450,7 @@ dependencies = [
 
 [[package]]
 name = "candeo-desktop"
-version = "0.22.1"
+version = "0.23.0"
 dependencies = [
  "candeo-compiler",
  "candeo-device",
@@ -489,7 +489,7 @@ dependencies = [
 
 [[package]]
 name = "candeo-device"
-version = "0.22.1"
+version = "0.23.0"
 dependencies = [
  "candeo-protocol",
  "hidapi",
@@ -512,7 +512,7 @@ dependencies = [
 
 [[package]]
 name = "candeo-protocol"
-version = "0.22.1"
+version = "0.23.0"
 
 [[package]]
 name = "cargo-platform"
