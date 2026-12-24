@@ -6849,9 +6849,21 @@ mod tests {
         assert_eq!(desk.changes(), 1);
 
         // Corrected while its signal lasts, it takes over.
-        desk.rules[0] = shows("broken", "clocks", KEYBOARD);
+        desk.effects.insert("fill", FILL);
+        desk.rules[0] = shows("broken", "fill", KEYBOARD);
         desk.settle();
         assert_eq!(desk.interrupted_by(), Some("broken".into()));
+        wait_for("not taken over", || {
+            colour(&out, key_at(0x01)) == Rgb::new(0, 0, 255)
+        });
+
+        // Broken again while it is shown, it ends: what it showed is not it.
+        desk.rules[0] = shows("broken", "broken", KEYBOARD);
+        desk.settle();
+        assert_eq!(desk.interrupted_by(), Some("works".into()));
+        frames_since(&out);
+        desk.next();
+        going(&frames_since(&out), key_at(0x01));
         desk.engine.stop(KEYBOARD);
     }
 
@@ -6881,6 +6893,68 @@ mod tests {
         desk.hold("broken", desk.now);
         desk.settle();
         assert_eq!(desk.interrupted_by(), Some("broken".into()));
+        desk.engine.stop(KEYBOARD);
+    }
+
+    /// Anything that changes in what a rule shows is drawn from the next tick,
+    /// and nothing else starts it again.
+    #[test]
+    fn what_a_rule_shows_changes_only_when_the_rule_does() {
+        let out = Arc::new(Output::default());
+        let key = key_at(0x11);
+        let rule = |field: &str, value: serde_json::Value| {
+            let mut show = serde_json::json!({ "effect": "paints", "params": { "r": 200 } });
+            show[field] = value;
+            held("a", serde_json::json!({ "show": show }))
+        };
+        let original = || rule("effect", "paints".into());
+        let mut desk = acting(KEYBOARD, |_| Some(layout()), vec![original()], &out);
+        desk.effects.insert("fill", FILL);
+        let level = serde_json::json!({ "level": 50 });
+        let now = wall_clock_ms() as i64;
+        let signals = desk.engine.signals();
+        signals.lock().unwrap().apply(&level, None, now).unwrap();
+
+        for (field, value, drawn) in [
+            ("effect", "fill".into(), Rgb::new(0, 0, 255)),
+            ("params", serde_json::json!({ "r": 90 }), Rgb::new(90, 0, 0)),
+            (
+                "bindings",
+                serde_json::json!({ "r": "signal:level" }),
+                Rgb::new(50, 0, 0),
+            ),
+        ] {
+            desk.rules = vec![original()];
+            desk.next();
+            wait_for("the rule as it was", || {
+                colour(&out, key) == Rgb::new(200, 0, 0)
+            });
+            desk.rules = vec![rule(field, value)];
+            desk.next();
+            wait_for(&format!("another {field} not drawn"), || {
+                colour(&out, key) == drawn
+            });
+        }
+
+        desk.rules = vec![rule("effect", "clocks".into())];
+        desk.next();
+        let changes = desk.changes();
+        // From before the try to after it.
+        out.first.lock().unwrap().clear();
+        let mut frames = frames_since(&out);
+        desk.try_rule("a");
+        for _ in 0..7 {
+            desk.next();
+        }
+        frames.extend(frames_since(&out));
+        going(&frames, key);
+        assert_eq!(desk.changes(), changes);
+
+        // Nothing else applies: the scheduler lets the device go.
+        desk.effects.insert("unread", "not a module");
+        desk.rules = vec![rule("effect", "unread".into())];
+        desk.settle();
+        assert_eq!(desk.interrupted_by(), None);
         desk.engine.stop(KEYBOARD);
     }
 

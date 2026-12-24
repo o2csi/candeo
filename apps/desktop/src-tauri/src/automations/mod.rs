@@ -130,8 +130,15 @@ struct Tables {
     /// The occurrence of each layer waiting for its effect to be readable, or
     /// compiled, as the log last said it: not again at every tick.
     unread: HashMap<(DeviceRef, String), Occurrence>,
-    /// What the window was last told of the overlays.
-    told: HashMap<DeviceRef, Vec<OverlayStatus>>,
+    /// What the window was last told of the rules.
+    told: Told,
+}
+
+/// What the window shows of the rules, per device.
+#[derive(Default, PartialEq)]
+struct Told {
+    interruptions: HashMap<DeviceRef, InterruptionStatus>,
+    overlays: HashMap<DeviceRef, Vec<OverlayStatus>>,
 }
 
 /// What a gesture dismisses: a rule's run on a device, or a try of it, which
@@ -461,11 +468,8 @@ impl Automations {
             .iter()
             .find(|l| l.occurrence.rule == occurrence.rule && l.occurrence.what == occurrence.what)
             .filter(|l| continues(occurrence.since, l.occurrence.until));
-        // A try is another occurrence, not the next one of the run.
-        let continued = same.is_some_and(|same| {
-            let (before, after) = (&same.occurrence, &occurrence);
-            before.tried == after.tried && (same.continued || after.since > before.since)
-        });
+        let continued =
+            same.is_some_and(|same| goes_on(&same.occurrence, same.continued, &occurrence));
         if let Some(same) = same {
             if !same.failed() {
                 return Ok(Listed {
@@ -571,6 +575,18 @@ fn continues(since: i64, until: i64) -> bool {
     since <= until + CHAIN_MS
 }
 
+/// Whether the end of a run is unknown once `after` comes after `before`, whose
+/// own was if `continued`. A try is no part of the rule's run, nor of another
+/// try: it has its end. So has what follows an occurrence with none, its rule
+/// turned from *while a signal holds* to a time, and the same occurrence with
+/// another end, its rule changed meanwhile.
+fn goes_on(before: &Occurrence, continued: bool, after: &Occurrence) -> bool {
+    let timed = |o: &Occurrence| !o.tried && !o.open;
+    timed(before)
+        && timed(after)
+        && (after.since > before.since || (continued && after.until == before.until))
+}
+
 /// What the occurrences under way ask of a device: the first with a `show`
 /// interrupts it, and the layers listed before that one are drawn over it, or
 /// all of them when none interrupts. Each rule counts once, at its first place;
@@ -616,21 +632,20 @@ fn choose(
 
 /// What changes on a device, given what runs there and what should.
 ///
-/// An occurrence of the running rule that continues its run changes nothing but
-/// the run's end: that is what keeps "every second for a second" from restarting
-/// its effect every second.
+/// An occurrence of the running rule that continues its run, and shows the same,
+/// changes nothing but the run's end: that is what keeps "every second for a
+/// second" from restarting its effect every second. A rule changed meanwhile
+/// takes the device again, as it is now (#465).
 fn decide(current: Option<&mut Running>, answer: Option<Occurrence>) -> Option<Change> {
     match (current, answer) {
         (None, None) => None,
         (Some(running), Some(answer))
             if running.interruption.rule == answer.rule
+                && running.interruption.what == answer.what
                 && continues(answer.since, running.interruption.until) =>
         {
-            if answer.since > running.interruption.since {
-                running.continued = true;
-            }
-            running.interruption.until = running.interruption.until.max(answer.until);
-            running.interruption.tried = answer.tried;
+            running.continued = goes_on(&running.interruption, running.continued, &answer);
+            running.interruption = answer;
             None
         }
         (_, Some(answer)) => Some(Change::Interrupt(Box::new(answer))),
@@ -676,7 +691,11 @@ impl Tables {
                 let answer = choose(under_way, device, &mut self.dismissed, |layer| {
                     layout(device).is_some_and(|l| layer.mask().resolve(l, None).is_ok())
                 });
-                let change = decide(self.running.get_mut(&device), answer.interruption);
+                let running = self.running.get_mut(&device);
+                let change = decide(running, answer.interruption);
+                if let (None, Some(running)) = (&change, self.running.get_mut(&device)) {
+                    running.name = name_of(moment.rules, &running.interruption.rule);
+                }
                 (device, change, answer.overlays)
             })
             .collect()
@@ -757,11 +776,15 @@ impl Tables {
             .collect()
     }
 
-    /// Whether what is shown of the overlays changed since it was last asked.
+    /// Whether what is shown of the rules changed since it was last asked.
     fn tell(&mut self, engine: &Engine) -> bool {
-        let overlays = self.overlays(engine);
-        let changed = overlays != self.told;
-        self.told = overlays;
+        let running = self.running.iter();
+        let told = Told {
+            interruptions: running.map(|(d, r)| (*d, r.status())).collect(),
+            overlays: self.overlays(engine),
+        };
+        let changed = told != self.told;
+        self.told = told;
         changed
     }
 
@@ -1476,8 +1499,8 @@ pub(crate) mod tests {
                         };
                         let start = crate::runtime::EffectStart {
                             effect_id: show.effect.clone(),
-                            js: effects[&*show.effect].into(),
-                            params: "{}".into(),
+                            js: effects.get(&*show.effect).copied().unwrap_or(PAINTS).into(),
+                            params: serde_json::to_string(&show.params).unwrap(),
                             bindings: show.bindings.clone(),
                         };
                         let layout = layout(device).expect("a layout");
@@ -1496,7 +1519,7 @@ pub(crate) mod tests {
                             Change::Interrupt(occurrence) => {
                                 let running = Running {
                                     interruption: (**occurrence).clone(),
-                                    name: String::new(),
+                                    name: name_of(rules, &occurrence.rule),
                                     resting: Resting::Applied,
                                     continued: false,
                                 };
@@ -1826,8 +1849,7 @@ pub(crate) mod tests {
     }
 
     /// Turned from a layer to a `show` and back while its signal is held: it
-    /// interrupts, then draws over what the person has. A `show` edited under
-    /// way goes on as it was.
+    /// interrupts, then draws over what the person has.
     #[test]
     fn a_rule_turned_to_the_other_branch_follows_at_the_next_tick() {
         let mut desk = Desk::new(vec![drawing("a")]);
@@ -1838,13 +1860,6 @@ pub(crate) mod tests {
         desk.tick();
         assert!(desk.listed().is_empty());
         assert_eq!(desk.interrupted_by(), Some("a".into()));
-
-        desk.rules = vec![held(
-            "a",
-            serde_json::json!({ "show": { "effect": "other" } }),
-        )];
-        assert_eq!(desk.tick(), Ticked::default());
-        assert_eq!(desk.acted.len(), 1, "edited, it goes on as it was");
 
         desk.rules = vec![drawing("a")];
         desk.tick();
@@ -2000,6 +2015,160 @@ pub(crate) mod tests {
         desk.now = 79_500;
         desk.tick();
         assert_eq!(desk.interrupted_by(), Some("a".into()), "at 80.5 s");
+    }
+
+    /// [`showing`], another effect.
+    fn showing_other(id: &str) -> Rule {
+        held(id, serde_json::json!({ "show": { "effect": "other" } }))
+    }
+
+    /// A rule changed while its effect interrupts the device shows the new one
+    /// at the next tick, once, and still gives the device back at its end.
+    #[test]
+    fn a_rule_changed_while_shown_shows_what_it_is_now() {
+        let mut desk = Desk::new(vec![showing("a")]);
+        desk.tick();
+        desk.tick();
+        assert_eq!(desk.changes(), 1, "unchanged, it goes on");
+
+        desk.rules = vec![showing_other("a")];
+        assert!(desk.tick().changed);
+        desk.tick();
+        assert_eq!(desk.changes(), 2);
+        assert_eq!(desk.status().interruption.unwrap().effect, "other");
+
+        let mut settings = showing_other("a");
+        let show = settings.show.as_mut().unwrap();
+        show.params.insert("r".into(), 255.into());
+        desk.rules = vec![settings];
+        desk.tick();
+        assert_eq!(desk.changes(), 3, "another setting of the same effect");
+
+        desk.rules[0].name = "renamed".into();
+        assert!(desk.tick().changed);
+        assert_eq!(desk.status().interruption.unwrap().name, "renamed");
+        assert_eq!(desk.changes(), 3, "its name is not what it shows");
+
+        desk.signals.clear();
+        desk.tick();
+        assert_eq!(desk.acted.last(), Some(&Change::GiveBack));
+    }
+
+    /// A rule turned, while shown, from *as long as its signal holds* to five
+    /// seconds from each receipt says when it ends from then on.
+    #[test]
+    fn a_rule_given_an_end_while_shown_says_it() {
+        let mut desk = Desk::new(vec![showing("a")]);
+        desk.tick();
+        desk.signals.get_mut("a").unwrap().received = 2_500;
+        let when = serde_json::json!({
+            "kind": "signal", "name": "a", "equals": "", "hold": false
+        });
+        let show = serde_json::json!({ "show": { "effect": "paints" }, "when": when });
+        desk.rules = vec![held("a", show)];
+        assert!(desk.tick().changed);
+        assert_eq!(desk.status().interruption.unwrap().until, Some(7_500));
+        assert_eq!(desk.changes(), 1);
+
+        // A layer too.
+        let mut desk = Desk::new(vec![drawing("a")]);
+        desk.tick();
+        let drawn = desk.overlays();
+        desk.signals.get_mut("a").unwrap().received = 1_500;
+        desk.rules[0].when = serde_json::from_value(when).unwrap();
+        assert!(desk.tick().changed);
+        assert_eq!(desk.status().overlays[0].until, Some(6_500));
+        assert!(Arc::ptr_eq(&drawn[0], &desk.overlays()[0]));
+    }
+
+    /// A try during the rule's own run, then that run again: the effect goes on,
+    /// and the end shown is that of the one on screen, which the window hears of.
+    #[test]
+    fn a_try_and_the_run_it_is_made_during_each_say_their_end() {
+        let mut desk = Desk::new(vec![showing("a")]);
+        desk.tick();
+        let until = |desk: &Desk| desk.status().interruption.unwrap().until;
+        assert_eq!(until(&desk), None, "while its signal is held");
+        assert!(!desk.tick().changed, "nothing to tell while it lasts");
+
+        desk.try_rule("a");
+        assert!(desk.tick().changed);
+        assert_eq!(until(&desk), Some(8_000), "five seconds from 3 s");
+        assert!(!desk.tick().changed);
+
+        desk.try_rule("a");
+        assert!(desk.tick().changed);
+        assert_eq!(until(&desk), Some(10_000), "tried again at 5 s");
+
+        desk.now = 9_500;
+        assert!(desk.tick().changed);
+        assert_eq!(until(&desk), None, "the try is over");
+        assert_eq!(desk.changes(), 1);
+
+        // A layer says the same.
+        let mut desk = Desk::new(vec![drawing("a")]);
+        for end in [6_000, 7_000] {
+            desk.try_rule("a");
+            desk.tick();
+            assert_eq!(desk.status().overlays[0].until, Some(end));
+        }
+    }
+
+    /// Every fifteen seconds for fifteen: one run, with no end announced once it
+    /// goes on, until a change to the rule moves it. After a try, the occurrence
+    /// it comes back to has one. The window hears of each, and nothing restarts,
+    /// a layer included.
+    #[test]
+    fn a_rule_by_the_clock_says_its_end_as_it_is_now() {
+        for (kind, changes) in [("show", 1), ("layer", 0)] {
+            let lasting = |seconds: u32| {
+                let mut rule = held(
+                    "a",
+                    serde_json::json!({
+                        kind: { "effect": "paints" }, "for": { "seconds": seconds },
+                    }),
+                );
+                rule.when = resolver::Trigger::Cron {
+                    expr: "*/15 * * * * *".into(),
+                };
+                rule
+            };
+            let mut desk = Desk::new(vec![lasting(15)]);
+            let mut told = None;
+            let mut until_at = |desk: &mut Desk, now: i64| {
+                desk.now = now - 1_000;
+                let changed = desk.tick().changed;
+                let status = desk.status();
+                let until = match status.interruption {
+                    Some(interruption) => interruption.until,
+                    None => status.overlays[0].until,
+                };
+                assert_eq!(changed, told != Some(until), "{kind} at {now}");
+                told = Some(until);
+                until
+            };
+            assert_eq!(until_at(&mut desk, 60_000), Some(75_000), "{kind}");
+            let drawn = desk.overlays();
+            assert_eq!(until_at(&mut desk, 75_000), None, "{kind}");
+            assert_eq!(until_at(&mut desk, 76_000), None, "{kind}");
+            desk.rules = vec![lasting(10)];
+            assert_eq!(until_at(&mut desk, 77_000), Some(85_000), "{kind}");
+            desk.rules = vec![lasting(15)];
+            assert_eq!(until_at(&mut desk, 78_000), Some(90_000), "{kind}");
+            assert_eq!(until_at(&mut desk, 90_000), None, "{kind}");
+            desk.rules = vec![lasting(20)];
+            assert_eq!(until_at(&mut desk, 91_000), Some(110_000), "{kind}");
+            desk.rules = vec![lasting(15)];
+            assert_eq!(until_at(&mut desk, 92_000), Some(105_000), "{kind}");
+            desk.try_rule("a");
+            assert_eq!(until_at(&mut desk, 93_000), Some(107_000), "{kind}");
+            assert_eq!(until_at(&mut desk, 107_000), Some(120_000), "{kind}");
+            assert_eq!(desk.changes(), changes, "{kind}");
+            assert_eq!(desk.overlays().len(), drawn.len(), "{kind}");
+            for (before, after) in drawn.iter().zip(desk.overlays()) {
+                assert!(Arc::ptr_eq(before, &after));
+            }
+        }
     }
 
     /// *Resume* while a rule is both under way and tried ends the two.
