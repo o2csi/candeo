@@ -1,2 +1,2 @@
-en: The settings no longer keep a keyboard's serial number, only a fingerprint of it, as the privacy policy says.
-fr: Les réglages ne gardent plus le numéro de série d'un clavier, seulement son empreinte, comme le dit la politique de confidentialité.
+en: The settings keep a fingerprint of a keyboard's serial number, no longer the number.
+fr: Les réglages gardent une empreinte du numéro de série d'un clavier, plus le numéro.
