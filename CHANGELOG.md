@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.24.0](https://github.com/o2csi/candeo/compare/v0.23.1...v0.24.0) (2026-12-24)
+
+
+### Features
+
+* **effects:** add Gauge, a value as a bar across the keys ([c57663c](https://github.com/o2csi/candeo/commit/c57663c993c34158ff6309088898b4e7e6206b01))
+* **mcp:** let an assistant check, preview and save effects ([04f9aa1](https://github.com/o2csi/candeo/commit/04f9aa13c6bbcb947df7a6c85bfef1c959a79066))
+
+
+### Bug Fixes
+
+* **mcp:** an effect added never lights up on its own ([5146237](https://github.com/o2csi/candeo/commit/5146237555bb1b1eb8770bc3ccf3aa7946871033))
+* **mcp:** assistants connect when Candeo runs as administrator ([726b12f](https://github.com/o2csi/candeo/commit/726b12f5a42d6a05d4b45f689493edecb5de9c6c))
+* **mcp:** effects for zones are previewed and saved on any PC ([7513e4d](https://github.com/o2csi/candeo/commit/7513e4d5c4523b783695ec16987eeaba61047513))
+* **mcp:** the device a preview names is taken by every tool ([2837453](https://github.com/o2csi/candeo/commit/283745353a24a5b0c4d91576952cf0265b3200b8))
+
+
+### Documentation
+
+* **effects:** say how Gauge follows a sound and hides under cover ([c021582](https://github.com/o2csi/candeo/commit/c021582bb7e18615d6ed791c48e17f45f4eeede8))
+* present the effects written with an assistant ([ea68ba4](https://github.com/o2csi/candeo/commit/ea68ba4ae5dc50164bcd04cac91a7d4f7d925d01))
+
 ## [0.23.1](https://github.com/o2csi/candeo/compare/v0.23.0...v0.23.1) (2026-12-24)
 
 
