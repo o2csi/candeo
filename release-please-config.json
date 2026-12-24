@@ -20,7 +20,7 @@
         {
           "type": "toml",
           "path": "Cargo.lock",
-          "jsonpath": "$.package[?(@.name.value=='candeo-desktop' || @.name.value=='candeo-device' || @.name.value=='candeo-protocol')].version"
+          "jsonpath": "$.package[?(@.name.value=='candeo-compiler' || @.name.value=='candeo-desktop' || @.name.value=='candeo-device' || @.name.value=='candeo-openrgb' || @.name.value=='candeo-protocol')].version"
         }
       ]
     }

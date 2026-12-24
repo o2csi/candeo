@@ -26,9 +26,10 @@ For maintainers. Installing is in the README.
 
 One version for the whole application, in `package.json`,
 `apps/desktop/package.json`, `packages/effects-api/package.json`,
-`tauri.conf.json`, the workspace `Cargo.toml`, and the three workspace crates in
+`tauri.conf.json`, the workspace `Cargo.toml`, and every workspace crate in
 `Cargo.lock`. release-please updates all of them; `release.yml` refuses to build
-when one disagrees with the tag.
+when one disagrees with the tag. A new crate is added to the `Cargo.lock` line of
+`release-please-config.json`; `pnpm test:packaging` fails until it is.
 
 ## What `release.yml` guarantees
 

@@ -442,7 +442,7 @@ dependencies = [
 
 [[package]]
 name = "candeo-compiler"
-version = "0.22.1"
+version = "0.23.0"
 dependencies = [
  "oxc",
  "oxc_sourcemap",
@@ -501,7 +501,7 @@ dependencies = [
 
 [[package]]
 name = "candeo-openrgb"
-version = "0.22.1"
+version = "0.23.0"
 dependencies = [
  "libc",
  "serde_json",
