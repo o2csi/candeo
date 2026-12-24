@@ -12,7 +12,7 @@
 import { computed, nextTick, ref } from 'vue'
 
 import type { KeyInfo, OutlinePart } from '../api/types'
-import { sameSelection, type Selection, type StackRowView } from '../composables/layers'
+import { canMove, sameSelection, type Selection, type StackRowView } from '../composables/layers'
 import { t } from '../i18n'
 import LayerRow from './LayerRow.vue'
 
@@ -49,7 +49,11 @@ const emit = defineEmits<{
 const root = ref<HTMLElement | null>(null)
 const dragging = ref<string | null>(null)
 
-const layerCount = () => props.rows.filter((r) => r.kind === 'layer').length
+const layers = computed(() => props.rows.filter((r): r is StackRowView => r.kind === 'layer'))
+const layerCount = () => layers.value.length
+
+/** Whether a layer can trade effects with the base: no fixed one from the base up to it. */
+const swaps = (layer: StackRowView) => props.baseSwappable && canMove(layers.value, 1, layer.position)
 
 function isSelected(selection: Selection): boolean {
   return sameSelection(selection, props.selection)
@@ -80,11 +84,8 @@ async function remove(id: string): Promise<void> {
 /** What `dragging` holds while the base is dragged: no layer id is empty. */
 const BASE_DRAG = ''
 
-/** The layer right above the base, the one its *Move up* trades with. */
-const bottomId = computed(() => {
-  const row = props.rows.find((r) => r.kind === 'layer' && r.position === 1)
-  return row?.kind === 'layer' ? row.id : null
-})
+/** The layer right above the base, the one its *Move up* trades with, when it can. */
+const bottomId = computed(() => layers.value.find((l) => l.position === 1 && swaps(l))?.id ?? null)
 
 /**
  * Layer `id` and the base trade effects; the row holding the effect that moved
@@ -104,16 +105,20 @@ async function swap(id: string, follow: 'base' | 'layer'): Promise<void> {
 function onDropBase(): void {
   const id = dragging.value
   dragging.value = null
-  if (id !== null && id !== BASE_DRAG && props.baseSwappable) void swap(id, 'base')
+  const layer = layers.value.find((l) => l.id === id)
+  if (layer && swaps(layer)) void swap(layer.id, 'base')
 }
 
-function onDrop(onto: string): void {
+function onDrop(onto: StackRowView): void {
   const id = dragging.value
   dragging.value = null
   if (id === BASE_DRAG) {
-    if (props.baseSwappable) void swap(onto, 'layer')
-  } else if (id !== null && id !== onto) {
-    emit('drop', id, onto)
+    if (swaps(onto)) void swap(onto.id, 'layer')
+    return
+  }
+  const layer = layers.value.find((l) => l.id === id)
+  if (layer && layer.id !== onto.id && canMove(layers.value, layer.position, onto.position)) {
+    emit('drop', layer.id, onto.id)
   }
 }
 </script>
@@ -145,7 +150,7 @@ function onDrop(onto: string): void {
           v-else
           :data-layer="row.id"
           @dragover.prevent
-          @drop.prevent="onDrop(row.id)"
+          @drop.prevent="onDrop(row)"
         >
           <LayerRow
             :name="row.name"
@@ -156,9 +161,9 @@ function onDrop(onto: string): void {
             :state="row.state"
             :pressed="isSelected({ kind: 'layer', id: row.id })"
             :label="t('layers.rowName', { effect: row.name, line: row.line, n: row.position, total: layerCount() })"
-            :can-up="row.position < layerCount()"
-            :can-down="row.position > 1 || baseSwappable"
-            :swaps-down="row.position === 1 && baseSwappable"
+            :can-up="canMove(layers, row.position, row.position + 1)"
+            :can-down="row.position > 1 ? canMove(layers, row.position, row.position - 1) : swaps(row)"
+            :swaps-down="row.position === 1 && swaps(row)"
             @select="emit('select', { kind: 'layer', id: row.id })"
             @up="move(row.id, 1, row.position)"
             @down="move(row.id, -1, row.position)"
@@ -179,7 +184,7 @@ function onDrop(onto: string): void {
           state="default"
           :pressed="isSelected({ kind: 'base' })"
           :label="t('layers.baseName', { effect: base.name })"
-          :can-up="baseSwappable && bottomId !== null"
+          :can-up="bottomId !== null"
           @select="emit('select', { kind: 'base' })"
           @up="bottomId !== null && swap(bottomId, 'layer')"
           @dragstart="dragging = BASE_DRAG"

@@ -66,7 +66,7 @@ use tauri_plugin_notification::NotificationExt;
 use candeo_device::{Inspection, Layout};
 
 use crate::language::Language;
-use crate::runtime::DeviceEngineStatus;
+use crate::runtime::{DeviceEngineStatus, EngineStatus};
 use crate::storage::{self, DeviceState, EffectEntry, EffectKind, EffectState};
 use crate::{i18n, journal, single_instance, AppState, DeviceRef};
 
@@ -442,7 +442,8 @@ fn device_submenus(app: &AppHandle, language: Language) -> Built<Vec<Submenu<Wry
     // keyboards are doing; ticking here an effect that is only being looked at
     // in the window would be the lie that issue #63 rejects. Nothing to filter —
     // `device_status` cannot return the preview.
-    let engine_status = app.state::<AppState>().engine.device_status();
+    let mut engine_status = app.state::<AppState>().engine.device_status();
+    crate::automations::annotate(app, &mut engine_status);
 
     controlled_devices(&settings, &app.state::<AppState>())
         .iter()
@@ -561,23 +562,13 @@ fn device_submenu(
         items.push(Box::new(inert_item(app, reason)?));
         items.push(Box::new(separator_item(app)?));
     }
-    // A rule interrupting the device comes first: it is what the device shows,
-    // and Resume is the gesture that ends it. No countdown — a menu does not
-    // update while it is open, and a figure frozen there would be wrong.
-    if let Some(interruption) = crate::automations::status(app, controlled.device) {
-        let rule = if interruption.name.is_empty() {
-            effect_label(&interruption.effect, library, language)
-        } else {
-            interruption.name
-        };
-        items.push(Box::new(inert_item(
-            app,
-            &i18n::t(
-                language,
-                "tray.interruptedBy",
-                &BTreeMap::from([("rule", rule)]),
-            ),
-        )?));
+    // What rules do comes first: it is what the device shows, and one Resume is
+    // the gesture that ends it all.
+    let rules = current.map_or_else(Vec::new, |s| rule_lines(s, library, language));
+    for line in &rules {
+        items.push(Box::new(inert_item(app, line)?));
+    }
+    if !rules.is_empty() {
         items.push(Box::new(item(
             app,
             &Action::Resume {
@@ -731,6 +722,33 @@ fn effect_items(
         }
     }
     Ok(())
+}
+
+/// What rules do to a device, a line each: the one interrupting it, then those
+/// drawing over it, the top one first. No countdown — a menu does not update
+/// while it is open, and a figure frozen there would be wrong.
+fn rule_lines(status: &EngineStatus, library: &[EffectEntry], language: Language) -> Vec<String> {
+    let line = |key: &str, name: &str, effect: &str| {
+        let rule = if name.is_empty() {
+            effect_label(effect, library, language)
+        } else {
+            name.to_owned()
+        };
+        i18n::t(language, key, &BTreeMap::from([("rule", rule)]))
+    };
+    let interruption = status
+        .interruption
+        .iter()
+        .map(|i| line("tray.interruptedBy", &i.name, &i.effect));
+    let overlays = status.overlays.iter().map(|o| {
+        let key = if o.drawn {
+            "effects.overlayDrawn"
+        } else {
+            "effects.overlayWaiting"
+        };
+        line(key, &o.name, &o.effect)
+    });
+    interruption.chain(overlays).collect()
 }
 
 /// How an effect a rule shows is named to a person: the library's name, or the
@@ -1153,6 +1171,45 @@ mod tests {
             running_layers(&[layer(true), layer(false)]),
             1,
             "a stopped one draws nothing"
+        );
+    }
+
+    /// Every rule at work on a device is named, by its effect without a name,
+    /// whether it interrupts, draws over or waits.
+    #[test]
+    fn the_rules_at_work_on_a_device_are_named() {
+        let overlay = |name: &str, drawn| crate::automations::OverlayStatus {
+            rule: "r".into(),
+            name: name.into(),
+            effect: crate::OFF.into(),
+            until: None,
+            drawn,
+        };
+        let mut status = EngineStatus::default();
+        let lines = |s: &EngineStatus, language| rule_lines(s, &[], language);
+        assert!(lines(&status, Language::En).is_empty());
+
+        status.overlays = vec![overlay("Match", true), overlay("", false)];
+        assert_eq!(
+            lines(&status, Language::En),
+            [
+                "Match adds a layer",
+                "Off waits for one of Candeo’s effects"
+            ]
+        );
+        status.interruption = Some(crate::automations::InterruptionStatus {
+            rule: "c".into(),
+            name: "Clock".into(),
+            effect: "shipped:Clock".into(),
+            until: None,
+        });
+        assert_eq!(
+            lines(&status, Language::Fr),
+            [
+                "Interrompu par Clock",
+                "Match ajoute un calque",
+                "Éteint attend un effet de Candeo"
+            ]
         );
     }
 

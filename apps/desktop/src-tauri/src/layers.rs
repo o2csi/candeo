@@ -1142,7 +1142,22 @@ struct Aim {
 
 impl Aim {
     fn of(app: &AppHandle, device: DeviceRef, region: Option<&str>) -> CmdResult<Self> {
-        let scope = crate::part_of(app, device, region, false)?;
+        Self::on(app, device, region, false)
+    }
+
+    /// A target nothing is written to: the whole of a split device is one too,
+    /// which a rule draws over (`docs/design/composition.md` §3.6).
+    fn looked_at(app: &AppHandle, device: DeviceRef, region: Option<&str>) -> CmdResult<Self> {
+        Self::on(app, device, region, true)
+    }
+
+    fn on(
+        app: &AppHandle,
+        device: DeviceRef,
+        region: Option<&str>,
+        whole_of_split: bool,
+    ) -> CmdResult<Self> {
+        let scope = crate::part_of(app, device, region, whole_of_split)?;
         Ok(Self {
             device,
             layout: crate::find_layout(device)?,
@@ -1400,7 +1415,7 @@ pub fn mask_choices(
     device: DeviceRef,
     region: Option<String>,
 ) -> CmdResult<MaskChoices> {
-    let aim = Aim::of(&app, device, region.as_deref())?;
+    let aim = Aim::looked_at(&app, device, region.as_deref())?;
     let settings = crate::storage::store(&app)?.read_settings()?;
     Ok(choices(&settings, aim.layout, aim.target))
 }
@@ -1414,7 +1429,7 @@ pub fn resolve_mask(
     region: Option<String>,
     mask: MaskRecord,
 ) -> CmdResult<Vec<u16>> {
-    let aim = Aim::of(&app, device, region.as_deref())?;
+    let aim = Aim::looked_at(&app, device, region.as_deref())?;
     let settings = crate::storage::store(&app)?.read_settings()?;
     Ok(positions(Some(&mask), &settings.saved_masks, aim.layout, aim.target).unwrap_or_default())
 }

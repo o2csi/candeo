@@ -10,6 +10,7 @@ import {
   cardKicker,
   cleanLook,
   cleanMask,
+  canMove,
   droppedOrder,
   freshId,
   inOrder,
@@ -231,6 +232,20 @@ describe('rows', () => {
     expect(droppedOrder([eq, red, { id: 'c', effect: 'x' }], 'c', 'a')).toEqual(['c', 'a', 'b'])
     expect(droppedOrder(stack, 'a', 'a')).toBeNull()
     expect(inOrder(stack, ['b', 'a']).map((l) => l.id)).toEqual(['b', 'a'])
+  })
+
+  it('moves no layer past one that keeps its place', () => {
+    const free = [1, 2, 3].map((position) => ({ position, fixed: false }))
+    expect([canMove(free, 1, 2), canMove(free, 3, 1), canMove(free, 1, 0), canMove(free, 3, 4)]).toEqual([
+      true,
+      true,
+      false,
+      false,
+    ])
+    const middle = free.map((l) => ({ ...l, fixed: l.position === 2 }))
+    expect([canMove(middle, 2, 3), canMove(middle, 1, 2), canMove(middle, 1, 3)]).toEqual([false, false, false])
+    const top = free.map((l) => ({ ...l, fixed: l.position === 3 }))
+    expect([canMove(top, 1, 2), canMove(top, 2, 3)]).toEqual([true, false])
   })
 
   it('trades effects with the base, the layer keeping its place, mask and look', () => {

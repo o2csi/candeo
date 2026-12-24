@@ -64,6 +64,8 @@
     "interruptedUntil": "{rule} — until {time}, then {applied}",
     "interruptedUntilAlone": "{rule} — until {time}",
     "interruptedOpen": "{rule} — until resumed",
+    "overlayDrawn": "{rule} adds a layer",
+    "overlayWaiting": "{rule} waits for one of Candeo’s effects",
     "resume": "Resume",
     "costs": {
       "host": "host loop · runs with the window closed",
@@ -216,6 +218,14 @@
       "hardware": "Hardware effect · approximate preview"
     },
     "solo": "Only this layer",
+    "rules": {
+      "title": "Added by your rules",
+      "drawn": "showing now",
+      "waiting": "waits for one of Candeo’s effects",
+      "idle": "not now",
+      "openGames": "Open in Games",
+      "openAutomations": "Open in Automations"
+    },
     "card": {
       "base": "Base",
       "baseHardware": "Base · hardware effect",
@@ -225,7 +235,8 @@
       "replacedBy": "Layer {n} of {total} · replaced by “{name}”",
       "choose": "Choose an effect",
       "chooseHint": "An effect or one of your layers, in the gallery.",
-      "saveLayer": "Save the layer…"
+      "saveLayer": "Save the layer…",
+      "duringMatch": "Show it during a match"
     },
     "look": {
       "title": "Mask and blend",
@@ -433,7 +444,7 @@
   },
   "automations": {
     "title": "Automations",
-    "lead": "A rule interrupts the effect applied on a device for a while, then gives it back.",
+    "lead": "A rule shows an effect for a while, over your lighting or in its place, then gives it back.",
     "pause": "Pause automations",
     "noDevice": "No controlled device: control one in Devices, then choose it in a rule.",
     "dragHint": "Drag to change the order",
@@ -808,6 +819,17 @@
       "cancel": "Cancel"
     }
   },
+  "place": {
+    "question": "My lighting",
+    "keep": "Keep my lighting underneath",
+    "replace": "Replace my lighting",
+    "where": "Where the effect shows",
+    "topKeys": "Function keys and number keys",
+    "byHand": "As set by hand",
+    "dark": "Nothing lights there on: {names}.",
+    "over": "over my lighting",
+    "inPlace": "in place of my lighting"
+  },
   "games": {
     "title": "Games",
     "lead": "What happens in your game, on your keyboard.",
@@ -832,6 +854,6 @@
     "unchanged": "Your lighting stays as it is during a match.",
     "useEffect": "Use its effect",
     "ruleName": "While playing {game}",
-    "ruleNote": "A rule, listed in Automations: your effect comes back after the match."
+    "ruleNote": "A rule, listed in Automations: your lighting comes back after the match."
   }
 }

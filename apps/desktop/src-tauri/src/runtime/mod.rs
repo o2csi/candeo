@@ -7763,6 +7763,88 @@ mod tests {
         );
     }
 
+    /// The games' bars over the user's lighting: ammunition or mana on the
+    /// function keys, health on the number keys, from the left, and no other
+    /// light touched. On every built-in keyboard having both groups, those whose
+    /// wiring puts a line of keys on several rows among them.
+    #[test]
+    fn the_game_effects_bars_sit_on_the_two_top_rows() {
+        const HEALTH: [u8; 3] = [32, 200, 64];
+        // As `place.ts` writes it.
+        const NUMBERS: [&str; 13] = [
+            "29", "02", "03", "04", "05", "06", "07", "08", "09", "0a", "0b", "0c", "0d",
+        ];
+        let games = [
+            ("Counter-Strike 2", "cs2.ammo", "cs2.health", [242, 163, 60]),
+            ("Dota 2", "dota2.mana", "dota2.health", [40, 110, 255]),
+        ];
+        let mask = Mask {
+            group: Some("functionRow".into()),
+            ..mask_keys(&NUMBERS)
+        };
+        let group = |device: &'static Layout, id: &str| {
+            candeo_device::groups::key_group(id)
+                .expect("a group")
+                .positions(device)
+        };
+        let shipped = candeo_device::definition::unverified();
+        let keyboards: Vec<&'static Layout> = candeo_device::definition::builtin()
+            .iter()
+            .chain(shipped.iter().map(|(_, layout)| layout))
+            .copied()
+            .filter(|l| !group(l, "functionRow").is_empty() && !group(l, "numberRow").is_empty())
+            .collect();
+        for name in ["Razer DeathStalker V2 Pro", "HyperX Alloy Origins"] {
+            assert!(keyboards.iter().any(|l| l.name == name), "{name}");
+        }
+        for device in keyboards {
+            let on = composition::masked(device, None, &mask).expect("a mask it has");
+            let len = device.led_count();
+            // The keys of a group from left to right.
+            let from_left = |id: &str| {
+                let positions = group(device, id);
+                let mut keys: Vec<_> = device
+                    .keys
+                    .iter()
+                    .filter(|k| positions.contains(&k.index))
+                    .collect();
+                keys.sort_by(|a, b| a.x.total_cmp(&b.x));
+                keys.iter()
+                    .map(|k| usize::from(k.index))
+                    .collect::<Vec<_>>()
+            };
+            let (functions, numbers) = (from_left("functionRow"), from_left("numberRow"));
+            for (effect, first, health, colour) in games {
+                let (_rt, ctx) = prepare(crate::shipped::source(effect), on.layout).expect("load");
+                let signals = format!(r#"{{"{first}":50,"{health}":100}}"#);
+                let inputs = FrameInputs {
+                    params: "{}",
+                    presses: "",
+                    clock_ms: 0.0,
+                    bound: "",
+                    signals: &signals,
+                    audio: "",
+                    system: "",
+                };
+                let frame = render_with(&ctx, 0.0, 0, &inputs, len).expect("render");
+                let at = |i: usize| <[u8; 3]>::try_from(&frame[i * 3..i * 3 + 3]).unwrap();
+                let name = &device.name;
+                let (lit, rest) = functions.split_at(functions.len() / 2);
+                assert!(lit.iter().all(|&i| at(i) == colour), "{effect} on {name}");
+                assert!(rest.iter().all(|&i| at(i) != colour), "{effect} on {name}");
+                assert!(
+                    numbers.iter().all(|&i| at(i) == HEALTH),
+                    "{effect} on {name}"
+                );
+                let outside = (0..len).filter(|i| !functions.contains(i) && !numbers.contains(i));
+                assert!(
+                    outside.into_iter().all(|i| at(i) == [0; 3]),
+                    "{effect} on {name}"
+                );
+            }
+        }
+    }
+
     /// Scrolling text draws its words as Clock draws the time: keys lit over a
     /// lap, never on the bottom row, more for a longer text, none for none.
     #[test]

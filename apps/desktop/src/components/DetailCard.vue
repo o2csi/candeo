@@ -7,8 +7,8 @@
  * effect as the screen's only `h1` — and carries *Save the layer…*, which
  * keeps both sections under it: the place answers what is saved before the
  * dialog does. The sections come as the default slot, *Mask and blend* then
- * *Effect*; the header's own actions, *Stop* and *Resume* for the base, as
- * `actions`.
+ * *Effect*; the header's own actions, *Stop* for the base and *Resume* for any
+ * row, as `actions`.
  */
 import { useId } from 'vue'
 

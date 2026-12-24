@@ -266,9 +266,14 @@ const GROUP_IDS = [
 ] as const
 type Group = (typeof GROUP_IDS)[number]
 
+/** Whether a mask may name this key group. */
+export function isKeyGroup(id: string): id is Group {
+  return (GROUP_IDS as readonly string[]).includes(id)
+}
+
 /** A key group's name for people (`layers-ui.md` §7). An unknown group keeps its id. */
 export function groupName(id: string): string {
-  return (GROUP_IDS as readonly string[]).includes(id) ? t(`layers.groups.${id as Group}`) : id
+  return isKeyGroup(id) ? t(`layers.groups.${id}`) : id
 }
 
 /** `{n} keys`, or `{n} zones` on a zones device. */
@@ -406,6 +411,22 @@ export interface StackRowView {
   state: RowState
   /** 1 for the layer just over the base. */
   position: number
+  /** A game's effect, kept from before rules drew it: it keeps its place, and can be removed. */
+  fixed: boolean
+}
+
+/**
+ * Whether the layer at `from` can go to `to`: both exist, and no fixed one is
+ * between them, ends included, which would lose its place.
+ */
+export function canMove(
+  layers: ReadonlyArray<Pick<StackRowView, 'position' | 'fixed'>>,
+  from: number,
+  to: number,
+): boolean {
+  const [low, high] = from < to ? [from, to] : [to, from]
+  const crossed = layers.filter((l) => l.position >= low && l.position <= high)
+  return low >= 1 && high <= layers.length && crossed.every((l) => !l.fixed)
 }
 
 /** A saved layer in the gallery, as the view words it for `SavedLayers`. */

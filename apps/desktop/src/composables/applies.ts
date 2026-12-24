@@ -5,6 +5,8 @@
  * in Rust, which the tray reads.
  */
 
+import type { DeviceRef } from '../api/types'
+
 /** What an effect says of where it goes. */
 export interface Wants {
   /** `keys`, `zones`, or `all`. */
@@ -50,6 +52,50 @@ export function offeredFor<E extends Parameters<typeof wants>[0] & { id: string 
   chosen?: string,
 ): E[] {
   return effects.filter((e) => e.id === chosen || devices.every((d) => applies(wants(e), d)))
+}
+
+const sameDevice = (a: DeviceRef, b: DeviceRef) => a.vid === b.vid && a.pid === b.pid
+
+/**
+ * The devices a picker lists: those `offered`, then those chosen and offered no
+ * more, a device released since or one the effect does not suit, so that they
+ * can be taken away. `known` names them; one it does not know shows its numbers,
+ * and one without them, from a file edited by hand, is left out.
+ */
+export function listedDevices(
+  offered: readonly (DeviceRef & { name: string })[],
+  chosen: readonly DeviceRef[],
+  known: readonly (DeviceRef & { name: string })[],
+): (DeviceRef & { name: string })[] {
+  const hex = (n: number) => n.toString(16).padStart(4, '0')
+  const readable = chosen.filter((c) => typeof c?.vid === 'number' && typeof c.pid === 'number')
+  const lost = readable.filter(
+    (c, i) => !offered.some((o) => sameDevice(o, c)) && readable.findIndex((d) => sameDevice(d, c)) === i,
+  )
+  return [
+    ...offered.map(({ vid, pid, name }) => ({ vid, pid, name })),
+    ...lost.map(({ vid, pid }) => ({
+      vid,
+      pid,
+      name: known.find((k) => sameDevice(k, { vid, pid }))?.name || `${hex(vid)}:${hex(pid)}`,
+    })),
+  ]
+}
+
+/**
+ * The devices chosen once `device` is ticked, or unticked. `null` when none
+ * would be left, or none of those `offered` where one was: a rule sent only to
+ * a device released since does nothing, which is what switching it off says.
+ */
+export function withDeviceToggled(
+  chosen: readonly DeviceRef[],
+  offered: readonly DeviceRef[],
+  { vid, pid }: DeviceRef,
+): DeviceRef[] | null {
+  const left = chosen.filter((c) => !sameDevice(c, { vid, pid }))
+  if (left.length === chosen.length) return [...chosen, { vid, pid }]
+  const usable = (list: readonly DeviceRef[]) => list.some((c) => offered.some((o) => sameDevice(o, c)))
+  return left.length && (usable(left) || !usable(chosen)) ? left : null
 }
 
 /**

@@ -64,6 +64,8 @@
     "interruptedUntil": "{rule} — jusqu'à {time}, puis {applied}",
     "interruptedUntilAlone": "{rule} — jusqu'à {time}",
     "interruptedOpen": "{rule} — jusqu'à reprise",
+    "overlayDrawn": "{rule} ajoute un calque",
+    "overlayWaiting": "{rule} attend un effet de Candeo",
     "resume": "Reprendre",
     "costs": {
       "host": "boucle hôte · tourne fenêtre fermée",
@@ -216,6 +218,14 @@
       "hardware": "Effet matériel · aperçu approximatif"
     },
     "solo": "Ce calque seul",
+    "rules": {
+      "title": "Ajouté par vos règles",
+      "drawn": "affiché en ce moment",
+      "waiting": "attend un effet de Candeo",
+      "idle": "pas en ce moment",
+      "openGames": "Ouvrir dans Jeux",
+      "openAutomations": "Ouvrir dans Automatisations"
+    },
     "card": {
       "base": "Base",
       "baseHardware": "Base · effet matériel",
@@ -225,7 +235,8 @@
       "replacedBy": "Calque {n} sur {total} · remplacé par « {name} »",
       "choose": "Choisissez un effet",
       "chooseHint": "Un effet ou un de vos calques, dans la galerie.",
-      "saveLayer": "Enregistrer le calque…"
+      "saveLayer": "Enregistrer le calque…",
+      "duringMatch": "L'afficher pendant une partie"
     },
     "look": {
       "title": "Masque et mélange",
@@ -433,7 +444,7 @@
   },
   "automations": {
     "title": "Automatisations",
-    "lead": "Une règle interrompt l'effet appliqué sur un appareil pendant un temps, puis le lui rend.",
+    "lead": "Une règle affiche un effet pendant un temps, par-dessus votre éclairage ou à sa place, puis vous le rend.",
     "pause": "Mettre en pause les automatisations",
     "noDevice": "Aucun appareil piloté : pilotez-en un dans Appareils, puis choisissez-le dans une règle.",
     "dragHint": "Glisser pour changer l'ordre",
@@ -808,6 +819,17 @@
       "cancel": "Annuler"
     }
   },
+  "place": {
+    "question": "Mon éclairage",
+    "keep": "Garder mon éclairage dessous",
+    "replace": "Remplacer mon éclairage",
+    "where": "Où l'effet s'affiche",
+    "topKeys": "Touches de fonction et des chiffres",
+    "byHand": "Réglé à la main",
+    "dark": "Rien ne s'y allume sur : {names}.",
+    "over": "par-dessus mon éclairage",
+    "inPlace": "à la place de mon éclairage"
+  },
   "games": {
     "title": "Jeux",
     "lead": "Ce qui se passe dans votre jeu, sur votre clavier.",
@@ -832,6 +854,6 @@
     "unchanged": "Votre éclairage reste tel quel pendant une partie.",
     "useEffect": "Utiliser son effet",
     "ruleName": "Pendant une partie de {game}",
-    "ruleNote": "Une règle, listée dans Automatisations : votre effet revient après la partie."
+    "ruleNote": "Une règle, listée dans Automatisations : votre éclairage revient après la partie."
   }
 }

@@ -1,8 +1,8 @@
 import { BLACK, defineEffect, mix } from '@candeo/effects-api'
 
 // What Counter-Strike 2 says of your game, once connected in the Games tab
-// (`docs/design/game-state-integration.md`): your health on the number row, the
-// clip of the weapon in hand on the function row, a flashbang turning the
+// (`docs/design/game-state-integration.md`): your health on the number keys, the
+// clip of the weapon in hand on the function keys, a flashbang turning the
 // keyboard white, fire turning it orange, and the whole keyboard pulsing while
 // the bomb is planted. Tried on 2026-09-26 against the game, through the same
 // signals. Before the game says anything, both bars glow faintly: waiting, not
@@ -53,29 +53,36 @@ export default defineEffect({
     const full = params.healthFull ?? HEALTH_FULL
     const low = params.healthLow ?? HEALTH_LOW
 
-    // The two top rows carry the bars: the function row, then the numbers.
-    const rows = [...new Set(layout.keys.map((key) => key.row))].sort((a, b) => a - b)
-    const bars = new Map()
-    bars.set(rows[0], { level: ammo, colour: params.ammo ?? AMMO })
-    if (rows.length > 1) {
-      bars.set(rows[1], { level: health, colour: health === null ? full : mix(low, full, health) })
+    // The keys highest on the keyboard carry the bars: the function keys, then
+    // the numbers under them. By where they sit, not by how the board is wired:
+    // some keyboards put keys of one line on several wiring rows.
+    const lines = new Map()
+    let top = -Infinity
+    for (const key of [...layout.keys].sort((a, b) => (a.y ?? a.row) - (b.y ?? b.row))) {
+      const y = key.y ?? key.row
+      if (y - top >= (key.h ?? 1) / 2) {
+        top = y
+        lines.set(lines.size, [])
+      }
+      lines.get(lines.size - 1).push(key)
     }
-    const inRow = new Map()
-    for (const key of [...layout.keys].sort((a, b) => a.col - b.col)) {
-      inRow.set(key.row, [...(inRow.get(key.row) ?? []), key.index])
-    }
+    const bars = [
+      { level: ammo, colour: params.ammo ?? AMMO },
+      { level: health, colour: health === null ? full : mix(low, full, health) },
+    ]
+    const lit = new Map()
+    bars.forEach((bar, i) => {
+      const keys = [...(lines.get(i) ?? [])].sort((a, b) => (a.x ?? a.col) - (b.x ?? b.col))
+      keys.forEach((key, at) => {
+        const on = bar.level !== null && (at + 1) / keys.length <= bar.level
+        lit.set(key.index, on ? bar.colour : mix(BLACK, bar.colour, 0.08))
+      })
+    })
 
     const pulse = 0.35 + 0.35 * Math.sin(time * Math.PI * 2)
     const ground = planted ? mix(BLACK, params.bomb ?? BOMB, pulse) : BLACK
     for (const key of layout.keys) {
-      let colour = ground
-      const bar = bars.get(key.row)
-      if (bar) {
-        const row = inRow.get(key.row) ?? []
-        const at = (row.indexOf(key.index) + 1) / row.length
-        const lit = bar.level !== null && at <= bar.level
-        colour = lit ? bar.colour : mix(BLACK, bar.colour, 0.08)
-      }
+      let colour = lit.get(key.index) ?? ground
       colour = mix(colour, params.fire ?? FIRE, burning * 0.6)
       colour = mix(colour, WHITE, flashed)
       frame.set(key, colour)
