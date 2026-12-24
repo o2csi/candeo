@@ -87,13 +87,17 @@ that your automation rules can react to. It is **off** until you turn it on.
 
 Settings offers *Let assistants use Candeo*: an assistant on this computer that
 speaks the Model Context Protocol — Claude, Codex, GitHub Copilot, Cursor,
-VS Code — can then read Candeo. It is **off** until you turn it on, and turning
-it off disconnects every assistant.
+VS Code — can then read Candeo and add effects to it. It is **off** until you turn
+it on, and turning it off disconnects every assistant.
 
 - **What an assistant can read**: your devices and what runs on them, their
   layouts, your effects and their source, presets, automation rules, the
-  installed effects API, and the names of the signals held. In this version it
-  can **change nothing**.
+  installed effects API, and the names of the signals held.
+- **What an assistant can add**: effects and presets, under new names. In this
+  version it can **neither replace nor delete** anything, nor change the
+  lighting: you apply what it wrote.
+- **What it previews is made up**: an effect tried by an assistant reads no key
+  press, sound, signal or temperature of your computer.
 - **What it reads goes to the assistant, and to whatever service the assistant
   uses** to answer you — usually a model run by its publisher, under that
   publisher's own policy. Candeo does not choose that service, and sends nothing
@@ -104,7 +108,8 @@ it off disconnects every assistant.
 - **Only your own programs can connect**: assistants reach Candeo through a local
   channel only your account on this computer can open. No network port opens.
 - The log records when an assistant connects and leaves, by the name it gives,
-  and never what it reads.
+  and each effect or preset it adds or fails to add, by its name: never what it
+  reads, nor the source or the settings it writes.
 
 ## What you send, if you choose to
 
