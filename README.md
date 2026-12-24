@@ -38,7 +38,7 @@ Then:
 
 ## The tour
 
-### Twenty-six effects, tuned while you watch
+### Twenty-seven effects, tuned while you watch
 
 <img src="packaging/store/screenshots/en-us/01-effects.png" width="850" alt="The Effects view: the gallery of effects and the selected one previewed on the keyboard with its settings.">
 

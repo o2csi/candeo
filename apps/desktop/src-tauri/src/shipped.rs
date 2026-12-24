@@ -34,7 +34,7 @@ pub struct Shipped {
 ///
 /// Named in English: a name is a file name and is not translated, and English
 /// is the reference language of the interface.
-pub static ALL: [Shipped; 26] = [
+pub static ALL: [Shipped; 27] = [
     Shipped {
         name: "Radial wave",
         former_id: Some("onde-radiale"),
@@ -164,6 +164,11 @@ pub static ALL: [Shipped; 26] = [
         name: "Aurora",
         former_id: None,
         source: include_str!("../../../../packages/effects/Aurora.ts"),
+    },
+    Shipped {
+        name: "Gauge",
+        former_id: None,
+        source: include_str!("../../../../packages/effects/Gauge.ts"),
     },
 ];
 

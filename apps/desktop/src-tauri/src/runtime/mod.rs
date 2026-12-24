@@ -6419,6 +6419,190 @@ mod tests {
         engine.stop(FIRST);
     }
 
+    /// The function row, F1 to F12, by scancode.
+    const FUNCTION_ROW: [u16; 12] = [
+        0x3B, 0x3C, 0x3D, 0x3E, 0x3F, 0x40, 0x41, 0x42, 0x43, 0x44, 0x57, 0x58,
+    ];
+
+    /// The shipped Gauge as a layer, screened over what is there.
+    fn gauge(params: &str, bindings: Bindings, mask: Mask) -> LayerStart {
+        let start = EffectStart {
+            bindings,
+            ..with_params("gauge", crate::shipped::source("Gauge"), params)
+        };
+        layer_of("gauge", start, mask, Blend::Screen, 100)
+    }
+
+    /// #462: over the function row, the bar lights as many of its keys as its
+    /// value says, from the empty bar's colour to the full one's; the rest
+    /// keeps the lighting underneath.
+    #[test]
+    fn a_gauge_lights_the_share_of_the_function_row_its_value_says() {
+        let engine = Engine::default();
+        let out = Arc::new(Output::default());
+        let set = |value: &str, high: &str| {
+            format!(
+                r#"{{"value":{value},"low":{{"r":0,"g":200,"b":0}},"high":{high},"direction":"right"}}"#
+            )
+        };
+        let (red, green) = (r#"{"r":200,"g":0,"b":0}"#, r#"{"r":0,"g":200,"b":0}"#);
+        start_stack(
+            &engine,
+            FIRST,
+            layout(),
+            &out,
+            StackStart {
+                base: Some(solid("blue", [0, 0, 100])),
+                layers: vec![gauge(
+                    &set("100", red),
+                    Bindings::new(),
+                    mask_group("functionRow"),
+                )],
+            },
+        );
+        let row = || FUNCTION_ROW.map(|code| colour(&out, key_at(code)));
+        let under = Rgb::new(0, 0, 100);
+        let lit = Rgb::new(0, 200, 100);
+
+        wait_for("the full bar never showed", || {
+            row()[11] == Rgb::new(200, 0, 100)
+        });
+        assert_eq!(row()[0], lit, "the empty bar's colour first");
+        assert!(
+            row().iter().all(|c| *c != under),
+            "all of them: {:?}",
+            row()
+        );
+        assert_eq!(colour(&out, key_at(0x01)), under, "Escape is not its own");
+
+        // One colour from here on: what is lit reads at a glance.
+        let shows = |value: &str, expected: [Rgb; 12]| {
+            engine.set_params(FIRST, None, Some("gauge"), set(value, green));
+            wait_for(&format!("{value} %: {expected:?}"), || row() == expected);
+        };
+        let (l, u) = (lit, under);
+        shows("50", [l, l, l, l, l, l, u, u, u, u, u, u]);
+        shows("0", [u; 12]);
+        // The gap between F4 and F5 takes no part of the value.
+        shows("75", [l, l, l, l, l, l, l, l, l, u, u, u]);
+        // A key and a half: the last key reached is lit half-way.
+        let half = Rgb::new(0, 100, 100);
+        shows("12.5", [l, half, u, u, u, u, u, u, u, u, u, u]);
+        engine.stop(FIRST);
+    }
+
+    /// #462: a value that stops coming leaves the bar as its setting says, not
+    /// at the last value received.
+    #[test]
+    fn a_gauge_whose_value_expired_shows_its_setting() {
+        let engine = Engine::default();
+        let send = |value: u32, ttl: u32, at: i64| {
+            engine
+                .signals()
+                .lock()
+                .unwrap()
+                .apply(&serde_json::json!({ "load": value }), Some(ttl), at)
+                .unwrap();
+        };
+        let now = wall_clock_ms() as i64;
+        send(100, 0, now);
+        let out = Arc::new(Output::default());
+        start_stack(
+            &engine,
+            FIRST,
+            layout(),
+            &out,
+            StackStart {
+                base: None,
+                layers: vec![gauge(
+                    r#"{"value":25,"direction":"right"}"#,
+                    [("value".to_string(), "signal:load".to_string())].into(),
+                    mask_group("functionRow"),
+                )],
+            },
+        );
+        let lit = || FUNCTION_ROW.map(|code| colour(&out, key_at(code)) != Rgb::default());
+        wait_for("the bar did not follow the signal", || lit() == [true; 12]);
+
+        // Received a minute ago for ten seconds: held still, and expired.
+        send(100, 10, now - 60_000);
+        let (l, u) = (true, false);
+        wait_for("the bar kept an expired value", || {
+            lit() == [l, l, l, u, u, u, u, u, u, u, u, u]
+        });
+        engine.stop(FIRST);
+    }
+
+    /// The bar starts from the side its direction says, and keys side by side
+    /// across it light together: 7 8 over 4 5 on the numeric keypad.
+    #[test]
+    fn a_gauge_fills_in_its_direction() {
+        let engine = Engine::default();
+        let out = Arc::new(Output::default());
+        let set = |direction: &str| format!(r#"{{"value":50,"direction":"{direction}"}}"#);
+        start_stack(
+            &engine,
+            FIRST,
+            layout(),
+            &out,
+            StackStart {
+                base: None,
+                layers: vec![gauge(
+                    &set("right"),
+                    Bindings::new(),
+                    mask_keys(&["47", "48", "4b", "4c"]),
+                )],
+            },
+        );
+        let lit =
+            || [0x47, 0x48, 0x4B, 0x4C].map(|code| colour(&out, key_at(code)) != Rgb::default());
+        for (direction, expected) in [
+            ("right", [true, false, true, false]),
+            ("left", [false, true, false, true]),
+            ("up", [false, false, true, true]),
+            ("down", [true, true, false, false]),
+        ] {
+            engine.set_params(FIRST, None, Some("gauge"), set(direction));
+            wait_for(direction, || lit() == expected);
+        }
+        // A quarter: the bottom row is reached half-way, both its keys at once.
+        let quarter = r#"{"value":25,"low":{"r":0,"g":200,"b":0},"direction":"up"}"#;
+        engine.set_params(FIRST, None, Some("gauge"), quarter.into());
+        let half = Rgb::new(0, 100, 0);
+        wait_for("the bottom row never dimmed as one", || {
+            [0x47, 0x48, 0x4B, 0x4C].map(|code| colour(&out, key_at(code)))
+                == [Rgb::default(), Rgb::default(), half, half]
+        });
+        engine.stop(FIRST);
+    }
+
+    /// On zones as on keys: half the value lights the two zones on the left of
+    /// the 17 R5's four, whatever their widths, though 7 is the leftmost.
+    #[test]
+    fn a_gauge_fills_zones_by_their_place() {
+        let engine = Engine::default();
+        let out = Arc::new(Output::default());
+        start_stack(
+            &engine,
+            R5,
+            r5(),
+            &out,
+            StackStart {
+                base: None,
+                layers: vec![gauge(
+                    r#"{"value":50,"direction":"right"}"#,
+                    Bindings::new(),
+                    mask_lights(&[4, 5, 6, 7]),
+                )],
+            },
+        );
+        let lit = || [7, 6, 5, 4].map(|zone| colour(&out, zone) != Rgb::default());
+        wait_for("the two zones on the left never lit alone", || {
+            lit() == [true, true, false, false]
+        });
+        engine.stop(R5);
+    }
+
     /// Deleting an effect stops the layers running it, and those alone; a
     /// whole device running nothing else stops, as before layers.
     #[test]
