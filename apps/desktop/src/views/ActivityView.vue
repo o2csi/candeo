@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
- * What changed the lighting last, and why (#427): it answers "why is my keyboard
- * showing this", under the rules, which are the usual answer.
+ * The Activity tab: what changed the lighting last, and why (#427). It answers
+ * "why is my keyboard showing this".
  *
  * Kept in memory by Rust, the newest first, and forgotten when Candeo quits.
  * No slider being moved, no setting following a signal, no preview: what is
@@ -11,18 +11,18 @@ import { onBeforeUnmount, onMounted, ref } from 'vue'
 import type { UnlistenFn } from '@tauri-apps/api/event'
 
 import { listActivity, onActivityChanged, type ActivityLine } from '../api/candeo'
+import { effectName } from '../api/effectKey'
+import { message } from '../api/journal'
+import FailureNote from '../components/FailureNote.vue'
 import { causeText, changeText, whenText } from '../composables/activity'
+import { named } from '../composables/useEffects'
 import { currentLanguage, t } from '../i18n'
 import { localized } from '../i18n/text'
-
-defineProps<{
-  /** An effect's name from its key, as the page names it elsewhere. */
-  effectName: (key: string) => string
-}>()
 
 const lines = ref<ActivityLine[] | null>(null)
 /** Read with the lines: which of them are today's. */
 const now = ref(Date.now())
+const problem = ref<string | null>(null)
 
 let unlisten: UnlistenFn | null = null
 let gone = false
@@ -30,12 +30,16 @@ let asked = 0
 
 async function load(): Promise<void> {
   const mine = ++asked
-  // Nothing to say of a list that cannot be read: the rules above still work.
-  const read = await listActivity().catch(() => null)
-  // Two changes ask twice, and the first answer may come last.
-  if (read === null || mine !== asked) return
-  lines.value = read
-  now.value = Date.now()
+  try {
+    const read = await listActivity()
+    // Two changes ask twice, and the first answer may come last.
+    if (mine !== asked) return
+    lines.value = read
+    now.value = Date.now()
+    problem.value = null
+  } catch (e) {
+    if (mine === asked) problem.value = message(e)
+  }
 }
 
 /** Past midnight, with nothing new: today's lines are yesterday's. */
@@ -55,6 +59,11 @@ onBeforeUnmount(() => {
   unlisten?.()
 })
 
+/** Its key names it, deleted since or not. */
+function nameOf(key: string): string {
+  return key.startsWith('hardware:') ? named(key).name : effectName(key)
+}
+
 function place(line: ActivityLine): string {
   return line.region === undefined
     ? line.device
@@ -63,41 +72,52 @@ function place(line: ActivityLine): string {
 </script>
 
 <template>
-  <section v-if="lines" class="recent" aria-labelledby="recent-changes">
-    <h2 id="recent-changes">{{ t('automations.recent.title') }}</h2>
-    <table v-if="lines.length">
+  <section class="page">
+    <header>
+      <h1>{{ t('activity.title') }}</h1>
+      <p class="lead">{{ t('activity.lead') }}</p>
+    </header>
+
+    <FailureNote v-if="problem" @close="problem = null">{{ problem }}</FailureNote>
+    <table v-if="lines?.length">
       <thead>
         <tr>
-          <th scope="col">{{ t('automations.recent.when') }}</th>
-          <th scope="col">{{ t('automations.recent.device') }}</th>
-          <th scope="col">{{ t('automations.recent.change') }}</th>
-          <th scope="col">{{ t('automations.recent.cause') }}</th>
+          <th scope="col">{{ t('activity.when') }}</th>
+          <th scope="col">{{ t('activity.device') }}</th>
+          <th scope="col">{{ t('activity.change') }}</th>
+          <th scope="col">{{ t('activity.cause') }}</th>
         </tr>
       </thead>
       <tbody>
         <tr v-for="line in lines" :key="line.id">
           <td class="when">{{ whenText(line.at, now, currentLanguage()) }}</td>
           <td>{{ place(line) }}</td>
-          <td class="change">{{ changeText(line.change, effectName) }}</td>
-          <td class="cause">{{ causeText(line.cause, effectName) }}</td>
+          <td class="change">{{ changeText(line.change, nameOf) }}</td>
+          <td class="cause">{{ causeText(line.cause, nameOf) }}</td>
         </tr>
       </tbody>
     </table>
-    <p v-else class="none">{{ t('automations.recent.empty') }}</p>
+    <p v-else-if="lines" class="none">{{ t('activity.empty') }}</p>
   </section>
 </template>
 
 <style scoped>
-.recent {
+.page {
   display: flex;
   flex-direction: column;
-  gap: var(--gap-2);
-  margin-top: var(--gap-4);
+  gap: var(--gap-4);
+  padding: var(--gap-4);
+  max-width: 1280px;
 }
 
-h2 {
+h1 {
   margin: 0;
-  font-size: 15px;
+}
+
+.lead {
+  margin: 4px 0 0;
+  color: var(--text-muted);
+  font-size: 13px;
 }
 
 table {

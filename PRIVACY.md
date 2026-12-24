@@ -48,7 +48,7 @@ rights, kept in memory for the effect being drawn, never written to disk and
 never sent anywhere. Which program uses the processor or the graphics card is
 not kept; the log says only when reading starts and stops.
 
-**Recent changes**, in Automations, lists the last hundred changes to your
+The **Activity** tab lists the last hundred changes to your
 lighting: when, on which device, what, and whether you or a rule made it. The
 list is kept in memory only, and forgotten when you quit Candeo.
 

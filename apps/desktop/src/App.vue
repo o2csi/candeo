@@ -104,6 +104,7 @@ onMounted(() => {
       <RouterLink to="/automations" class="tab">{{ t('app.tabs.automations') }}</RouterLink>
       <RouterLink to="/devices" class="tab">{{ t('app.tabs.devices') }}</RouterLink>
       <RouterLink v-if="valveGames" to="/games" class="tab">{{ t('app.tabs.games') }}</RouterLink>
+      <RouterLink to="/activity" class="tab">{{ t('app.tabs.activity') }}</RouterLink>
       <RouterLink to="/settings" class="tab">{{ t('app.tabs.settings') }}</RouterLink>
 
       <span class="spacer" />

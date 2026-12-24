@@ -36,6 +36,11 @@ export const router = createRouter({
       component: () => import('../views/GamesView.vue'),
     },
     {
+      path: '/activity',
+      name: 'activity',
+      component: () => import('../views/ActivityView.vue'),
+    },
+    {
       path: '/settings',
       name: 'settings',
       component: () => import('../views/SettingsView.vue'),
