@@ -127,13 +127,16 @@ pub(crate) struct Loaded {
     compiled: candeo_compiler::Compiled,
     manifest: Manifest,
     layout: &'static Layout,
+    /// Said when the effect is not for these lights: loaded, never rendered.
+    misfit: Option<Diagnostic>,
     before: Option<u32>,
 }
 
 impl Loaded {
     /// Compiles and loads `source` on `layout`; without one, on the default
-    /// layout, or on the first known one the effect is offered for when the
-    /// default is not: an effect for a ring is not judged on a keyboard.
+    /// layout, or on the first one the effect is offered for when the default is
+    /// not: an effect for a ring is not judged on a keyboard. Built-in devices of
+    /// other machines count there, a preview needing none.
     pub(crate) fn load(
         source: &str,
         layout: Option<&'static Layout>,
@@ -141,25 +144,29 @@ impl Loaded {
         let compiled = super::compile(source)
             .map_err(|problems| problems.into_iter().map(Into::into).collect::<Vec<_>>())?;
         let on = layout.unwrap_or_else(crate::default_layout);
-        let loaded = Self::load_on(compiled, on).map_err(|d| vec![d])?;
-        if layout.is_some() || loaded.manifest.applies_to(on) {
+        let mut loaded = Self::load_on(compiled, on).map_err(|d| vec![d])?;
+        if loaded.manifest.applies_to(on) {
             return Ok(loaded);
         }
-        let fitting = crate::layouts()
+        let mut known = crate::layouts()
             .iter()
-            .copied()
-            .find(|l| loaded.manifest.applies_to(l));
-        match fitting {
-            Some(fitting) => Self::load_on(loaded.compiled, fitting).map_err(|d| vec![d]),
-            None => Err(vec![Diagnostic {
-                step: Step::Load,
-                line: None,
-                column: None,
-                message:
-                    "no device Candeo knows suits this effect: see its kinds, requires and inputs"
-                        .into(),
-            }]),
+            .chain(candeo_device::definition::builtin())
+            .copied();
+        let fitting = known.find(|l| layout.is_none() && loaded.manifest.applies_to(l));
+        if let Some(fitting) = fitting {
+            return Self::load_on(loaded.compiled, fitting).map_err(|d| vec![d]);
         }
+        let on = match layout {
+            Some(_) => "this device does not suit this effect",
+            None => "no device Candeo knows suits this effect",
+        };
+        loaded.misfit = Some(Diagnostic {
+            step: Step::Load,
+            line: None,
+            column: None,
+            message: format!("{on}: see its kinds, requires and inputs"),
+        });
+        Ok(loaded)
     }
 
     fn load_on(
@@ -189,8 +196,13 @@ impl Loaded {
             compiled,
             manifest,
             layout,
+            misfit: None,
             before: None,
         })
+    }
+
+    pub(crate) fn misfit(&self) -> Option<&Diagnostic> {
+        self.misfit.as_ref()
     }
 
     pub(crate) fn manifest(&self) -> &Manifest {
@@ -310,6 +322,12 @@ pub(crate) fn check(source: &str, layout: Option<&'static Layout>) -> Check {
             }
         }
     };
+    if let Some(misfit) = loaded.misfit {
+        return Check {
+            manifest: Some(loaded.manifest),
+            diagnostics: vec![misfit],
+        };
+    }
     let defaults = crate::storage::starting_params(&loaded.manifest, None);
     let params = serde_json::Value::Object(defaults).to_string();
     let pressed = super::keys_in_order(loaded.layout)
@@ -492,8 +510,16 @@ mod tests {
     fn an_effect_is_judged_on_lights_it_is_for() {
         let zones = "export default { kinds: ['zones'], render() {} }";
         assert_eq!(loaded(zones).layout().lights, candeo_device::Lights::Zones);
-        let asked = Loaded::load(zones, Some(crate::default_layout())).unwrap();
-        assert_eq!(asked.layout().lights, candeo_device::Lights::Keys);
+        assert_eq!(check(zones, None).diagnostics, []);
+        // Not on the lights asked for, nor on any when it contradicts itself:
+        // said, with what it declares.
+        let keyed = "export default { kinds: ['zones'], inputs: ['keys'], render() {} }";
+        for (source, on) in [(zones, Some(crate::default_layout())), (keyed, None)] {
+            let checked = check(source, on);
+            assert_eq!(checked.manifest.unwrap().kinds, ["zones"]);
+            assert_eq!(checked.diagnostics.len(), 1);
+            assert!(checked.diagnostics[0].message.contains("suit"));
+        }
     }
 
     /// The made-up inputs reach the effect as the real ones would: a press on

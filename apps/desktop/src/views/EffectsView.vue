@@ -1447,9 +1447,13 @@ const removable = computed(() => selectedEffect.value?.nature === 'user')
  */
 const missingBuiltinNames = ref<string[]>([])
 
+/** The reading of the library asked for last: an earlier one, ending after it, shows nothing. */
+let reading = 0
+
 async function readLibrary(): Promise<void> {
+  const mine = ++reading
   const [entries, missing] = await Promise.all([refreshLibrary(), missingBuiltins()])
-  library.value = entries
+  if (mine === reading) library.value = entries
   missingBuiltinNames.value = missing
 }
 
@@ -2838,8 +2842,11 @@ onMounted(async () => {
   // An effect an assistant saved shows without a refresh.
   void onLibraryChanged((part) => {
     if (part !== 'effects') return
+    const mine = ++reading
     void relistLibrary()
-      .then((entries) => (library.value = entries))
+      .then((entries) => {
+        if (mine === reading) library.value = entries
+      })
       .catch((e: unknown) => (listError.value = e))
   })
     .then((stop) => {

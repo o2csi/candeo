@@ -2024,6 +2024,11 @@ impl Store {
             }
             (Some(existing), false) if existing == key.name => {}
             (_, false) => return Err(Failure::new("effectNotFound").with("name", &key.name)),
+            // A file the library does not list, `Tide.TS` say, is still one:
+            // writing would replace it where the system ignores case.
+            (None, true) if self.source_path(key).exists() => {
+                return Err(Failure::new("effectExists").with("name", &key.name));
+            }
             (None, true) => {}
         }
         create_dir(&self.user_dir)?;
@@ -6306,6 +6311,21 @@ mod tests {
             .err()
             .unwrap()
             .contains("matrix"));
+    }
+
+    /// A file the library leaves out, for its extension in capitals, is not
+    /// written over where the system takes both names for one.
+    #[test]
+    fn a_file_the_library_does_not_list_is_not_replaced() {
+        let (_guard, store) = temp_store();
+        fs::create_dir_all(&store.user_dir).unwrap();
+        let theirs = store.user_dir.join("Tide.TS");
+        fs::write(&theirs, "theirs").unwrap();
+        let added = store.add_effect("Tide", &solid_effect("00ff00"));
+        if store.user_dir.join("tide.ts").exists() {
+            assert_eq!(added.unwrap_err().code, "effectExists");
+        }
+        assert_eq!(fs::read_to_string(&theirs).unwrap(), "theirs");
     }
 
     /// What an assistant adds never lights up on its own: the name of an effect

@@ -123,14 +123,17 @@ lights anything.
   `step` is `size`, `syntax`, `unsupported`, `import`, `load` or `render`; the
   line and column count from 1 in the TypeScript, in UTF-16 units, and are absent
   when the problem has no place there. Types are not checked.
-- **Without a `device`**, the effect runs on the default layout, or on a known
+- **Without a `device`**, the effect runs on the default layout, or on a built-in
   device it is for when it is not for a keyboard: `device`, in a preview's
-  answer, says which. One no known device suits has a diagnostic instead.
+  answer, says which. One that suits no device, or not the one given, has a
+  diagnostic instead of frames.
 - **`bindings`** name what a setting follows: `signal:<name>`; `sound:volume`,
   `beat`, `bass`, `mids`, `highs` or `tone`; `system:cpu`, `memory`, `gpu`,
-  `cpuTemp`, `gpuTemp` or `cpuPower`. Its value comes from `inputs`.
+  `cpuTemp`, `gpuTemp` or `cpuPower`. Its value comes from `inputs`. A choice or
+  a text follows a signal alone.
 - **`times`**: 0, 250, 500, 1000 and 2000 by default, 120 at most, up to 60 000.
-  They are rendered in order, one given twice once.
+  They are rendered in order, one given twice once. `frameIndex` is that of a
+  loop at 30 frames a second reaching the instant.
   An instant whose render fails is left out and has its diagnostic.
 - **`inputs`** are made up: `presses` (`{ "light": 12, "time": 500 }`, the light
   by its index), `clock` (`2026-01-01T12:00:00`, local, the default), `signals`

@@ -255,12 +255,29 @@ pub(crate) struct ToolError {
 /// a file, and a path is never handed out (§3.6).
 const LOGGED: &str = "Candeo's log says what";
 
+/// A failure as an assistant is told it: without what names a file or quotes
+/// one, which the log keeps.
+fn told(failure: &Failure) -> Failure {
+    match failure.code {
+        // Told already.
+        _ if failure.params.values().any(|v| v == LOGGED) => failure.clone(),
+        "unexpected" => {
+            tracing::warn!("an assistant's call failed: {failure}");
+            Failure::unexpected(LOGGED)
+        }
+        "settingsUnreadable" => {
+            tracing::warn!("an assistant's call failed: {failure}");
+            Failure::new("settingsUnreadable")
+                .with("path", "settings.json")
+                .with("detail", LOGGED)
+        }
+        _ => failure.clone(),
+    }
+}
+
 impl From<&Failure> for ToolError {
     fn from(failure: &Failure) -> Self {
-        if failure.code == "unexpected" && !failure.params.values().any(|v| v == LOGGED) {
-            tracing::warn!("an assistant's call failed: {failure}");
-            return Self::from(&Failure::unexpected(LOGGED));
-        }
+        let failure = told(failure);
         Self {
             code: failure.code.to_owned(),
             params: failure
@@ -416,7 +433,8 @@ pub(crate) fn tools() -> Vec<Tool> {
             "Check an effect",
             "Whether an effect's TypeScript would work, without saving anything: it is \
              compiled, loaded and rendered for a few frames, a key pressed and a beat among \
-             them. Each problem has its step, its line and column in the source and a message. \
+             them. Each problem has its step, a message and, when it has a place in the source, \
+             its line and column. \
              Candeo runs effects; it does not check types.",
         ),
         tool::<PreviewInput, PreviewView>(
@@ -840,6 +858,7 @@ impl<H: Host> Server<H> {
 /// A resource that cannot be read: not found when it names nothing, otherwise
 /// the refusal as a tool would give it.
 fn resource_error(uri: &str, failure: &Failure) -> ErrorData {
+    let failure = &told(failure);
     let data = serde_json::to_value(ToolError::from(failure)).ok();
     match failure.code {
         "effectNotFound" | "noLayout" | "deviceNotFound" => {
@@ -1060,7 +1079,7 @@ impl<H: Host> ServerHandler for Server<H> {
                 None,
             ));
         }
-        let invalid = |e: Failure| ErrorData::invalid_params(e.to_string(), None);
+        let invalid = |e: Failure| ErrorData::invalid_params(told(&e).to_string(), None);
         let input: CreateEffectInput = arguments(&request.arguments).map_err(invalid)?;
         let device = input
             .device
@@ -1116,7 +1135,7 @@ impl<H: Host> ServerHandler for Server<H> {
             .host
             .with(|r| Ok((r.effects()?, r.devices()?)))
             .await
-            .map_err(|f| ErrorData::internal_error(f.to_string(), None))?;
+            .map_err(|f| ErrorData::internal_error(told(&f).to_string(), None))?;
         let (effects, devices) = listed;
         let mut resources = vec![
             Resource::new(API_URI, "effects-api")
@@ -1365,7 +1384,12 @@ mod tests {
             device: DeviceRef,
             region: Option<&str>,
         ) -> Result<&'static Layout, Failure> {
-            super::super::domain::lights(crate::find_layout(device)?, region)
+            // `find_layout` leaves out the devices of other machines.
+            let layout = candeo_device::definition::builtin()
+                .iter()
+                .find(|l| DeviceRef::of(l) == device)
+                .ok_or_else(|| Failure::new("noLayout").with("device", device))?;
+            super::super::domain::lights(layout, region)
         }
         fn save_effect(&self, name: &str, source: &str) -> Result<SavedEffectView, Failure> {
             let (entry, hash) = self.library.add_effect(name, source)?;
@@ -1482,10 +1506,18 @@ mod tests {
     /// A disk that fails names a file, and a path stays on the computer.
     #[test]
     fn an_internal_failure_names_no_file() {
-        let failure = Failure::unexpected("cannot write “C:/secret/place/Tide.ts”: full");
-        let told = serde_json::to_string(&ToolError::from(&failure)).unwrap();
-        assert!(!told.contains("secret"), "{told}");
-        assert!(told.contains(r#""code":"unexpected""#), "{told}");
+        let written = Failure::unexpected("cannot write “C:/secret/place/Tide.ts”: full");
+        let read = Failure::new("settingsUnreadable")
+            .with("path", "~/secret/settings.json")
+            .with("detail", "invalid type: string “secret”");
+        for failure in [written, read] {
+            let told = ToolError::from(&failure);
+            assert_eq!(told.code, failure.code);
+            let told = serde_json::to_string(&told).unwrap();
+            assert!(!told.contains("secret"), "{told}");
+            let read = format!("{:?}", resource_error("candeo://state", &failure));
+            assert!(!read.contains("secret"), "{read}");
+        }
     }
 
     /// The error a refused call carries.
@@ -2112,7 +2144,7 @@ export default defineEffect({
         };
         let saved = serde_json::json!({ "name": "Shows", "source": SHOWS });
         ask("save_effect", saved).await;
-        let (device, region) = crate::layouts()
+        let (device, region) = candeo_device::definition::builtin()
             .iter()
             .find_map(|l| Some((DeviceRef::of(l), l.regions.first()?)))
             .unwrap();
@@ -2152,6 +2184,7 @@ export default defineEffect({
         let frames = &pressed.structured_content.unwrap()["frames"];
         let lit = |frame: &Value| frame.to_string().matches("#ffffff").count();
         assert_eq!([lit(&frames[0]), lit(&frames[1])], [0, 1]);
+        assert_eq!(frames[1]["lights"][0], "#ffffff", "the key pressed, no other");
         client.cancel().await.unwrap();
     }
 

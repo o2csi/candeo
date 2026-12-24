@@ -106,9 +106,9 @@ see the API in use.
 ## Check, look, save
 
 1. **`validate_effect`** compiles the source, loads it and renders a few frames,
-   with a key pressed and a beat among them. Each problem has its step, its line
-   and column in the source, and a message. Correct and check again until `ok`
-   is true. Candeo runs effects without checking their types.
+   with a key pressed and a beat among them. Each problem has its step, a message
+   and, when it has a place in the source, its line and column. Correct and check
+   again until `ok` is true. Candeo runs effects without checking their types.
 2. **`preview_effect`** shows it: the colour of every light at the instants asked
    for, and a picture of these frames side by side. Choose instants that show the
    movement: a few close together for something fast. Nothing of the computer is

@@ -266,6 +266,15 @@ pub(crate) fn settings_of(
     if let Some(name) = unknown {
         return Err(invalid(format!("the effect declares no setting “{name}”")));
     }
+    // The engine gives a level to a number, a flag or a colour alone.
+    for (name, source) in bindings {
+        let kind = manifest.params[name]["kind"].as_str();
+        if matches!(kind, Some("choice" | "text")) && !source.starts_with("signal:") {
+            return Err(invalid(format!(
+                "“{name}” follows a signal alone, not {source}"
+            )));
+        }
+    }
     for (name, value) in values {
         if let Some(takes) = refused_by(&manifest.params[name], value) {
             return Err(invalid(format!("“{name}” takes {takes}: {value}")));
@@ -307,7 +316,9 @@ fn refused_by(spec: &Value, value: &Value) -> Option<String> {
             (fits, format!("one of {}", options.join(", ")))
         }
         "text" => {
-            let most = spec["maxLength"].as_u64().unwrap_or(64).min(256);
+            // As the engine and the window read it (`textLimit`).
+            let declared = spec["maxLength"].as_u64().filter(|&n| n > 0);
+            let most = declared.unwrap_or(64).min(256);
             let fits = value
                 .as_str()
                 .is_some_and(|v| v.chars().count() as u64 <= most);
@@ -448,7 +459,11 @@ impl Preview {
     ) -> Result<(PreviewView, Option<Vec<u8>>), Failure> {
         let instants = self.instants()?;
         crate::runtime::checked_bindings(self.bindings.clone())?;
-        let mut effect = match Loaded::load(&self.source, self.layout) {
+        let loaded = Loaded::load(&self.source, self.layout).and_then(|e| match e.misfit() {
+            Some(misfit) => Err(vec![misfit.clone()]),
+            None => Ok(e),
+        });
+        let mut effect = match loaded {
             Ok(effect) => effect,
             Err(diagnostics) => {
                 let view = PreviewView {
@@ -639,6 +654,7 @@ mod tests {
           tint: { kind: 'color', label: 'T', default: { r: 1, g: 2, b: 3 } },
           way: { kind: 'choice', label: 'W', options: ['left', { value: 'up', label: 'Up' }], default: 'up' },
           words: { kind: 'text', label: 'X', default: '', maxLength: 3 },
+          free: { kind: 'text', label: 'F', default: '', maxLength: 0 },
         }, render() {} }";
         let given = |name: &str, value: Value| {
             let input =
@@ -652,9 +668,18 @@ mod tests {
             ("way", serde_json::json!("left")),
             ("way", serde_json::json!("up")),
             ("words", serde_json::json!("été")),
+            ("free", serde_json::json!("hello")),
         ] {
             assert_eq!(given(name, value.clone()), Ok(()), "{name}: {value}");
         }
+        let bound = |name: &str, follows: &str| {
+            let input = serde_json::json!({ "bindings": { name: follows }, "times": [0] });
+            preview(source, input).map(|_| ()).map_err(|f| f.code)
+        };
+        assert_eq!(bound("speed", "sound:volume"), Ok(()));
+        assert_eq!(bound("way", "signal:build"), Ok(()));
+        assert_eq!(bound("way", "sound:volume"), Err("mcpInvalidArguments"));
+        assert_eq!(bound("words", "system:cpu"), Err("mcpInvalidArguments"));
         for (name, value) in [
             ("speed", serde_json::json!(150)),
             ("speed", serde_json::json!(-1)),
@@ -770,10 +795,11 @@ mod tests {
     /// A region's preview shows its lights alone.
     #[test]
     fn a_region_is_previewed_alone() {
-        let (region, whole) = crate::layouts()
+        // Among the built-in ones: `layouts()` leaves out those of other machines.
+        let (region, whole) = candeo_device::definition::builtin()
             .iter()
             .find_map(|l| Some((l.regions.first()?, *l)))
-            .expect("a known device with regions");
+            .expect("a built-in device with regions");
         let view = Preview {
             source: "export default { kinds: 'all', render({ frame }: any) { frame.fill({ r: 9, g: 0, b: 0 }) } }".into(),
             layout: Some(region.layout),

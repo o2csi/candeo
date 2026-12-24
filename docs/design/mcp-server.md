@@ -728,9 +728,10 @@ All are read-only and idempotent.
   next one waiting; stopped between two frames when the assistant cancels the
   call.
 - **On lights it is for.** Without a device, an effect that is not for the default
-  layout runs on the first known one it is for: an effect for a ring says nothing
-  on a keyboard. The answer names the device; when no known one suits it, a
-  diagnostic says so.
+  layout runs on the first one it is for, built-in devices of other machines
+  included: an effect for a ring says nothing on a keyboard. The answer names the
+  device. When none suits it, or not the one given, a diagnostic says so and
+  nothing is rendered.
 
 ## 6. Resources
 
