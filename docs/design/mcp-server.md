@@ -166,7 +166,9 @@ start `candeo --mcp`, which relays.**
   Everyone ([pipe security][w-pipe-security]), hence an explicit one. When the
   first instance cannot be created, something else holds the name: Settings
   says so, and nothing listens. **The bridge checks who serves the pipe**: it
-  refuses one whose owner is another account. Anyone may create a named pipe
+  refuses one whose owner is another account. Candeo names the user as the owner:
+  left out, Windows gives the pipe to the Administrators group when Candeo runs
+  as administrator, and the bridge would refuse it. Anyone may create a named pipe
   of a free name, so while Candeo is not running another person signed in on
   the computer could take this one, read what the assistant sends and answer in
   Candeo's place. One instance always exists while Candeo listens, the next

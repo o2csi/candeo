@@ -157,8 +157,12 @@ mod windows {
     /// The pipe's security descriptor: a protected DACL, so nothing is inherited,
     /// holding one entry that grants the user everything. No other account, no
     /// AppContainer: a browser's sandboxed process reaches nothing.
+    ///
+    /// The owner is named: Windows would make it the Administrators group when
+    /// Candeo runs as administrator, and the bridge would take the pipe for
+    /// another account's.
     pub(crate) fn sddl(sid: &str) -> String {
-        format!("D:P(A;;GA;;;{sid})")
+        format!("O:{sid}D:P(A;;GA;;;{sid})")
     }
 
     /// A security descriptor Windows allocated, freed with it.
@@ -302,7 +306,7 @@ mod windows {
     }
 
     /// Whether the pipe behind `handle` belongs to the signed-in user: its
-    /// owner is the account of the process that created it.
+    /// owner, which Candeo names when it creates it ([`sddl`]).
     pub(crate) fn owned_by_user(handle: std::os::windows::io::RawHandle) -> io::Result<bool> {
         let user = UserSid::current()?;
         let mut owner: PSID = ptr::null_mut();
@@ -588,7 +592,7 @@ mod tests {
     fn the_name_and_the_descriptor_carry_the_users_sid() {
         let sid = "S-1-5-21-1111111111-2222222222-3333333333-1001";
         assert_eq!(name_for(sid), format!(r"\\.\pipe\candeo-mcp-{sid}"));
-        assert_eq!(sddl(sid), format!("D:P(A;;GA;;;{sid})"));
+        assert_eq!(sddl(sid), format!("O:{sid}D:P(A;;GA;;;{sid})"));
         assert!(name().unwrap().ends_with(&testing::user_sid()));
     }
 
