@@ -18,20 +18,20 @@ export function changeText(change: ActivityChange, effectName: (key: string) => 
     case 'layerAdded':
     case 'layerChanged':
     case 'layerRemoved':
-      return t(`automations.recent.${change.kind}`, { effect: effectName(change.effect) })
+      return t(`activity.${change.kind}`, { effect: effectName(change.effect) })
     case 'back':
       return change.effect === null
-        ? t('automations.recent.backToLighting')
-        : t('automations.recent.back', { effect: effectName(change.effect) })
+        ? t('activity.backToLighting')
+        : t('activity.back', { effect: effectName(change.effect) })
     case 'brightness':
       // A percentage, as the slider shows it.
-      return t('automations.recent.brightness', {
+      return t('activity.brightness', {
         n: Math.round((change.level / BRIGHTNESS_DEFAULT) * 100),
       })
     case 'output':
-      return change.on ? t('automations.recent.outputOn') : t('automations.recent.outputOff')
+      return change.on ? t('activity.outputOn') : t('activity.outputOff')
     default:
-      return t(`automations.recent.${change.kind}`)
+      return t(`activity.${change.kind}`)
   }
 }
 
@@ -39,18 +39,18 @@ export function changeText(change: ActivityChange, effectName: (key: string) => 
 export function causeText(cause: ActivityCause, effectName: (key: string) => string): string {
   switch (cause.kind) {
     case 'window':
-      return t('automations.recent.byWindow')
+      return t('activity.byWindow')
     case 'tray':
-      return t('automations.recent.byTray')
+      return t('activity.byTray')
     case 'resumed':
-      return t('automations.recent.byResumed')
+      return t('activity.byResumed')
     case 'rule': {
       const rule = cause.name || effectName(cause.effect)
-      if (cause.part === 'tried') return t('automations.recent.byTry', { rule })
-      if (cause.part === 'ended') return t('automations.recent.byEnd', { rule })
+      if (cause.part === 'tried') return t('activity.byTry', { rule })
+      if (cause.part === 'ended') return t('activity.byEnd', { rule })
       return cause.signal === undefined
-        ? t('automations.recent.byRule', { rule })
-        : t('automations.recent.bySignal', { rule, signal: cause.signal })
+        ? t('activity.byRule', { rule })
+        : t('activity.bySignal', { rule, signal: cause.signal })
     }
   }
 }

@@ -649,12 +649,12 @@ engine:
   **Pause automations** check item sits above *Open window*.
 - **The simulator** shows what the device shows, interruption included, since it
   draws the device loop's frames.
-- **Recent changes**, under the rules (#427): why a device shows what it shows,
+- **An Activity tab** (#427), before Settings: why a device shows what it shows,
   one line per change, the newest first — when, on which device or region, what,
   and by whom: you, you from the notification area, a rule and its signal, or
   Candeo starting the applied effect again when a device opens (`src/activity.rs`).
-  - **Here, not in a tab of its own.** A rule is the usual answer to the question,
-    and the rules are what one changes next.
+  - **A tab of its own, not a list under the rules.** Most lines are what someone
+    did, or Candeo at launch, and no rule's; and under the rules, the list was out of sight.
   - **The last hundred, in memory.** It answers "what just happened"; a history on
     disk would say when someone is at the computer, which nobody asked to keep.
     The copied diagnostic does not include it: it has the log, which already says
