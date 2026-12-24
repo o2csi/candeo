@@ -308,9 +308,8 @@ top of what runs, for as long as it is under way, and takes it away after:
 - **What ended is not drawn late.** *Resume*, an effect deleted and a device closed
   each end a device's overlays at once, and a list the scheduler made from what it
   read before is refused (`runtime/overlays.rs`).
-- **A renamed effect** goes on while its overlay runs. Loaded again, after a wait
-  over a firmware effect for instance, it is one its rule no longer names, and the
-  overlay fails with why in the log.
+- **A renamed effect** goes on in its overlay, loaded again included, after a wait
+  over a firmware effect for instance: the rule follows the new name.
 - **Games.** The *while playing* rule made on connecting a game is an overlay on the
   function and number keys, where the games' effects draw their bars, when every
   keyboard it goes to has both groups, and replaces the lighting otherwise. A rule

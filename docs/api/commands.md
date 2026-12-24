@@ -664,7 +664,8 @@ folder, so restoring never touches them.
 
 Renames one of the user's effects, `from` being its key and `to` its new name, and
 returns its new key. Renames the file and its cache, then moves every reference:
-the settings on all devices, and the loops running the effect, preview included.
+the settings on all devices, the rules that show or draw it, and the loops running
+the effect, preview included.
 A running effect **keeps running**: the loops keep the code they loaded, only the
 id they report changes. Refused for a built-in, and when `to` is not a valid name
 or is already the name of one of the user's effects — except the same effect under

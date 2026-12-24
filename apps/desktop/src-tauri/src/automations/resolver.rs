@@ -344,6 +344,17 @@ pub struct Occurrence {
 }
 
 impl Occurrence {
+    /// Follows a renamed effect.
+    pub fn rename(&mut self, from: &str, to: &str) {
+        let effect = match &mut self.what {
+            What::Show(show) => &mut show.effect,
+            What::Layer(layer) => &mut layer.effect,
+        };
+        if effect == from {
+            to.clone_into(effect);
+        }
+    }
+
     pub fn effect(&self) -> &str {
         match &self.what {
             What::Show(show) => &show.effect,

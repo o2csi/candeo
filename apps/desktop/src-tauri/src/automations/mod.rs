@@ -885,8 +885,14 @@ impl Tables {
         effects
     }
 
-    /// Follows a renamed effect, whose layers draw the same.
+    /// Follows a renamed effect: a tick reading its rules under the new name
+    /// finds what draws it as they say, and does not start it again.
     fn rename(&mut self, from: &str, to: &str) {
+        let shows = self.running.values_mut().map(|r| &mut r.interruption);
+        let layers = self.listed.values_mut().flatten();
+        shows
+            .chain(layers.map(|l| &mut l.occurrence))
+            .for_each(|o| o.rename(from, to));
         for noted in self.noted.values_mut().filter(|n| n.effect == from) {
             to.clone_into(&mut noted.effect);
         }
@@ -1407,8 +1413,8 @@ pub fn set_automations_paused(app: AppHandle, paused: bool) -> CmdResult<()> {
     Ok(())
 }
 
-/// Renames an effect wherever it runs, and in what is known of the rules'
-/// layers: between the two, the scheduler would see another effect.
+/// Renames an effect wherever it runs, and in what is known of the rules:
+/// between the two, the scheduler would see another effect.
 pub(crate) fn rename_effect(app: &AppHandle, engine: &Engine, from: &str, to: &str) {
     let automations = app.try_state::<Automations>();
     let mut tables = automations.as_ref().map(|a| a.tables.lock().unwrap());
@@ -1921,9 +1927,10 @@ pub(crate) mod tests {
             "a",
             serde_json::json!({ "layer": { "effect": "other" } }),
         )];
+        let drawing = desk.overlays();
         assert_eq!(told(&mut desk), []);
-        desk.overlays()[0].draw();
-        assert_eq!(told(&mut desk), []);
+        assert!(Arc::ptr_eq(&desk.overlays()[0], &drawing[0]), "it goes on");
+        assert!(desk.read.is_empty());
 
         // The rule too goes by the new name, when it has none of its own.
         desk.signals.remove("a");
@@ -1935,6 +1942,24 @@ pub(crate) mod tests {
             signal: None,
         };
         assert_eq!(desk.told, [(KEYBOARD, removed("other"), ended)]);
+    }
+
+    /// Nor does what a rule shows start again (#481).
+    #[test]
+    fn an_effect_renamed_while_a_rule_shows_it_goes_on() {
+        let shows = |effect: &str| held("a", serde_json::json!({ "show": { "effect": effect } }));
+        let mut desk = Desk::new(vec![shows("before")]);
+        desk.tick();
+        assert_eq!(desk.acted.len(), 1);
+        desk.automations
+            .tables
+            .lock()
+            .unwrap()
+            .rename("before", "after");
+        desk.rules = vec![shows("after")];
+        desk.tick();
+        assert_eq!(desk.acted.len(), 1, "not taken again");
+        assert_eq!(desk.interrupted_by(), Some("a".into()));
     }
 
     /// A rule tried goes above all of them: the layers it hides are not gone,
