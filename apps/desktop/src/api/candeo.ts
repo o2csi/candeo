@@ -1642,6 +1642,23 @@ export function onMcpChanged(handler: () => void): Promise<UnlistenFn> {
   })
 }
 
+/** What an assistant added to: the effects, or an effect's presets. */
+export type LibraryPart = 'effects' | 'presets'
+
+/**
+ * Emitted by Rust when an assistant saves an effect or a preset. Written here
+ * and as `LIBRARY_CHANGED` in `src-tauri/src/mcp/mod.rs`, which a Rust test
+ * compares.
+ */
+const LIBRARY_CHANGED = 'candeo://library-changed'
+
+/** Tells which part of the library to read again: no gesture of the window's led to it. */
+export function onLibraryChanged(handler: (part: LibraryPart) => void): Promise<UnlistenFn> {
+  return listen<LibraryPart>(LIBRARY_CHANGED, (event) => {
+    handler(event.payload)
+  })
+}
+
 // ---------------------------------------------------------------- log
 
 /** Mirror of `LogLevel`, in `src-tauri/src/journal.rs`. */

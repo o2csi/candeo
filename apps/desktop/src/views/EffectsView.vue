@@ -98,6 +98,7 @@ import {
   getSettings,
   getSignalsApi,
   listSignals,
+  onLibraryChanged,
   onSignalsChanged,
   resumeDevice,
   startEffect,
@@ -236,7 +237,7 @@ import {
   type HardwareEffect,
 } from '../composables/useEffects'
 import { apart, merge, sendLive, useSettings } from '../composables/useSettings'
-import { refreshLibrary } from '../editor/library'
+import { refreshLibrary, relistLibrary } from '../editor/library'
 import { t } from '../i18n'
 import { localized } from '../i18n/text'
 import { painted, toggled } from '../keyboard/keySelection'
@@ -1446,8 +1447,13 @@ const removable = computed(() => selectedEffect.value?.nature === 'user')
  */
 const missingBuiltinNames = ref<string[]>([])
 
-async function readLibrary(): Promise<void> {
-  const [entries, missing] = await Promise.all([refreshLibrary(), missingBuiltins()])
+/** The reading of the library asked for last: an earlier one, ending after it, shows nothing. */
+let reading = 0
+
+async function readLibrary(list = refreshLibrary): Promise<void> {
+  const mine = ++reading
+  const [entries, missing] = await Promise.all([list(), missingBuiltins()])
+  if (mine !== reading) return
   library.value = entries
   missingBuiltinNames.value = missing
 }
@@ -2813,6 +2819,7 @@ let statusTimer = 0
 /** False once destroyed: opening chains round trips to Rust. */
 let alive = true
 let unlistenSignals: UnlistenFn | null = null
+let unlistenLibrary: UnlistenFn | null = null
 
 onMounted(async () => {
   void getDefaultLayout().then((l) => {
@@ -2830,6 +2837,16 @@ onMounted(async () => {
   void onSignalsChanged(() => void readSignals())
     .then((stop) => {
       if (alive) unlistenSignals = stop
+      else stop()
+    })
+    .catch(() => null)
+  // An effect an assistant saved shows without a refresh.
+  void onLibraryChanged((part) => {
+    if (part !== 'effects') return
+    void readLibrary(relistLibrary).catch((e: unknown) => (listError.value = e))
+  })
+    .then((stop) => {
+      if (alive) unlistenLibrary = stop
       else stop()
     })
     .catch(() => null)
@@ -2864,6 +2881,7 @@ onBeforeUnmount(() => {
   alive = false
   window.clearInterval(statusTimer)
   unlistenSignals?.()
+  unlistenLibrary?.()
   // A slider's last movement must not depend on someone having stayed on the
   // screen for the write's idle delay.
   flushParams()

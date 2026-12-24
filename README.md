@@ -129,8 +129,9 @@ export default defineEffect({
 ### It works with what you already use
 
 - **Assistants.** Claude, Codex, GitHub Copilot, Cursor or VS Code can read
-  your devices, effects and rules through MCP, and help you write an effect.
-  Off until you turn it on, and in this version an assistant changes nothing.
+  your devices, effects and rules through MCP, and write an effect with you:
+  try it on a drawing of your keyboard, correct it and add it to your effects.
+  You apply it. Off until you turn it on.
   [Assistants](https://o2csi.github.io/candeo/assistants.html)
 - **Scripts and home automation.** Anything that can make an HTTP request can
   send a signal. [Signals](https://o2csi.github.io/candeo/signals.html)
@@ -179,7 +180,7 @@ when:
 |---|---|---|
 | At launch, if *Check for new versions* is on. Never in the Store version | One request to `api.github.com`, with no identifier | Is there a newer release? |
 | While *Receive signals from other software* is on | Listens on this computer, and on the network interfaces you tick; every request needs a token | Scripts and games set values your rules wait for |
-| While *Let assistants use Candeo* is on | A local channel only your account can open; no network port | Assistants read your devices, effects and rules |
+| While *Let assistants use Candeo* is on | A local channel only your account can open; no network port | Assistants read your devices, effects and rules, and add effects |
 
 Both listeners are off until you turn them on. A keyboard's serial number is
 never written down, key presses and sound are read only by an effect that

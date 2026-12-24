@@ -14,7 +14,7 @@ use oxc::syntax::module_record::{
 };
 
 use crate::position::{line_column, sorted};
-use crate::{Diagnostic, API_MODULE};
+use crate::{Diagnostic, Step, API_MODULE};
 
 /// The names a module exports, read from its syntax.
 pub(crate) fn exports_of(js: &str) -> Vec<String> {
@@ -51,6 +51,7 @@ pub(crate) fn check(source: &str, js: &str, api_exports: &[String]) -> Vec<Diagn
     let at = |offset: u32, message: String| {
         let (line, column) = line_column(source, offset as usize);
         Diagnostic {
+            step: Step::Import,
             line,
             column,
             message,

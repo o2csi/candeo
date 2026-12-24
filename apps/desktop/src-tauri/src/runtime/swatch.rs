@@ -115,6 +115,21 @@ pub fn sample(js: &str, layout: &'static Layout) -> Swatch {
     swatch
 }
 
+/// The swatch of frames already rendered, each its time and its bytes: the first
+/// one, the last one and those evenly between, a band each as [`sample`] does.
+pub(crate) fn of_frames(frames: &[(u32, Vec<u8>)], layout: &'static Layout) -> Swatch {
+    let taken = SAMPLES.min(frames.len());
+    bands(layout)
+        .iter()
+        .take(taken)
+        .enumerate()
+        .map(|(i, band)| {
+            let at = i * (frames.len() - 1) / (taken - 1).max(1);
+            hex(average(&frames[at].1, band))
+        })
+        .collect()
+}
+
 /// The parameters to sample with: **the default values** declared by the effect
 /// itself.
 ///
@@ -176,7 +191,10 @@ fn bands(layout: &'static Layout) -> Vec<Vec<u16>> {
     (0..SAMPLES)
         .map(|k| {
             let start = k * lit.len() / SAMPLES;
-            let end = (k + 1) * lit.len() / SAMPLES;
+            // One light at least: with fewer lights than bands, some share one.
+            let end = ((k + 1) * lit.len() / SAMPLES)
+                .max(start + 1)
+                .min(lit.len());
             lit[start..end].iter().map(|&(_, index)| index).collect()
         })
         .collect()
@@ -214,7 +232,7 @@ fn average(bytes: &[u8], band: &[u16]) -> [u8; 3] {
     ]
 }
 
-fn hex([r, g, b]: [u8; 3]) -> String {
+pub(crate) fn hex([r, g, b]: [u8; 3]) -> String {
     format!("#{r:02x}{g:02x}{b:02x}")
 }
 
@@ -232,6 +250,20 @@ mod tests {
             && c[1..]
                 .chars()
                 .all(|ch| ch.is_ascii_hexdigit() && !ch.is_ascii_uppercase())
+    }
+
+    /// A device of a few zones has fewer lights than a swatch has colours: a
+    /// band without a light would read as black.
+    #[test]
+    fn a_few_lights_show_their_colour() {
+        let few = *candeo_device::definition::builtin()
+            .iter()
+            .find(|l| l.lit_count() < SAMPLES)
+            .expect("a built-in device of a few zones");
+        let frame = [0, 90, 160].repeat(few.led_count());
+        assert_eq!(of_frames(&[(0, frame.clone())], few), ["#005aa0"]);
+        let frames = [0, 1, 2, 3].map(|at| (at, frame.clone()));
+        assert_eq!(of_frames(&frames, few), ["#005aa0"; SAMPLES]);
     }
 
     /// Every shipped effect must produce a complete swatch: that is the promise

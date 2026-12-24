@@ -1,7 +1,8 @@
 # The MCP server: decisions and plan
 
-> **Status: decided. Phase 1 implemented ([#384](https://github.com/o2csi/candeo/issues/384)),
-> the others not.** This note answers the
+> **Status: decided. Phases 1 and 2 implemented
+> ([#384](https://github.com/o2csi/candeo/issues/384),
+> [#385](https://github.com/o2csi/candeo/issues/385)), the others not.** This note answers the
 > questions of [`mcp-architecture.md`](mcp-architecture.md) §6 for
 > [#359](https://github.com/o2csi/candeo/issues/359): where the server runs, how
 > assistants reach it, what the person confirms, and which tools, resources and
@@ -165,7 +166,9 @@ start `candeo --mcp`, which relays.**
   Everyone ([pipe security][w-pipe-security]), hence an explicit one. When the
   first instance cannot be created, something else holds the name: Settings
   says so, and nothing listens. **The bridge checks who serves the pipe**: it
-  refuses one whose owner is another account. Anyone may create a named pipe
+  refuses one whose owner is another account. Candeo names the user as the owner:
+  left out, Windows gives the pipe to the Administrators group when Candeo runs
+  as administrator, and the bridge would refuse it. Anyone may create a named pipe
   of a free name, so while Candeo is not running another person signed in on
   the computer could take this one, read what the assistant sends and answer in
   Candeo's place. One instance always exists while Candeo listens, the next
@@ -623,7 +626,8 @@ Diagnostic = {
   message: string                   // English
 }
 
-ToolError = { code: string, params: Record<string, string>, message: string }
+ToolError = { code: string, params: Record<string, string>, message: string,
+              diagnostics?: Diagnostic[] }
 ```
 
 ### 4.2 Reading: no confirmation
@@ -646,7 +650,7 @@ All are read-only and idempotent.
 
 | Tool | Input | Output |
 |---|---|---|
-| `validate_effect` | `source`, `device?` | `ok`, `diagnostics`, and when the module loads, its manifest: `description`, `params`, `apiVersion`, `inputs`, `lights`. Runs #381's contract: size, syntax and early errors, refused constructs, imports, load, a few frames. Writes nothing, caches nothing. |
+| `validate_effect` | `source`, `device?` | `ok`, `diagnostics`, and when the module loads, its manifest, `declares`: `description`, `params`, `apiVersion`, `inputs`, `kinds`, `requires`. Runs #381's contract: size, syntax and early errors, refused constructs, imports, load, a few frames. Writes nothing, caches nothing. |
 | `preview_effect` | `source`, or `effect` (an id); `device?`, `region?`, `params?`, `bindings?`; `times?`, in ms, 120 at most, by default 0, 250, 500, 1000 and 2000; `inputs?`, simulated: presses, clock, signals, sound, system; `image?`, `sheet` (the default) or `none` | `frames`: for each time, one `#rrggbb` per light, in the layout's order. `summary`: a swatch, the share of lights lit, the share changing between frames. `diagnostics`, runtime errors located in the source through the source map. And a PNG contact sheet (§5). |
 
 ### 4.4 Writing
@@ -672,10 +676,17 @@ All are read-only and idempotent.
   on that device, as any gesture does
   ([`commands.md`](../api/commands.md#automations)), and the request says so.
   `preset` applies the effect with that preset's values ([`presets.md`](presets.md)).
-- **The window follows.** Today it re-reads after its own gestures only. Each
-  write emits `candeo://etat-change` for what runs, and a new
-  `candeo://library-changed` naming what changed: `effects`, `presets` or
-  `rules`.
+- **The window follows.** Today it re-reads after its own gestures only. A
+  write that changes the lighting emits `candeo://etat-change`; one that changes
+  what is kept emits a new `candeo://library-changed` naming it: `effects`,
+  `presets` or `rules`.
+- **What is added lights nothing.** An effect gone from the folder may still be
+  applied, in a layer or in a rule, and its name taken again would start the new
+  source: `save_effect` refuses that name (`effectNameInUse`). It compiles
+  without resuming what waits for a compilation, and the window lists the folder
+  again without compiling.
+- **A value a setting cannot take is refused**, in a preview as in a preset: out
+  of its bounds, not one of its options, of another kind.
 
 ### 4.5 Not offered, and why
 
@@ -700,8 +711,9 @@ All are read-only and idempotent.
   then `render_once`, in `runtime/swatch.rs`), under the same budgets.
 - **Simulated inputs only.** The real keyboard, sound, signals and computer are
   never read, and no key capture starts ([`key-input.md`](key-input.md) §3):
-  what comes back depends on the call alone. A press is a light's index and a
-  time.
+  what an effect is given depends on the call alone. A press is a light's index
+  and a time. `Date.now()` and `Math.random()`, which an effect may call without
+  Candeo, stay the computer's.
 - **The image is drawn from the layout's own geometry.** Rectangles, shapes
   (rectangle, disc, arch) and the outline are in the device's definition, in
   `candeo-device`. The simulator draws them, and the engine hands the same
@@ -712,8 +724,14 @@ All are read-only and idempotent.
   sets the frames side by side, each captioned with its time, at most 1 200
   pixels wide. It is a PNG, through the `png` crate already in the tree.
 - **Bounded**: 120 times and 60 s of effect time at most; the engine's load,
-  frame and memory budgets; one preview at a time per connection; stopped when
-  the assistant cancels the call.
+  frame and memory budgets; one check or preview at a time per connection, the
+  next one waiting; stopped between two frames when the assistant cancels the
+  call.
+- **On lights it is for.** Without a device, an effect that is not for the default
+  layout runs on the first one it is for, built-in devices of other machines
+  included: an effect for a ring says nothing on a keyboard. The answer names the
+  device. When none suits it, or not the one given, a diagnostic says so and
+  nothing is rendered.
 
 ## 6. Resources
 
@@ -863,9 +881,10 @@ overwrite nothing. Phase 5 can follow phase 3 or 4: it adds no tool.
 - **Whether assistants keep a tool call open for two minutes** while the window
   waits. Claude Code's default tool timeout is about 28 hours; the others were
   not checked.
-- **rmcp 3.9.0 against these needs**: serving over a pipe, both revisions on
-  that one transport, an `InputRequiredResult` from a tool, elicitation during a
-  call for 2025-11-25 clients. Read in its documentation, not built.
+- **rmcp against these needs**: an `InputRequiredResult` from a tool, and
+  elicitation during a call for 2025-11-25 clients. Read in its documentation,
+  not built. Serving over a pipe and both revisions on that one transport are
+  tested since phase 1.
 - **The named pipe's DACL and name inside the MSIX**, and the Unix socket on
   macOS.
 - **Whether a model makes good use of the contact sheet**: measured in phase 2.

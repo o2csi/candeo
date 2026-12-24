@@ -86,6 +86,14 @@ onMounted(() => {
       // write failure where there is only a missing listener.
       warn('App', `no resynchronisation after changes made outside the window: ${message(e, 'en')}`, e)
     })
+
+  // Presets live in the settings every screen shares; the effects are read
+  // again by the gallery, which alone lists them.
+  void api
+    .onLibraryChanged((part) => {
+      if (part === 'presets') void reload()
+    })
+    .catch(() => null)
 })
 </script>
 

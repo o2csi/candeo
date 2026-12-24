@@ -1,4 +1,4 @@
-//! The reads, in Candeo: the functions the window's commands call, on the main
+//! The calls, in Candeo: the functions the window's commands call, on the main
 //! thread (`docs/design/mcp-server.md` §2.8).
 //!
 //! Synchronous commands run on the main thread, and `write_settings` keeps a
@@ -6,15 +6,18 @@
 //! thread would break that. Reads go the same way, since some of them write
 //! back what they learn, and one rule is simpler than a list of exceptions.
 
-use tauri::{AppHandle, Manager};
+use candeo_device::Layout;
+use serde_json::{Map, Value};
+use tauri::{AppHandle, Emitter, Manager};
 
-use super::server::{Host, Reads};
+use super::server::{Domain, Host};
 use super::views::{
     self, AutomationsView, CheckView, DevicesView, EffectSourceView, EffectView, EffectsView,
-    LayoutView, PresetsView, SignalsView,
+    LayoutView, PresetsView, SavedEffectView, SignalsView,
 };
 use crate::failure::Failure;
 use crate::language::Language;
+use crate::runtime::Bindings;
 use crate::storage::{self, EffectKey};
 use crate::{AppState, DeviceRef, LayoutInfo};
 
@@ -23,18 +26,18 @@ use crate::{AppState, DeviceRef, LayoutInfo};
 pub(crate) struct AppHost(pub AppHandle);
 
 impl Host for AppHost {
-    type Reads = AppReads;
+    type Domain = AppDomain;
 
     async fn with<T, F>(&self, read: F) -> Result<T, Failure>
     where
         T: Send + 'static,
-        F: FnOnce(&Self::Reads) -> Result<T, Failure> + Send + 'static,
+        F: FnOnce(&Self::Domain) -> Result<T, Failure> + Send + 'static,
     {
         let (answer, answered) = tokio::sync::oneshot::channel();
         let app = self.0.clone();
         self.0
             .run_on_main_thread(move || {
-                let _ = answer.send(read(&AppReads(app)));
+                let _ = answer.send(read(&AppDomain(app)));
             })
             .map_err(|e| Failure::unexpected(format!("main thread unreachable: {e}")))?;
         answered
@@ -43,10 +46,10 @@ impl Host for AppHost {
     }
 }
 
-/// The reads, on the main thread.
-pub(crate) struct AppReads(AppHandle);
+/// The calls, on the main thread.
+pub(crate) struct AppDomain(AppHandle);
 
-impl AppReads {
+impl AppDomain {
     fn settings(&self) -> Result<storage::Settings, Failure> {
         storage::store(&self.0)?.read_settings()
     }
@@ -54,9 +57,59 @@ impl AppReads {
     fn engine(&self) -> Vec<crate::runtime::DeviceEngineStatus> {
         crate::runtime::engine_status(self.0.clone(), self.0.state::<AppState>()).devices
     }
+
+    /// Tells the window which part of the library to read again.
+    fn changed(&self, part: &str) {
+        let _ = self.0.emit(super::LIBRARY_CHANGED, part);
+    }
+
+    fn entry(&self, id: &str) -> Result<storage::EffectEntry, Failure> {
+        entry(&storage::store(&self.0)?, id)
+    }
 }
 
-impl Reads for AppReads {
+pub(super) fn entry(store: &storage::Store, id: &str) -> Result<storage::EffectEntry, Failure> {
+    store
+        .list_effects()?
+        .into_iter()
+        .find(|e| e.id == id)
+        .ok_or_else(|| Failure::new("effectNotFound").with("name", id))
+}
+
+/// A device's layout, one built in for another machine included: a preview runs
+/// on such a device when the effect suits none here, and names it.
+pub(super) fn known(device: DeviceRef) -> Result<&'static Layout, Failure> {
+    crate::find_layout(device).or_else(|unknown| {
+        let mut builtin = candeo_device::definition::builtin().iter().copied();
+        builtin.find(|l| DeviceRef::of(l) == device).ok_or(unknown)
+    })
+}
+
+/// A device's lights, or one region's.
+pub(super) fn lights(
+    layout: &'static Layout,
+    region: Option<&str>,
+) -> Result<&'static Layout, Failure> {
+    let Some(id) = region else {
+        return Ok(layout);
+    };
+    layout.region(id).map(|r| r.layout).ok_or_else(|| {
+        let detail = format!("{} has no region “{id}”", DeviceRef::of(layout));
+        Failure::new("mcpInvalidArguments").with("detail", detail)
+    })
+}
+
+pub(super) fn saved(entry: storage::EffectEntry, hash: String) -> SavedEffectView {
+    let view = EffectView::from(entry);
+    SavedEffectView {
+        id: view.id,
+        hash,
+        state: view.state,
+        diagnostics: Vec::new(),
+    }
+}
+
+impl Domain for AppDomain {
     fn devices(&self) -> Result<DevicesView, Failure> {
         // English: the model reads it, as an effect's author reads TypeScript's
         // diagnostics (§4.1).
@@ -71,7 +124,8 @@ impl Reads for AppReads {
     fn layout(&self, device: Option<DeviceRef>) -> Result<LayoutView, Failure> {
         let layout = match device {
             None => LayoutInfo::from(crate::default_layout()),
-            Some(device) => crate::get_layout(self.0.state::<AppState>(), device)?,
+            Some(device) => crate::get_layout(self.0.state::<AppState>(), device)
+                .or_else(|_| known(device).map(LayoutInfo::from))?,
         };
         Ok(layout.into())
     }
@@ -85,15 +139,9 @@ impl Reads for AppReads {
 
     fn effect(&self, id: &str) -> Result<EffectSourceView, Failure> {
         let key = EffectKey::parse(id)?;
-        let store = storage::store(&self.0)?;
-        let source = store.effect_source(&key)?;
-        let entry = store
-            .list_effects()?
-            .into_iter()
-            .find(|e| e.id == id)
-            .ok_or_else(|| Failure::new("effectNotFound").with("name", id))?;
+        let source = storage::store(&self.0)?.effect_source(&key)?;
         Ok(EffectSourceView {
-            effect: entry.into(),
+            effect: self.entry(id)?.into(),
             source,
         })
     }
@@ -116,5 +164,42 @@ impl Reads for AppReads {
         let held = crate::signals::list_signals(self.0.clone());
         let now = chrono::Local::now().timestamp_millis();
         Ok(views::signals_view(receiving, &held, now))
+    }
+
+    fn target(&self, device: DeviceRef, region: Option<&str>) -> Result<&'static Layout, Failure> {
+        let state = self.0.state::<AppState>();
+        let layout = crate::with_keyboard(&state, device, |kb| Ok(kb.layout()))
+            .or_else(|_| known(device))?;
+        lights(layout, region)
+    }
+
+    fn save_effect(&self, name: &str, source: &str) -> Result<SavedEffectView, Failure> {
+        // Not the window's commands: compiling there resumes an effect that
+        // waited for it, and nothing here lights up.
+        let added = storage::store(&self.0)?.add_effect(name, source);
+        // In the library as soon as its file is, whatever compiling says.
+        self.changed("effects");
+        let (entry, hash) = added?;
+        Ok(saved(entry, hash))
+    }
+
+    fn save_preset(
+        &self,
+        effect: &str,
+        name: &str,
+        values: &Map<String, Value>,
+        bindings: Bindings,
+    ) -> Result<PresetsView, Failure> {
+        let manifest = self.entry(effect)?.manifest;
+        let values = super::authoring::settings_of(&manifest, values, &bindings)?;
+        crate::presets::save_preset(self.0.clone(), effect.into(), name.into(), values, bindings)?;
+        self.changed("presets");
+        self.presets(Some(effect))
+    }
+
+    fn rename_preset(&self, effect: &str, from: &str, to: &str) -> Result<PresetsView, Failure> {
+        crate::presets::rename_preset(self.0.clone(), effect.into(), from.into(), to.into())?;
+        self.changed("presets");
+        self.presets(Some(effect))
     }
 }

@@ -647,7 +647,10 @@
     "deviceWrite": "Écriture impossible vers cet appareil : {detail}",
     "deviceClosed": "Appareil refermé après trop d'écritures refusées : reconnectez-le depuis Périphériques, et éteignez puis rallumez la machine s'il persiste.",
     "mcpInvalidArguments": "Les arguments ne conviennent pas à l'outil : {detail}",
-    "mcpTooManyCalls": "Trop d'appels : {max} par seconde au plus."
+    "mcpTooManyCalls": "Trop d'appels : {max} par seconde au plus.",
+    "mcpReplaceRefused": "« {name} » n'a pas été enregistré : un assistant ne remplace pas ce qui existe, il ajoute sous un autre nom.",
+    "effectNameInUse": "« {name} » est un effet absent du dossier, encore utilisé par un périphérique ou une règle. Choisissez un autre nom.",
+    "effectInvalid": "« {name} » n'a pas été enregistré : il ne se charge pas. Corrigez ce que disent ses diagnostics."
   },
   "settings": {
     "title": "Réglages",
@@ -736,7 +739,7 @@
     "assistants": {
       "title": "Assistants",
       "allow": "Permettre aux assistants d'utiliser Candeo",
-      "allowDetail": "Les assistants de cet ordinateur qui parlent MCP, comme Claude ou Cursor, lisent les périphériques, les dispositions, les effets, les préréglages et les règles. Ils ne changent rien.",
+      "allowDetail": "Les assistants de cet ordinateur qui parlent MCP, comme Claude ou Cursor, lisent les périphériques, les dispositions, les effets, les préréglages et les règles, et ajoutent des effets et des préréglages. Ils ne remplacent jamais les vôtres et ne changent jamais l'éclairage.",
       "none": "Aucun assistant connecté.",
       "connected": "Connectés en ce moment",
       "unnamed": "Un assistant qui n'a pas donné de nom",
