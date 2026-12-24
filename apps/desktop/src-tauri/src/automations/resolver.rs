@@ -357,6 +357,13 @@ impl Occurrence {
             What::Layer(layer) => Some(layer),
         }
     }
+
+    pub fn show(&self) -> Option<&Show> {
+        match &self.what {
+            What::Show(show) => Some(show),
+            What::Layer(_) => None,
+        }
+    }
 }
 
 /// What a rule under way does to a device.

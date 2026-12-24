@@ -124,11 +124,7 @@ impl Keyboard {
     /// write error path the interface already displays. The cost is a lookup in
     /// three entries: nothing is read back.
     fn send(&self, report: &Outgoing) -> Result<(), Error> {
-        if let Some(command) = report.command {
-            if self.inspection.refuses(command) {
-                return Err(Error::Refused { command });
-            }
-        }
+        accepted(&self.inspection, report)?;
         match report.wire {
             Wire::Feature => self.device.send_feature_report(&report.bytes)?,
             Wire::Output => self.device.send_output_report(&report.bytes)?,
@@ -145,15 +141,17 @@ impl Keyboard {
     /// black frame, and anything else is refused rather than approximated, so
     /// that nobody believes the device runs an effect it does not.
     pub fn set_effect(&self, id: &str, colours: &[Rgb]) -> Result<(), Error> {
-        match self.layout.lighting.firmware_effect(id, colours) {
+        match effect_report(self.layout, &self.inspection, id, colours)? {
             Some(report) => self.send(&report),
-            None if id == "hardware:off" => {
-                self.present(&vec![Rgb::default(); self.layout.led_count()])
-            }
-            None => Err(Error::NoFirmwareEffect {
-                device: self.layout.name,
-            }),
+            None => self.present(&vec![Rgb::default(); self.layout.led_count()]),
         }
+    }
+
+    /// Whether [`Self::set_effect`] has this effect to set, without writing
+    /// anything: what runs is stopped before a firmware effect is set, and must
+    /// not be for one the device does not have.
+    pub fn check_effect(&self, id: &str, colours: &[Rgb]) -> Result<(), Error> {
+        effect_report(self.layout, &self.inspection, id, colours).map(|_| ())
     }
 
     /// The effect the firmware runs now, read back — the same read the inspection
@@ -225,5 +223,71 @@ impl Keyboard {
             self.send(&report)?;
         }
         Ok(())
+    }
+}
+
+/// Refuses a report whose command the device declared it does not know.
+fn accepted(inspection: &Inspection, report: &Outgoing) -> Result<(), Error> {
+    match report.command {
+        Some(command) if inspection.refuses(command) => Err(Error::Refused { command }),
+        _ => Ok(()),
+    }
+}
+
+/// What to send for the firmware effect `id`; `None` for *Off* where the
+/// firmware has none, which is a black frame.
+fn effect_report(
+    layout: &Layout,
+    inspection: &Inspection,
+    id: &str,
+    colours: &[Rgb],
+) -> Result<Option<Outgoing>, Error> {
+    match layout.lighting.firmware_effect(id, colours) {
+        Some(report) => accepted(inspection, &report).map(|()| Some(report)),
+        None if id == "hardware:off" => Ok(None),
+        None => Err(Error::NoFirmwareEffect {
+            device: layout.name,
+        }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn inspected(verdict: Verdict) -> Inspection {
+        Inspection {
+            firmware: Err("not read".into()),
+            serial: Err("not read".into()),
+            checks: vec![Check {
+                command: candeo_protocol::SET_EFFECT,
+                name: "effect",
+                verdict,
+            }],
+        }
+    }
+
+    /// A firmware effect is known to fail before anything stops for it: one the
+    /// family does not have, or one the device refuses.
+    #[test]
+    fn a_firmware_effect_a_device_lacks_is_refused() {
+        let keyboard =
+            definition::builtin_layout("razer-deathstalker-v2-pro.json").expect("built in");
+        let zones = definition::builtin_layout("alienware-17-r5-zones.json").expect("built in");
+        let known = inspected(Verdict::Understood);
+        let asked = |layout, inspection: &Inspection, id| {
+            effect_report(layout, inspection, id, &[]).map(|r| r.is_some())
+        };
+
+        assert!(matches!(asked(keyboard, &known, "hardware:wave"), Ok(true)));
+        assert!(matches!(asked(zones, &known, "hardware:off"), Ok(false)));
+        assert!(matches!(
+            asked(zones, &known, "hardware:wave"),
+            Err(Error::NoFirmwareEffect { .. })
+        ));
+        assert!(matches!(
+            asked(keyboard, &inspected(Verdict::Unsupported), "hardware:wave"),
+            Err(Error::Refused { .. })
+        ));
     }
 }

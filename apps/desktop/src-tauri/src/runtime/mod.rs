@@ -1098,6 +1098,84 @@ struct DeviceLoop {
     shared: Mutex<Option<Arc<Shared>>>,
 }
 
+/// What was asked of a stack, for the log once the verdicts are in: its region
+/// and base, and its layers' ids and effects.
+type Asked = (Option<&'static str>, Option<String>, Vec<(String, String)>);
+
+/// A loop that loaded its stacks and draws nothing yet: what runs on its target
+/// goes on, until [`DeviceLoop::commit`] puts the candidate in its place.
+/// Dropped, its thread ends, having written nothing.
+pub(crate) struct Candidate {
+    target: Target,
+    shared: Arc<Shared>,
+    handle: JoinHandle<()>,
+    /// Lets it draw, with the frame the loop before it left.
+    go: Sender<Option<Vec<u8>>>,
+    asked: Vec<Asked>,
+    loaded: Loaded,
+}
+
+impl Candidate {
+    /// Loads `stacks` on a thread of their own, and waits for the verdicts;
+    /// `Err` when the thread itself did not start.
+    fn load(
+        target: Target,
+        layout: &'static Layout,
+        out: Box<dyn DeviceOut>,
+        inputs: Inputs,
+        stacks: Vec<StackLoad>,
+        regions: Option<&'static [Region]>,
+        follows: Follows,
+    ) -> Result<Self, String> {
+        let (requests, requested) = std::sync::mpsc::channel::<Request>();
+        let shared = Arc::new(Shared::new(layout, regions, requests));
+        let asked = stacks
+            .iter()
+            .map(|s| {
+                let layers = s
+                    .layers
+                    .iter()
+                    .map(|(id, effect, _)| (id.clone(), effect.clone()))
+                    .collect();
+                let base = s.base.as_ref().map(|b| b.effect_id.clone());
+                (s.region.map(|r| r.id), base, layers)
+            })
+            .collect();
+
+        // The JavaScript contexts are built **inside** the thread and never
+        // leave it: QuickJS types do not cross threads, and confining them
+        // here is safer than making them shareable.
+        let (ready_tx, ready_rx) = std::sync::mpsc::channel::<Loaded>();
+        let (go, gone) = std::sync::mpsc::channel();
+        let s = Arc::clone(&shared);
+        let handle = std::thread::Builder::new()
+            .name("candeo-effect".into())
+            .spawn(move || {
+                render_loop(
+                    target, s, layout, out, inputs, stacks, follows, gone, ready_tx, requested,
+                )
+            })
+            .map_err(|e| format!("render thread not started: {e}"))?;
+
+        // Wait for the load verdicts: a syntax error must surface to the call,
+        // not be discovered in a status later.
+        let Ok(loaded) = ready_rx.recv() else {
+            let _ = handle.join();
+            let e = "the render thread stopped before loading the effect".to_string();
+            tracing::error!(target = ?target, "{e}");
+            return Err(e);
+        };
+        Ok(Self {
+            target,
+            shared,
+            handle,
+            go,
+            asked,
+            loaded,
+        })
+    }
+}
+
 impl DeviceLoop {
     fn current(&self) -> Option<Arc<Shared>> {
         self.shared.lock().unwrap().clone()
@@ -1245,6 +1323,20 @@ impl DeviceLoop {
         // and by a region's start or stop, and the render thread does not know
         // it.
         let mut thread = self.thread.lock().unwrap();
+        let previous = self.end(&mut thread);
+        let candidate = Candidate::load(target, layout, out, inputs, stacks, regions, follows)?;
+        Ok(self.take_over(&mut thread, previous, candidate))
+    }
+
+    /// Puts a loaded candidate in place of what runs, which goes on until here.
+    fn commit(&self, candidate: Candidate) -> Vec<StackVerdict> {
+        let mut thread = self.thread.lock().unwrap();
+        let previous = self.end(&mut thread);
+        self.take_over(&mut thread, previous, candidate)
+    }
+
+    /// Stops what runs, and waits for its last frame.
+    fn end(&self, thread: &mut Option<JoinHandle<()>>) -> Option<Arc<Shared>> {
         let previous = self.shared.lock().unwrap().take();
         if let Some(s) = &previous {
             s.stop.store(true, Ordering::Release);
@@ -1252,13 +1344,28 @@ impl DeviceLoop {
         if let Some(h) = thread.take() {
             let _ = h.join();
         }
+        previous
+    }
+
+    /// Lets `candidate` draw, once `previous` has ended.
+    fn take_over(
+        &self,
+        thread: &mut Option<JoinHandle<()>>,
+        previous: Option<Arc<Shared>>,
+        candidate: Candidate,
+    ) -> Vec<StackVerdict> {
+        let Candidate {
+            target,
+            shared,
+            handle,
+            go,
+            asked,
+            loaded: Loaded { verdicts, runs },
+        } = candidate;
         let left = previous
             .as_ref()
             .and_then(|s| s.left.lock().unwrap().take())
-            .filter(|bytes| bytes.len() == layout.led_count() * 3);
-
-        let (requests, requested) = std::sync::mpsc::channel::<Request>();
-        let shared = Arc::new(Shared::new(layout, regions, requests));
+            .filter(|bytes| bytes.len() == shared.layout.led_count() * 3);
         // The simulator listens to a target, not to an effect: whoever subscribed
         // keeps the frames when another effect starts there. An automation
         // restarts a device's loop without the window knowing — a rule's effect,
@@ -1268,45 +1375,6 @@ impl DeviceLoop {
         if let Some(previous) = &previous {
             *shared.frames.lock().unwrap() = previous.frames.lock().unwrap().take();
         }
-
-        // What was asked, for the log once the verdicts are in: each stack's
-        // region and base, and its layers' ids and effects.
-        type Asked = (Option<&'static str>, Option<String>, Vec<(String, String)>);
-        let asked: Vec<Asked> = stacks
-            .iter()
-            .map(|s| {
-                let layers = s
-                    .layers
-                    .iter()
-                    .map(|(id, effect, _)| (id.clone(), effect.clone()))
-                    .collect();
-                let base = s.base.as_ref().map(|b| b.effect_id.clone());
-                (s.region.map(|r| r.id), base, layers)
-            })
-            .collect();
-
-        // The JavaScript contexts are built **inside** the thread and never
-        // leave it: QuickJS types do not cross threads, and confining them
-        // here is safer than making them shareable.
-        let (ready_tx, ready_rx) = std::sync::mpsc::channel::<Loaded>();
-        let s = Arc::clone(&shared);
-        let handle = std::thread::Builder::new()
-            .name("candeo-effect".into())
-            .spawn(move || {
-                render_loop(
-                    target, s, layout, out, inputs, stacks, follows, left, ready_tx, requested,
-                )
-            })
-            .map_err(|e| format!("render thread not started: {e}"))?;
-
-        // Wait for the load verdicts: a syntax error must surface to the call,
-        // not be discovered in a status later.
-        let Ok(Loaded { verdicts, runs }) = ready_rx.recv() else {
-            let _ = handle.join();
-            let e = "the render thread stopped before loading the effect".to_string();
-            tracing::error!(target = ?target, "{e}");
-            return Err(e);
-        };
         for ((region, base, layers), verdict) in asked.iter().zip(&verdicts) {
             if let Some(effect) = base {
                 log_start(target, *region, None, effect, &verdict.base);
@@ -1316,13 +1384,14 @@ impl DeviceLoop {
                 log_start(target, *region, Some(id), effect, &verdict);
             }
         }
+        let _ = go.send(left);
         if !runs {
             let _ = handle.join();
-            return Ok(verdicts);
+            return verdicts;
         }
         *self.shared.lock().unwrap() = Some(shared);
         *thread = Some(handle);
-        Ok(verdicts)
+        verdicts
     }
 
     /// Starts `start` as the base of one target's stack, its layers and the
@@ -1574,6 +1643,16 @@ fn single(verdicts: Vec<StackVerdict>) -> StackVerdict {
         .into_iter()
         .next()
         .unwrap_or_else(|| StackVerdict::failed("nothing was started".into()))
+}
+
+/// Whose follows scale a whole device's frame: its regions' when it is split,
+/// its own otherwise.
+fn follows_of(layout: &'static Layout, split: bool) -> Follows {
+    if split && !layout.regions.is_empty() {
+        Follows::Regions(layout.regions)
+    } else {
+        Follows::Whole(None)
+    }
 }
 
 impl Engine {
@@ -1962,9 +2041,41 @@ impl Engine {
         }
     }
 
+    /// Loads an effect to run alone on a whole device, as a rule's interruption
+    /// does. What runs there goes on until [`Self::commit`], and for good when
+    /// the effect does not load (#455).
+    pub fn prepare(
+        &self,
+        device: DeviceRef,
+        start: EffectStart,
+        layout: &'static Layout,
+        out: Box<dyn DeviceOut>,
+        split: bool,
+    ) -> Result<Candidate, String> {
+        let candidate = Candidate::load(
+            Target::Device(device),
+            layout,
+            out,
+            self.inputs(),
+            vec![StackLoad::of(layout, None, StackStart::base(Some(start)))],
+            None,
+            follows_of(layout, split),
+        )?;
+        match candidate.loaded.verdicts.first().map(|v| v.base.clone()) {
+            Some(Err(e)) => Err(e),
+            _ => Ok(candidate),
+        }
+    }
+
+    /// Replaces whatever runs on a device, its regions included, by what
+    /// [`Self::prepare`] loaded for it.
+    pub fn commit(&self, device: DeviceRef, candidate: Candidate) {
+        self.device_loop(device).commit(candidate);
+    }
+
     /// Starts an effect on a whole device, with no layer: [`Self::start_stack`]
-    /// with a base alone, as a rule's interruption runs. Replaces whatever ran
-    /// there, its regions included.
+    /// with a base alone.
+    #[cfg(test)]
     pub fn start(
         &self,
         device: DeviceRef,
@@ -2002,11 +2113,7 @@ impl Engine {
         split: bool,
     ) -> Result<StackVerdict, Refusal> {
         stack.check()?;
-        let follows = if split && !layout.regions.is_empty() {
-            Follows::Regions(layout.regions)
-        } else {
-            Follows::Whole(None)
-        };
+        let follows = follows_of(layout, split);
         let started = self.device_loop(device).start(
             Target::Device(device),
             layout,
@@ -2769,7 +2876,7 @@ fn render_loop(
     inputs: Inputs,
     stacks: Vec<StackLoad>,
     follows: Follows,
-    left: Option<Vec<u8>>,
+    go: Receiver<Option<Vec<u8>>>,
     ready: Sender<Loaded>,
     requests: Receiver<Request>,
 ) {
@@ -2822,6 +2929,10 @@ fn render_loop(
     // no part then — and the command says why.
     let runs = !whole || composition.running() > 0;
     let _ = ready.send(Loaded { verdicts, runs });
+    // Nothing is written before this: another loop may still draw there.
+    let Ok(left) = go.recv() else {
+        return;
+    };
     // The preview borrows the device's brightness with its layout: it shows
     // what applying the effect there would give (§2.2.2).
     let (Target::Device(device) | Target::Preview(device)) = target;
@@ -3615,35 +3726,6 @@ pub fn start_effect(
     Ok(())
 }
 
-/// Starts a rule's effect on a device, alone, **without remembering it as
-/// applied**: an interruption must never rewrite `activeEffects` — it would
-/// take the place of what the device goes back to
-/// (`docs/design/inputs-and-automations.md` §3.1). The device's layers wait
-/// under it; drawing over it is an overlay rule's, which step 3 of
-/// `docs/design/composition.md` §5.1 adds. On a split device it runs over all
-/// of it, its regions' follows still scaling their lights
-/// (`docs/design/regions.md` §4).
-pub(crate) fn run_effect(
-    app: &AppHandle,
-    device: DeviceRef,
-    id: &str,
-    params: &serde_json::Value,
-    bindings: Bindings,
-) -> CmdResult<()> {
-    let layout = crate::find_layout(device)?;
-    let start = effect_start(app, id, params, bindings)?;
-    let split = crate::is_split(app, device)?;
-
-    let state = app.state::<AppState>();
-    // The handle is shared with the loop, not copied: closing the device later
-    // — ignored, unplugged — shows on the next frame.
-    let out = Box::new(state.handle(device));
-    state
-        .engine
-        .start(device, start, layout, out, split)
-        .map_err(|error| not_started(id, error))
-}
-
 /// Starts `start` as the effect applied on a whole device: *Apply*, the tray.
 ///
 /// While the loop runs the device's stack, only its base changes, between two
@@ -3851,28 +3933,31 @@ fn saved_start(
     effect_start(app, effect, &serde_json::Value::Object(params), bindings)
 }
 
-/// Starts a rule's `effect` on `device` with `stored` over its declared
-/// defaults, alone and without remembering it: see [`run_effect`].
-pub(crate) fn run_with(
+/// Loads a rule's `effect` for `device`, with `stored` over its declared
+/// defaults, to run alone and **without being remembered as applied**: an
+/// interruption must never rewrite `activeEffects` — it would take the place of
+/// what the device goes back to (`docs/design/inputs-and-automations.md` §3.1).
+/// The device's layers wait under it. On a split device it runs over all of it,
+/// its regions' follows still scaling their lights (`docs/design/regions.md`
+/// §4). Nothing stops until [`Engine::commit`].
+pub(crate) fn prepare_rule(
     app: &AppHandle,
     device: DeviceRef,
     effect: &str,
     stored: Option<&serde_json::Map<String, serde_json::Value>>,
     bindings: Bindings,
-) -> CmdResult<()> {
-    let entry = crate::storage::store(app)?
-        .list_effects()?
-        .into_iter()
-        .find(|e| e.id == effect)
-        .ok_or_else(|| Failure::new("effectNotFound").with("name", effect))?;
-    let params = crate::storage::starting_params(&entry.manifest, stored);
-    run_effect(
-        app,
-        device,
-        effect,
-        &serde_json::Value::Object(params),
-        bindings,
-    )
+) -> CmdResult<Candidate> {
+    let layout = crate::find_layout(device)?;
+    let start = stored_start(app, effect, stored, bindings)?;
+    let split = crate::is_split(app, device)?;
+    let state = app.state::<AppState>();
+    // The handle is shared with the loop, not copied: closing the device later
+    // — ignored, unplugged — shows on the next frame.
+    let out = Box::new(state.handle(device));
+    state
+        .engine
+        .prepare(device, start, layout, out, split)
+        .map_err(|error| not_started(effect, error))
 }
 
 /// `effect` ready to start with `stored` over its declared defaults.
@@ -6389,7 +6474,7 @@ mod tests {
 
     // ------------------------------------------------------------ overlays
 
-    use crate::automations::tests::{drawing, held, Desk, KEYBOARD};
+    use crate::automations::tests::{drawing, held, Desk, Rule, KEYBOARD};
 
     /// Three clocks at once, none saturated before 8 s: its time in red, its
     /// frame count in green, a value its script keeps in blue.
@@ -6628,6 +6713,175 @@ mod tests {
             colour(&out, escape) == Rgb::new(0, 0, 200) && colour(&out, w).b > 0
         });
         engine.stop(FIRST);
+    }
+
+    /// A desk whose rules start their effects on its engine, writing to `out`.
+    /// The effect "broken" does not load.
+    fn acting(
+        device: DeviceRef,
+        layout: fn(DeviceRef) -> Option<&'static Layout>,
+        rules: Vec<Rule>,
+        out: &Arc<Output>,
+    ) -> Desk {
+        let mut desk = Desk::new(rules);
+        desk.layout = layout;
+        desk.open = std::collections::HashSet::from([device]);
+        desk.effects.insert("broken", "not a module");
+        desk.effects.insert("clocks", CLOCKS);
+        let out = Arc::clone(out);
+        desk.out = Some(Box::new(move || Box::new(Arc::clone(&out))));
+        desk
+    }
+
+    fn shows(id: &str, effect: &str, device: DeviceRef) -> Rule {
+        held(
+            id,
+            serde_json::json!({
+                "show": { "effect": effect },
+                "devices": [{ "vid": device.vid, "pid": device.pid }],
+            }),
+        )
+    }
+
+    /// A rule whose effect does not load costs a whole device nothing: its
+    /// effect, its layers and the layers of the rules below go on, on the same
+    /// clocks. A firmware effect goes on too: nothing is started.
+    #[test]
+    fn a_rule_that_does_not_load_leaves_the_device_as_it_is() {
+        let out = Arc::new(Output::default());
+        let (w, escape) = (key_at(0x11), key_at(0x01));
+        let under = held(
+            "under",
+            serde_json::json!({ "layer": { "effect": "paints", "mask": { "group": "arrows" } } }),
+        );
+        let rules = vec![shows("broken", "broken", KEYBOARD), under];
+        let mut desk = acting(KEYBOARD, |_| Some(layout()), rules, &out);
+        let shown = desk.signals.remove("broken").expect("held");
+        let layers = vec![layer_of(
+            "mine",
+            effect("clocks", CLOCKS),
+            mask_group("wasd"),
+            Blend::Cover,
+            100,
+        )];
+        let base = Some(effect("base", CLOCKS));
+        start_stack(
+            &desk.engine,
+            KEYBOARD,
+            layout(),
+            &out,
+            StackStart { base, layers },
+        );
+        desk.next();
+        let under = desk.overlays();
+        assert_eq!(under.len(), 1);
+        frames_since(&out);
+
+        desk.signals.insert("broken".into(), shown.clone());
+        desk.settle();
+        let frames = frames_since(&out);
+        going(&frames, escape);
+        going(&frames, w);
+        assert_eq!(layer_ids(&desk.engine, KEYBOARD), ["mine"]);
+        assert!(Arc::ptr_eq(&under[0], &desk.overlays()[0]), "started again");
+        assert_eq!(desk.interrupted_by(), None);
+        desk.engine.stop(KEYBOARD);
+
+        // Nothing of Candeo's runs: the firmware lights the keyboard.
+        let out = Arc::new(Output::default());
+        let mut desk = acting(
+            KEYBOARD,
+            |_| Some(layout()),
+            vec![shows("broken", "broken", KEYBOARD)],
+            &out,
+        );
+        desk.settle();
+        assert_eq!(out.written.load(Ordering::Relaxed), 0);
+        assert_eq!(out.taken_over.load(Ordering::Relaxed), 0);
+        assert_eq!(desk.changes(), 0);
+    }
+
+    /// The same on a split device: its regions go on.
+    #[test]
+    fn a_rule_that_does_not_load_leaves_the_regions_as_they_are() {
+        let out = Arc::new(Output::default());
+        let mut desk = acting(
+            R5,
+            |_| Some(r5()),
+            vec![shows("broken", "broken", R5)],
+            &out,
+        );
+        let lid = r5().region("lid").unwrap();
+        desk.engine
+            .start_regions(
+                R5,
+                r5(),
+                Box::new(Arc::clone(&out)),
+                vec![(lid, based(effect("clocks", CLOCKS)))],
+            )
+            .expect("start");
+        frames_since(&out);
+        desk.settle();
+        going(&frames_since(&out), 1);
+        assert_eq!(desk.engine.layers_of(R5, Some("lid")), Some(vec![]));
+        desk.engine.stop(R5);
+    }
+
+    /// Above a rule that interrupts, one whose effect does not load leaves it
+    /// running, and the status names it.
+    #[test]
+    fn a_rule_that_does_not_load_leaves_the_one_that_interrupts() {
+        let out = Arc::new(Output::default());
+        let rules = vec![
+            shows("broken", "broken", KEYBOARD),
+            shows("works", "clocks", KEYBOARD),
+        ];
+        let mut desk = acting(KEYBOARD, |_| Some(layout()), rules, &out);
+        let shown = desk.signals.remove("broken").expect("held");
+        desk.next();
+        assert_eq!(desk.interrupted_by(), Some("works".into()));
+        frames_since(&out);
+
+        desk.signals.insert("broken".into(), shown);
+        desk.settle();
+        going(&frames_since(&out), key_at(0x01));
+        assert_eq!(desk.interrupted_by(), Some("works".into()));
+        assert_eq!(desk.changes(), 1);
+
+        // Corrected while its signal lasts, it takes over.
+        desk.rules[0] = shows("broken", "clocks", KEYBOARD);
+        desk.settle();
+        assert_eq!(desk.interrupted_by(), Some("broken".into()));
+        desk.engine.stop(KEYBOARD);
+    }
+
+    /// Under way at the same instant, the rules below one whose effect does not
+    /// load take the device. That one is not tried again for this occurrence, and
+    /// is for the next, once its effect is repaired.
+    #[test]
+    fn a_rule_that_does_not_load_gives_way_until_its_next_occurrence() {
+        let out = Arc::new(Output::default());
+        let rules = vec![
+            shows("broken", "broken", KEYBOARD),
+            shows("works", "clocks", KEYBOARD),
+        ];
+        let mut desk = acting(KEYBOARD, |_| Some(layout()), rules, &out);
+        desk.settle();
+        assert_eq!(desk.interrupted_by(), Some("works".into()));
+        going(&frames_since(&out), key_at(0x01));
+
+        desk.effects.insert("broken", CLOCKS);
+        for _ in 0..3 {
+            desk.next();
+            assert_eq!(desk.interrupted_by(), Some("works".into()));
+        }
+
+        desk.signals.remove("broken");
+        desk.next();
+        desk.hold("broken", desk.now);
+        desk.settle();
+        assert_eq!(desk.interrupted_by(), Some("broken".into()));
+        desk.engine.stop(KEYBOARD);
     }
 
     /// Anything that changes in a rule's layer is drawn at the next tick, and
