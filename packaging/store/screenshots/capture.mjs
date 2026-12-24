@@ -140,6 +140,8 @@ async function storeSet(cdp, lang) {
   await sleep(2500)
   await a.shot(out('02-layers.png'))
   await a.device(/^Alienware m18 R1(?!\s*zones)/)
+  // Each device shows its own list, unfolded again.
+  await a.yours(false)
   await a.click('Radial wave', 2500)
   await a.shot(out('03-laptop-keyboard.png'))
   await a.nav(L.devices)

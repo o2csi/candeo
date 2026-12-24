@@ -63,6 +63,8 @@ equalizer, the rest as a slow wave.
 
 ### Layers: a second effect over the first
 
+<img src="packaging/store/screenshots/en-us/02-layers.png" width="850" alt="Two layers over a wave: a color wheel on the number keys, and the movement keys in red.">
+
 Put a second effect over the first on the keys you choose: a spectrum along
 the number keys, the movement keys in red. Each layer has its keys, its blend
 mode and its opacity.
@@ -91,7 +93,7 @@ plays, never the microphone, and records nothing.
 
 ### Your games
 
-<img src="packaging/store/screenshots/en-us/06-games.png" width="850" alt="The Games view: Counter-Strike 2 and Dota 2, each connected in one click.">
+<img src="packaging/store/screenshots/en-us/06-games.png" width="850" alt="The Games view: Counter-Strike 2 connected, the keys its lighting shows on, and its colors.">
 
 Your health, ammo, flashes and the bomb in Counter-Strike 2; your hero's health,
 mana and stuns in Dota 2. *Connect* writes the game's own state-integration
