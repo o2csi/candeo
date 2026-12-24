@@ -2243,20 +2243,10 @@ impl Part {
         // handler crosses no boundary, and the deadline is written only by this
         // loop, just before each run of effect code.
         let budget = Rc::new(Budget::default());
-        // Loading gets its own: the module body runs once, before the first
-        // frame, hence outside any frame budget.
-        budget.grant(LOAD_BUDGET);
         // The runtime must live as long as the context: it carries the module
         // resolver. Dropping it would make every `import` unresolvable on the
         // first frame.
-        let (rt, ctx) = prepare_budgeted(js, layout, &budget).map_err(|e| {
-            name_the_cause(
-                e,
-                &budget,
-                "loading the effect",
-                &format!("{} s", LOAD_BUDGET.as_secs()),
-            )
-        })?;
+        let (rt, ctx) = load_budgeted(js, layout, &budget)?;
 
         // Presses are read only for an effect that declares them, and for as
         // long as this part runs it: the guard ends with it
@@ -3156,6 +3146,29 @@ fn prepare_budgeted(
     prepare_with(js, layout, Some(Box::new(move || budget.expire())))
 }
 
+/// Loads an effect under [`LOAD_BUDGET`]: the module body runs once, before the
+/// first frame, hence outside any frame budget.
+fn load_budgeted(
+    js: &str,
+    layout: &'static Layout,
+    budget: &Rc<Budget>,
+) -> Result<(Runtime, Context), String> {
+    budget.grant(LOAD_BUDGET);
+    prepare_budgeted(js, layout, budget).map_err(|e| {
+        name_the_cause(
+            e,
+            budget,
+            "loading the effect",
+            &format!("{} s", LOAD_BUDGET.as_secs()),
+        )
+    })
+}
+
+/// Whether an effect loads on `layout`, as a device's loop would load it.
+pub(crate) fn loads(js: &str, layout: &'static Layout) -> Result<(), String> {
+    load_budgeted(js, layout, &Rc::new(Budget::default())).map(|_| ())
+}
+
 /// The common trunk, for a layout from this repository: it serializes, then
 /// delegates.
 fn prepare_with(
@@ -3849,6 +3862,13 @@ fn saved_start(
         .ok_or_else(|| Failure::new("effectNotFound").with("name", effect))?;
     let params = crate::storage::starting_params(&entry.manifest, stored);
     effect_start(app, effect, &serde_json::Value::Object(params), bindings)
+}
+
+/// Whether a rule's `effect` can start on `device`, for a device to lose nothing
+/// to one that cannot: [`Engine::start`] stops what runs first.
+pub(crate) fn check(app: &AppHandle, device: DeviceRef, effect: &str) -> CmdResult<()> {
+    let js = crate::storage::store(app)?.effect_js(&crate::storage::EffectKey::parse(effect)?)?;
+    loads(&js, crate::find_layout(device)?).map_err(|error| not_started(effect, error))
 }
 
 /// Starts a rule's `effect` on `device` with `stored` over its declared
@@ -6389,7 +6409,7 @@ mod tests {
 
     // ------------------------------------------------------------ overlays
 
-    use crate::automations::tests::{drawing, held, Desk, KEYBOARD};
+    use crate::automations::tests::{drawing, held, Desk, Rule, KEYBOARD};
 
     /// Three clocks at once, none saturated before 8 s: its time in red, its
     /// frame count in green, a value its script keeps in blue.
@@ -6628,6 +6648,160 @@ mod tests {
             colour(&out, escape) == Rgb::new(0, 0, 200) && colour(&out, w).b > 0
         });
         engine.stop(FIRST);
+    }
+
+    /// A desk whose rules start their effects on its engine, writing to `out`,
+    /// and how many were started. The rule "broken" shows one that does not
+    /// load.
+    fn acting(
+        device: DeviceRef,
+        layout: fn(DeviceRef) -> Option<&'static Layout>,
+        rules: Vec<Rule>,
+        out: &Arc<Output>,
+    ) -> (Desk, Arc<AtomicU32>) {
+        let started = Arc::new(AtomicU32::new(0));
+        let mut desk = Desk::new(rules);
+        desk.layout = layout;
+        desk.open = std::collections::HashSet::from([device]);
+        desk.effects.insert("broken", "not a module");
+        desk.effects.insert("clocks", CLOCKS);
+        let (count, out) = (Arc::clone(&started), Arc::clone(out));
+        desk.start = Some(Box::new(move |engine, id| {
+            count.fetch_add(1, Ordering::Relaxed);
+            let js = if id == "broken" {
+                "not a module"
+            } else {
+                CLOCKS
+            };
+            let layout = layout(device).expect("a layout");
+            engine
+                .start(
+                    device,
+                    effect(id, js),
+                    layout,
+                    Box::new(Arc::clone(&out)),
+                    false,
+                )
+                .is_ok()
+        }));
+        (desk, started)
+    }
+
+    fn shows(id: &str, effect: &str, device: DeviceRef) -> Rule {
+        held(
+            id,
+            serde_json::json!({
+                "show": { "effect": effect },
+                "devices": [{ "vid": device.vid, "pid": device.pid }],
+            }),
+        )
+    }
+
+    /// A rule whose effect does not load costs a whole device nothing: its
+    /// effect, its layers and the layers of the rules below go on, on the same
+    /// clocks. A firmware effect goes on too: nothing is started.
+    #[test]
+    fn a_rule_that_does_not_load_leaves_the_device_as_it_is() {
+        let out = Arc::new(Output::default());
+        let (w, escape) = (key_at(0x11), key_at(0x01));
+        let under = held(
+            "under",
+            serde_json::json!({ "layer": { "effect": "paints", "mask": { "group": "arrows" } } }),
+        );
+        let rules = vec![shows("broken", "broken", KEYBOARD), under];
+        let (mut desk, started) = acting(KEYBOARD, |_| Some(layout()), rules, &out);
+        let shown = desk.signals.remove("broken").expect("held");
+        let layers = vec![layer_of(
+            "mine",
+            effect("clocks", CLOCKS),
+            mask_group("wasd"),
+            Blend::Cover,
+            100,
+        )];
+        let base = Some(effect("base", CLOCKS));
+        start_stack(
+            &desk.engine,
+            KEYBOARD,
+            layout(),
+            &out,
+            StackStart { base, layers },
+        );
+        desk.next();
+        let under = desk.overlays();
+        assert_eq!(under.len(), 1);
+        frames_since(&out);
+
+        desk.signals.insert("broken".into(), shown.clone());
+        desk.settle();
+        let frames = frames_since(&out);
+        going(&frames, escape);
+        going(&frames, w);
+        assert_eq!(layer_ids(&desk.engine, KEYBOARD), ["mine"]);
+        assert!(Arc::ptr_eq(&under[0], &desk.overlays()[0]), "started again");
+        assert_eq!(desk.interrupted_by(), None);
+        desk.engine.stop(KEYBOARD);
+
+        // Nothing of Candeo's runs: the firmware lights the keyboard.
+        let out = Arc::new(Output::default());
+        let (mut desk, alone) = acting(
+            KEYBOARD,
+            |_| Some(layout()),
+            vec![shows("broken", "broken", KEYBOARD)],
+            &out,
+        );
+        desk.settle();
+        assert_eq!(out.written.load(Ordering::Relaxed), 0);
+        let count = |c: &AtomicU32| c.load(Ordering::Relaxed);
+        assert_eq!((count(&started), count(&alone)), (0, 0));
+    }
+
+    /// The same on a split device: its regions go on.
+    #[test]
+    fn a_rule_that_does_not_load_leaves_the_regions_as_they_are() {
+        let out = Arc::new(Output::default());
+        let (mut desk, _) = acting(
+            R5,
+            |_| Some(r5()),
+            vec![shows("broken", "broken", R5)],
+            &out,
+        );
+        let lid = r5().region("lid").unwrap();
+        desk.engine
+            .start_regions(
+                R5,
+                r5(),
+                Box::new(Arc::clone(&out)),
+                vec![(lid, based(effect("clocks", CLOCKS)))],
+            )
+            .expect("start");
+        frames_since(&out);
+        desk.settle();
+        going(&frames_since(&out), 1);
+        assert_eq!(desk.engine.layers_of(R5, Some("lid")), Some(vec![]));
+        desk.engine.stop(R5);
+    }
+
+    /// Above a rule that interrupts, one whose effect does not load leaves it
+    /// running, and the status names it.
+    #[test]
+    fn a_rule_that_does_not_load_leaves_the_one_that_interrupts() {
+        let out = Arc::new(Output::default());
+        let rules = vec![
+            shows("broken", "broken", KEYBOARD),
+            shows("works", "clocks", KEYBOARD),
+        ];
+        let (mut desk, started) = acting(KEYBOARD, |_| Some(layout()), rules, &out);
+        let shown = desk.signals.remove("broken").expect("held");
+        desk.next();
+        assert_eq!(desk.interrupted_by(), Some("works".into()));
+        frames_since(&out);
+
+        desk.signals.insert("broken".into(), shown);
+        desk.settle();
+        going(&frames_since(&out), key_at(0x01));
+        assert_eq!(desk.interrupted_by(), Some("works".into()));
+        assert_eq!(started.load(Ordering::Relaxed), 1);
+        desk.engine.stop(KEYBOARD);
     }
 
     /// Anything that changes in a rule's layer is drawn at the next tick, and
