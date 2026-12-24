@@ -1689,7 +1689,7 @@ Also in the tray, under the device.
 ### `list_activity() -> ActivityLine[]`
 
 The last hundred changes to the lighting of the open devices, the newest first
-(#427), kept in memory until Candeo closes.
+(#427), kept in memory until Candeo quits.
 
 ```ts
 ActivityLine = {

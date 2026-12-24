@@ -1409,7 +1409,7 @@ export interface ActivityLine {
   cause: ActivityCause
 }
 
-/** The last changes, the newest first: kept in memory, forgotten when Candeo closes. */
+/** The last changes, the newest first: kept in memory, forgotten when Candeo quits. */
 export function listActivity(): Promise<ActivityLine[]> {
   return invoke('list_activity')
 }

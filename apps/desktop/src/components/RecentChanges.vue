@@ -3,7 +3,7 @@
  * What changed the lighting last, and why (#427): it answers "why is my keyboard
  * showing this", under the rules, which are the usual answer.
  *
- * Kept in memory by Rust, the newest first, and forgotten when Candeo closes.
+ * Kept in memory by Rust, the newest first, and forgotten when Candeo quits.
  * No slider being moved, no setting following a signal, no preview: what is
  * listed is what someone or a rule did.
  */

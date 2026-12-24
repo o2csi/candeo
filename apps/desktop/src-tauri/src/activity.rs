@@ -2,7 +2,7 @@
 //! which the window lists under the rules.
 //!
 //! Held in memory and nowhere else: it answers "why is my keyboard showing
-//! this", now, and is forgotten when Candeo closes. The log says the same
+//! this", now, and is forgotten when Candeo quits. The log says the same
 //! transitions for a bug report.
 //!
 //! A line is a change someone or a rule made, not a frame: neither a slider
