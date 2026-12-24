@@ -10,7 +10,7 @@
 //! its own, in `packages/effects/`; the typed cases, since no shipped effect
 //! carries types, keep theirs next to their output.
 //!
-//! A shipped effect changed since the move has no TypeScript output left to
+//! A shipped effect changed or added since the move has no TypeScript output to
 //! compare with: the test says so, and its fixture goes. Oxc's output is the
 //! reference from then on, and these cases are what an upgrade of Oxc
 //! compares again.
@@ -27,8 +27,8 @@ fn fixtures() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/typescript")
 }
 
-/// The shipped effects changed since the move: they have no fixture.
-const CHANGED: [&str; 2] = ["Counter-Strike 2", "Dota 2"];
+/// The shipped effects changed or added since the move: they have no fixture.
+const CHANGED: [&str; 3] = ["Counter-Strike 2", "Dota 2", "Gauge"];
 
 struct Case {
     name: String,
