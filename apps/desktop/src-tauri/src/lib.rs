@@ -12,9 +12,11 @@ use candeo_protocol::Rgb;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, State};
 
+use activity::{Cause, Change};
 use failure::Failure;
 use storage::{DeviceState, Settings};
 
+mod activity;
 mod audio;
 mod automations;
 mod autostart;
@@ -75,7 +77,19 @@ pub(crate) fn layouts() -> &'static [&'static Layout] {
 /// A type rather than two integers carried side by side: it appears as a
 /// command argument **and** in the state the engine returns, and swapping them
 /// would only show at runtime.
-#[derive(Serialize, Deserialize, schemars::JsonSchema, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(
+    Serialize,
+    Deserialize,
+    schemars::JsonSchema,
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+)]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceRef {
     pub vid: u16,
@@ -1443,6 +1457,7 @@ fn adopt_device(
             // choice made in place of the others.
             state.set_open(device, Some(kb));
             state.failures.lock().unwrap().remove(&device);
+            activity::record(&app, device, None, Change::Controlled, Cause::Window);
             runtime::resume_applied(&app, device);
             Ok(Some(LayoutInfo::from(layout)))
         }
@@ -1485,6 +1500,8 @@ fn ignore_device(app: AppHandle, state: State<'_, AppState>, vid: u16, pid: u16)
 
     tracing::info!(device = %device, "device ignored and closed");
 
+    // Before closing it: a device that is not open has no change to tell.
+    activity::record(&app, device, None, Change::Released, Cause::Window);
     // "Left alone": we do not keep open what we commit to no longer touching.
     // The handle is emptied, not removed: the loop that fed it holds a copy,
     // notices at the next frame and stops writing — without the other devices
@@ -1723,7 +1740,15 @@ fn remember_brightness(
     if !settings.set_brightness(device.vid, device.pid, serial.as_deref(), level) {
         return Ok(());
     }
-    store.write_settings(&settings)
+    store.write_settings(&settings)?;
+    activity::record(
+        &app,
+        device,
+        None,
+        Change::Brightness { level },
+        Cause::Window,
+    );
+    Ok(())
 }
 
 /// Puts a firmware effect on a device. Refused on a split device: the firmware
@@ -1750,6 +1775,7 @@ fn set_effect(
     with_keyboard(&state, device, |kb| Ok(kb.set_effect(&effect, &colours)?))?;
     // A firmware effect chosen by hand ends an interruption, like any gesture.
     automations::dismiss(&app, device);
+    activity::record(&app, device, None, Change::Effect { effect }, Cause::Window);
     Ok(())
 }
 
@@ -1810,6 +1836,8 @@ fn set_split(
             with_keyboard(&state, device, |kb| Ok(kb.set_effect(OFF, &[])?))?;
         }
     }
+    let change = if split { Change::Split } else { Change::Whole };
+    activity::record(&app, device, None, change, Cause::Window);
     tray::refresh(&app);
     tray::notify_state_changed(&app);
     Ok(())
@@ -1935,6 +1963,7 @@ pub fn run() {
             // the manager, and adoption needs nothing but the state.
             apply_adoptions(app.handle(), &state, &HashSet::new());
             app.manage(state);
+            app.manage(activity::Activity::default());
             // Before anything starts an effect: starting one asks whether a
             // rule interrupts the device.
             app.manage(automations::Automations::default());
@@ -2019,6 +2048,7 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            activity::list_activity,
             list_devices,
             adopt_device,
             ignore_device,

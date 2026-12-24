@@ -83,7 +83,8 @@ plays, never the microphone, and records nothing.
 <img src="packaging/store/screenshots/en-us/05-automations.png" width="850" alt="The Automations view with its rules.">
 
 - **Rules** run an effect at a time of day, on a schedule, or when the computer
-  has been idle: the time on the hour, the keyboard dark at night.
+  has been idle: the time on the hour, the keyboard dark at night. A list of
+  recent changes says which one lit the keyboard, and when.
   [Rules](https://o2csi.github.io/candeo/automations.html)
 - **Signals** let a script, a build or Home Assistant set a named value that a
   rule waits for: the keyboard red when a build fails.

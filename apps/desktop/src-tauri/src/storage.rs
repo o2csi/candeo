@@ -65,6 +65,7 @@ use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_opener::OpenerExt;
 
+use crate::activity::{Cause, Change};
 use crate::failure::Failure;
 use crate::journal::LogLevel;
 use crate::language::LanguageSetting;
@@ -3204,7 +3205,7 @@ pub fn delete_effect(app: AppHandle, state: State<'_, AppState>, id: String) -> 
     let key = EffectKey::parse(&id)?;
     let store = store(&app)?;
     store.check_deletable(&key)?;
-    state.engine.stop_everywhere(&id);
+    let stopped = state.engine.stop_everywhere(&id);
     store.delete_effect(&key)?;
     // A rule's layer may have been made from the file between the two lines
     // above; from here on, none can be.
@@ -3213,6 +3214,10 @@ pub fn delete_effect(app: AppHandle, state: State<'_, AppState>, id: String) -> 
     let mut settings = store.read_settings()?;
     if settings.forget_effect(&id) {
         store.write_settings(&settings)?;
+    }
+    for device in stopped {
+        let change = Change::Stopped { effect: id.clone() };
+        crate::activity::record(&app, device, None, change, Cause::Window);
     }
     Ok(())
 }
@@ -3511,6 +3516,9 @@ pub fn set_theme(app: AppHandle, theme: Theme) -> CmdResult<()> {
 #[tauri::command]
 pub fn reset_settings(app: AppHandle, state: State<'_, AppState>) -> CmdResult<()> {
     let store = store(&app)?;
+    for device in state.open_devices() {
+        crate::activity::record(&app, device, None, Change::Released, Cause::Window);
+    }
     crate::release_devices(&state);
     store.reset_settings()?;
     state.engine.set_dimmings(Default::default());

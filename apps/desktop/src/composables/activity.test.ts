@@ -1,0 +1,73 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+vi.mock('../api/candeo', () => ({ BRIGHTNESS_DEFAULT: 255 }))
+
+import { showIn } from '../i18n'
+import { causeText, changeText, whenText } from './activity'
+
+const named = (key: string) => key.replace(/^\w+:/, '')
+
+afterEach(() => showIn('en'))
+
+describe('what changed', () => {
+  it('names the effect, and what happened to it', () => {
+    const said = (kind: 'effect' | 'stopped' | 'layerAdded' | 'layerChanged' | 'layerRemoved') =>
+      changeText({ kind, effect: 'shipped:Clock' }, named)
+    expect(said('effect')).toBe('Clock')
+    expect(said('stopped')).toBe('Clock stopped')
+    expect(said('layerAdded')).toBe('Layer Clock added')
+    expect(said('layerChanged')).toBe('Layer Clock changed')
+    expect(said('layerRemoved')).toBe('Layer Clock removed')
+  })
+
+  it('says what the device goes back to, when one effect names it', () => {
+    expect(changeText({ kind: 'back', effect: 'shipped:Aurora' }, named)).toBe('Back to Aurora')
+    expect(changeText({ kind: 'back', effect: null }, named)).toBe('Back to your lighting')
+  })
+
+  it('gives the brightness as the slider does', () => {
+    expect(changeText({ kind: 'brightness', level: 102 }, named)).toBe('Brightness 40%')
+  })
+
+  it('has words for every other change', () => {
+    const said = (['layersReordered', 'split', 'whole', 'controlled', 'released'] as const).map((kind) =>
+      changeText({ kind }, named),
+    )
+    expect(said).toEqual([
+      'Layers reordered',
+      'Split into regions',
+      'Whole again',
+      'Controlled',
+      'Released',
+    ])
+    expect(changeText({ kind: 'output', on: true }, named)).toBe('Sent to the device')
+    expect(changeText({ kind: 'output', on: false }, named)).toBe('No longer sent to the device')
+  })
+})
+
+describe('who changed it', () => {
+  it('tells someone in the window, in the notification area, and Candeo apart', () => {
+    expect(causeText({ kind: 'window' }, named)).toBe('You')
+    expect(causeText({ kind: 'tray' }, named)).toBe('You, from the notification area')
+    expect(causeText({ kind: 'resumed' }, named)).toBe('Candeo, resuming it')
+  })
+
+  it('names a rule, by its effect when nobody named it, and its signal', () => {
+    const rule = { kind: 'rule', name: 'Doorbell', effect: 'shipped:Flash' } as const
+    expect(causeText(rule, named)).toBe('Rule “Doorbell”')
+    expect(causeText({ ...rule, name: '' }, named)).toBe('Rule “Flash”')
+    expect(causeText({ ...rule, signal: 'door' }, named)).toBe('Rule “Doorbell”, on signal “door”')
+    showIn('fr')
+    expect(causeText(rule, named)).toBe('Règle « Doorbell »')
+  })
+})
+
+describe('when', () => {
+  const at = new Date(2026, 11, 24, 18, 0, 5).getTime()
+
+  it('is the time today, and the day with it otherwise', () => {
+    expect(whenText(at, at + 60_000, 'fr')).toBe('18:00:05')
+    expect(whenText(at, at + 60_000, 'en')).toBe('18:00:05')
+    expect(whenText(at, at + 24 * 3_600_000, 'fr')).toBe('24 déc., 18:00:05')
+  })
+})

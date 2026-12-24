@@ -1377,6 +1377,56 @@ export function onStateChanged(handler: () => void): Promise<UnlistenFn> {
   })
 }
 
+// ---------------------------------------------------------------- activity
+
+/**
+ * What changed a device's lighting (#427). Mirror of `Change`, in
+ * `src-tauri/src/activity.rs`; effects are named by their key.
+ */
+export type ActivityChange =
+  | { kind: 'effect' | 'stopped' | 'layerAdded' | 'layerChanged' | 'layerRemoved'; effect: string }
+  /** Back to what the device had before a rule; `null` for its regions, or its layers alone. */
+  | { kind: 'back'; effect: string | null }
+  | { kind: 'brightness'; level: number }
+  | { kind: 'output'; on: boolean }
+  | { kind: 'layersReordered' | 'split' | 'whole' | 'controlled' | 'released' }
+
+/** Why it changed. Mirror of `Cause`. */
+export type ActivityCause =
+  | { kind: 'window' | 'tray' | 'resumed' }
+  /** `name` is empty when nobody named the rule: the effect it shows names it. */
+  | { kind: 'rule'; name: string; effect: string; signal?: string }
+
+/** One change. Mirror of `Line`. */
+export interface ActivityLine {
+  id: number
+  /** When, in epoch milliseconds. */
+  at: number
+  device: string
+  /** The region that changed, when one alone did. */
+  region?: Text
+  change: ActivityChange
+  cause: ActivityCause
+}
+
+/** The last changes, the newest first: kept in memory, forgotten when Candeo closes. */
+export function listActivity(): Promise<ActivityLine[]> {
+  return invoke('list_activity')
+}
+
+/**
+ * Emitted by Rust when a change is added. Written here and as `CHANGED` in
+ * `src-tauri/src/activity.rs`, which a Rust test compares.
+ */
+const ACTIVITY_CHANGED = 'candeo://activity-changed'
+
+/** Tells when a change is added, so the list follows without polling. */
+export function onActivityChanged(handler: () => void): Promise<UnlistenFn> {
+  return listen(ACTIVITY_CHANGED, () => {
+    handler()
+  })
+}
+
 // ---------------------------------------------------------------- signals
 
 /**

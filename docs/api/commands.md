@@ -1686,6 +1686,29 @@ ends what rules draw over it. Every run under way on the device is dismissed; ea
 rule comes back after a gap.
 Also in the tray, under the device.
 
+### `list_activity() -> ActivityLine[]`
+
+The last hundred changes to the lighting of the open devices, the newest first
+(#427), kept in memory until Candeo closes.
+
+```ts
+ActivityLine = {
+  id: number, at: number,       // epoch milliseconds
+  device: string, region?: Text, // names, never a serial
+  change:
+    | { kind: 'effect' | 'stopped' | 'layerAdded' | 'layerChanged' | 'layerRemoved', effect: string }
+    | { kind: 'back', effect: string | null } // null: its regions, or its layers alone
+    | { kind: 'brightness', level: number }   // 0 to 255
+    | { kind: 'output', on: boolean }
+    | { kind: 'layersReordered' | 'split' | 'whole' | 'controlled' | 'released' },
+  cause:
+    | { kind: 'window' | 'tray' | 'resumed' }
+    | { kind: 'rule', name: string, effect: string, signal?: string },
+}
+```
+
+`candeo://activity-changed` is emitted when a line is added.
+
 ### `set_automations_paused(paused: boolean)`
 
 Pause automations: no scheduled rule applies until it is turned back on, layers
@@ -1767,7 +1790,7 @@ sender that is gone.
 listen('candeo://etat-change', () => { /* empty payload */ })
 ```
 
-Everything else on this page is **polled**, `candeo://signals-changed` aside. This one is pushed, and it is pushed
+Everything else on this page is **polled**, `candeo://signals-changed` and `candeo://activity-changed` aside. This one is pushed, and it is pushed
 for a precise reason: from the system tray icon
 ([`src/tray.rs`](../../apps/desktop/src-tauri/src/tray.rs)), the state can change
 **without the window** — an effect started, an output cut, a keyboard turned off — and
