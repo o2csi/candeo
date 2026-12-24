@@ -184,6 +184,7 @@ onMounted(() => {
   border-radius: var(--r-md);
   color: var(--text-muted);
   text-decoration: none;
+  white-space: nowrap;
 }
 
 .tab:hover {
@@ -198,6 +199,19 @@ onMounted(() => {
 
 .spacer {
   flex: 1;
+}
+
+/* Every tab in French at the narrowest the window goes, 640 px. */
+@media (max-width: 800px) {
+  .rail {
+    gap: 0;
+    padding: 0 var(--gap-2);
+  }
+
+  .tab {
+    padding: 5px var(--gap-2);
+    font-size: 13px;
+  }
 }
 
 .theme {
