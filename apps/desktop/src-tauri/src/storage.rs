@@ -6290,6 +6290,12 @@ mod tests {
         assert!(rain.applies_to(keys) && !rain.applies_to(zones));
         assert!(written_for_keys.applies_to(keys) && !written_for_keys.applies_to(zones));
         assert!(ripples.applies_to(keys) && !ripples.applies_to(zones));
+        // The shipped Gauge, as it declares itself: on both.
+        let (_guard, store) = temp_store();
+        store.seed_shipped(&crate::shipped::ALL).unwrap();
+        let hash = sha256_hex(crate::shipped::source("Gauge").as_bytes());
+        let gauge = store.compile_effect(&shipped("Gauge"), &hash).unwrap();
+        assert!(gauge.manifest.applies_to(keys) && gauge.manifest.applies_to(zones));
     }
 
     /// A manifest declaring three parameters, one of them without `default`.

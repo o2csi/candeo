@@ -2,8 +2,9 @@
 //
 // Made to be a layer: the processor's load along the function keys, over the
 // lighting already there. The value is an ordinary setting, so it follows a
-// signal, the sound or the computer like any other, and the engine puts the
-// setting back when what it follows stops coming: nothing is remembered here.
+// signal, the sound or the computer like any other. The engine puts the setting
+// back when a signal expires or the computer has no such reading; silence is a
+// level of 0, an empty bar. Nothing is remembered here.
 //
 // Keys are counted, not measured: in the order of their centres along the bar,
 // half the value lights half of them, whatever the gaps between groups of keys
@@ -11,8 +12,8 @@
 // rises, light together. The last one reached is lit by how far the bar goes
 // into it, so the bar grows smoothly.
 //
-// Past its end the bar draws nothing. Black lets what is under a layer show
-// through (screen, the default blend), and alone it reads as an unlit key.
+// Past its end the bar is black: what is under a layer shows through with
+// screen, the default blend, and is hidden with cover.
 
 import { center, defineEffect, mix } from '@candeo/effects-api'
 

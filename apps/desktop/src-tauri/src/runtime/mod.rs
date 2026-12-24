@@ -6468,6 +6468,7 @@ mod tests {
             row()[11] == Rgb::new(200, 0, 100)
         });
         assert_eq!(row()[0], lit, "the empty bar's colour first");
+        assert_eq!(row()[1], Rgb::new(18, 182, 100), "then towards the other");
         assert!(
             row().iter().all(|c| *c != under),
             "all of them: {:?}",
@@ -6492,20 +6493,21 @@ mod tests {
     }
 
     /// #462: a value that stops coming leaves the bar as its setting says, not
-    /// at the last value received.
+    /// at the last value received: one value, followed until it expires.
     #[test]
     fn a_gauge_whose_value_expired_shows_its_setting() {
         let engine = Engine::default();
-        let send = |value: u32, ttl: u32, at: i64| {
-            engine
-                .signals()
-                .lock()
-                .unwrap()
-                .apply(&serde_json::json!({ "load": value }), Some(ttl), at)
-                .unwrap();
-        };
-        let now = wall_clock_ms() as i64;
-        send(100, 0, now);
+        // Three seconds: long enough to be seen first on a busy machine.
+        engine
+            .signals()
+            .lock()
+            .unwrap()
+            .apply(
+                &serde_json::json!({ "load": 100 }),
+                Some(3),
+                wall_clock_ms() as i64,
+            )
+            .unwrap();
         let out = Arc::new(Output::default());
         start_stack(
             &engine,
@@ -6523,13 +6525,12 @@ mod tests {
         );
         let lit = || FUNCTION_ROW.map(|code| colour(&out, key_at(code)) != Rgb::default());
         wait_for("the bar did not follow the signal", || lit() == [true; 12]);
-
-        // Received a minute ago for ten seconds: held still, and expired.
-        send(100, 10, now - 60_000);
         let (l, u) = (true, false);
-        wait_for("the bar kept an expired value", || {
-            lit() == [l, l, l, u, u, u, u, u, u, u, u, u]
-        });
+        wait_at_most(
+            Duration::from_secs(3) + PATIENCE,
+            "the bar kept an expired value",
+            || lit() == [l, l, l, u, u, u, u, u, u, u, u, u],
+        );
         engine.stop(FIRST);
     }
 
@@ -6574,6 +6575,95 @@ mod tests {
                 == [Rgb::default(), Rgb::default(), half, half]
         });
         engine.stop(FIRST);
+    }
+
+    /// Lights are counted one each, in the order of their centres, and coloured by
+    /// their place in the bar: what a bar measured in widths, sorted by its
+    /// lights' edges or counted in rows would get wrong.
+    #[test]
+    fn a_gauge_counts_lights_by_their_centres() {
+        let from_green = |value: &str, high: &str, direction: &str| {
+            format!(
+                r#"{{"value":{value},"low":{{"r":0,"g":200,"b":0}},"high":{high},"direction":"{direction}"}}"#
+            )
+        };
+        let (red, green) = (r#"{"r":200,"g":0,"b":0}"#, r#"{"r":0,"g":200,"b":0}"#);
+        let (lit, off) = (Rgb::new(0, 200, 0), Rgb::default());
+        let shows = |device, layout, params: String, mask, lights: &[usize], expected: &[Rgb]| {
+            let engine = Engine::default();
+            let out = Arc::new(Output::default());
+            let stack = StackStart {
+                base: None,
+                layers: vec![gauge(&params, Bindings::new(), mask)],
+            };
+            start_stack(&engine, device, layout, &out, stack);
+            wait_for(&format!("{params}: {expected:?}"), || {
+                let last = out.last.lock().unwrap();
+                lights
+                    .iter()
+                    .map(|&at| last.get(at))
+                    .eq(expected.iter().map(Some))
+            });
+            engine.stop(device);
+        };
+        let keyboard = [7, 6, 5, 4];
+        let zones = || mask_lights(&[4, 5, 6, 7]);
+
+        // Space starts to the left of F3, and its centre is to its right.
+        shows(
+            FIRST,
+            layout(),
+            from_green("50", green, "right"),
+            mask_keys(&["3d", "39"]),
+            &[key_at(0x3D), key_at(0x39)],
+            &[lit, off],
+        );
+        // Zones of different widths weigh the same.
+        shows(
+            R5,
+            r5(),
+            from_green("50", green, "right"),
+            zones(),
+            &keyboard,
+            &[lit, lit, off, off],
+        );
+        // The power button, then the keyboard's four zones: one light in five.
+        shows(
+            R5,
+            r5(),
+            from_green("20", red, "down"),
+            mask_lights(&[3, 4, 5, 6, 7]),
+            &[3, 4, 5, 6, 7],
+            &[lit, off, off, off, off],
+        );
+        // One place in the whole bar, for one light or four: the colour and the
+        // strength of the value itself.
+        let halfway = Rgb::new(50, 50, 0);
+        shows(
+            R5,
+            r5(),
+            from_green("50", red, "right"),
+            mask_lights(&[3]),
+            &[3],
+            &[halfway],
+        );
+        shows(
+            R5,
+            r5(),
+            from_green("50", red, "up"),
+            zones(),
+            &keyboard,
+            &[halfway; 4],
+        );
+        // As it is added, before any setting: half, from the left, green first.
+        shows(
+            R5,
+            r5(),
+            "{}".into(),
+            zones(),
+            &keyboard,
+            &[Rgb::new(40, 220, 90), Rgb::new(112, 160, 80), off, off],
+        );
     }
 
     /// On zones as on keys: half the value lights the two zones on the left of
