@@ -49,14 +49,14 @@ presets. Your keyboard's own built-in effects are there too.
 
 ### Laptops, not only keyboards
 
-<img src="packaging/store/screenshots/en-us/02-laptop-keyboard.png" width="850" alt="An effect running on a laptop's built-in keyboard.">
+<img src="packaging/store/screenshots/en-us/03-laptop-keyboard.png" width="850" alt="An effect running on a laptop's built-in keyboard.">
 
 A laptop's built-in keyboard and its lighting zones are devices like any other:
 the same effects, the same settings.
 
 ### One device, several regions
 
-<img src="packaging/store/screenshots/en-us/03-regions.png" width="850" alt="A keyboard split into regions, each running its own effect.">
+<img src="packaging/store/screenshots/en-us/04-regions.png" width="850" alt="A keyboard split into regions, each running its own effect.">
 
 Split a device into regions and give each its own effect: the number row as an
 equalizer, the rest as a slow wave.
@@ -78,7 +78,7 @@ plays, never the microphone, and records nothing.
 
 ### Lights that tell you things
 
-<img src="packaging/store/screenshots/en-us/04-automations.png" width="850" alt="The Automations view with its rules.">
+<img src="packaging/store/screenshots/en-us/05-automations.png" width="850" alt="The Automations view with its rules.">
 
 - **Rules** run an effect at a time of day, on a schedule, or when the computer
   has been idle: the time on the hour, the keyboard dark at night.
@@ -91,7 +91,7 @@ plays, never the microphone, and records nothing.
 
 ### Your games
 
-<img src="packaging/store/screenshots/en-us/05-games.png" width="850" alt="The Games view: Counter-Strike 2 and Dota 2, each connected in one click.">
+<img src="packaging/store/screenshots/en-us/06-games.png" width="850" alt="The Games view: Counter-Strike 2 and Dota 2, each connected in one click.">
 
 Your health, ammo, flashes and the bomb in Counter-Strike 2; your hero's health,
 mana and stuns in Dota 2. *Connect* writes the game's own state-integration
@@ -102,7 +102,7 @@ choose on a drawing of your keyboard. [Games](https://o2csi.github.io/candeo/gam
 
 ### Effects you write yourself
 
-<img src="packaging/store/screenshots/en-us/07-editor.png" width="850" alt="The effect editor: TypeScript on the left, the effect running on the keyboard on the right.">
+<img src="packaging/store/screenshots/en-us/08-editor.png" width="850" alt="The effect editor: TypeScript on the left, the effect running on the keyboard on the right.">
 
 An effect is a short TypeScript file, previewed on your keyboard as you type.
 This one is a rainbow sweeping across any keyboard:
@@ -140,7 +140,7 @@ files live, the editor, the references.
 
 ## Supported devices
 
-<img src="packaging/store/screenshots/en-us/06-devices.png" width="850" alt="The Devices view: each device with its state and the Control and Release actions.">
+<img src="packaging/store/screenshots/en-us/07-devices.png" width="850" alt="The Devices view: each device with its state and the Control and Release actions.">
 
 | Device | Kind | Lights | Surveyed |
 |---|---|---|---|
