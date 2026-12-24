@@ -99,10 +99,15 @@ impl Keyboard {
         Ok(layout
             .lighting
             .inspect(&device, &mut accept)
-            .map(|inspection| Self {
-                device,
-                layout,
-                inspection,
+            .map(|inspection| {
+                // The layout outlives the device: unplugged and back, it shows
+                // its own lights, not the last frame it was sent.
+                layout.lighting.forget_frame();
+                Self {
+                    device,
+                    layout,
+                    inspection,
+                }
             }))
     }
 
@@ -143,7 +148,7 @@ impl Keyboard {
     pub fn set_effect(&self, id: &str, colours: &[Rgb]) -> Result<(), Error> {
         match effect_report(self.layout, &self.inspection, id, colours)? {
             Some(report) => self.send(&report),
-            None => self.present(&vec![Rgb::default(); self.layout.led_count()]),
+            None => turn_off(self.layout, |report| self.send(report)),
         }
     }
 
@@ -219,10 +224,7 @@ impl Keyboard {
             expected,
             "the frame must cover all {expected} positions of the matrix"
         );
-        for report in self.layout.lighting.frame(self.layout, frame) {
-            self.send(&report)?;
-        }
-        Ok(())
+        send_frame(self.layout, frame, |report| self.send(report))
     }
 }
 
@@ -251,9 +253,111 @@ fn effect_report(
     }
 }
 
+/// Sends one frame, unless the device's pace drops it. One whose write fails is
+/// not taken for what the device shows.
+fn send_frame(
+    layout: &Layout,
+    frame: &[Rgb],
+    send: impl FnMut(&Outgoing) -> Result<(), Error>,
+) -> Result<(), Error> {
+    let sent = layout
+        .lighting
+        .frame(layout, frame)
+        .iter()
+        .try_for_each(send);
+    if sent.is_err() {
+        layout.lighting.forget_frame();
+    }
+    sent
+}
+
+/// Turns off a device whose firmware has no *Off*: a black frame, sent even if
+/// the last one was black, and once the pace allows it. Nothing is written
+/// after it: dropped for following the effect's last frame too closely, it
+/// would leave that one lit (#464).
+fn turn_off(
+    layout: &Layout,
+    send: impl FnMut(&Outgoing) -> Result<(), Error>,
+) -> Result<(), Error> {
+    layout.lighting.forget_frame();
+    std::thread::sleep(layout.lighting.frame_wait());
+    send_frame(layout, &vec![Rgb::default(); layout.led_count()], send)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The zones of the m18 R1, which take ten frames a second, loaded for one
+    /// test alone: the pace is counted per layout.
+    fn zones() -> &'static Layout {
+        let json = definition::builtin_text("alienware-m18-r1-zones.json").expect("built in");
+        definition::load(json).expect("loads")
+    }
+
+    /// The reports `write` sends, without their prefix nor the zeros that pad
+    /// them, `03 21 00 01 ff ff`.
+    fn sent(write: impl FnOnce(&mut dyn FnMut(&Outgoing) -> Result<(), Error>)) -> Vec<String> {
+        let mut log = Vec::new();
+        write(&mut |report| {
+            let end = report.bytes.iter().rposition(|b| *b != 0).unwrap();
+            let bytes = report.bytes[1..=end].iter().map(|b| format!("{b:02x}"));
+            log.push(bytes.collect::<Vec<_>>().join(" "));
+            Ok(())
+        });
+        log
+    }
+
+    /// The three zones in black, from the opening of the image to its closing.
+    const ZONES_OFF: [&str; 4] = [
+        "03 21 00 01 ff ff",
+        "03 23 01 00 03 00 01 02",
+        "03 24 00 07 d0 00 fa",
+        "03 21 00 03 00 ff",
+    ];
+
+    /// *Off* reaches the zones whatever came before: nothing, a frame an
+    /// instant ago, a black one.
+    #[test]
+    fn off_is_never_dropped_by_the_pace() {
+        let zones = zones();
+        let off = || sent(|send| turn_off(zones, send).unwrap());
+        assert_eq!(off(), ZONES_OFF, "the first frame ever");
+
+        std::thread::sleep(zones.lighting.frame_wait());
+        let lit = [Rgb::new(255, 0, 0); 3];
+        assert_eq!(
+            sent(|send| send_frame(zones, &lit, send).unwrap()).len(),
+            4,
+            "lit"
+        );
+        assert_eq!(off(), ZONES_OFF, "right after a frame");
+        assert_eq!(off(), ZONES_OFF, "again");
+    }
+
+    /// A frame cut short by a failed write is sent again, whole, at the next
+    /// slot of the pace; one that got through is not.
+    #[test]
+    fn a_frame_that_failed_is_sent_again() {
+        let zones = zones();
+        let lit = [Rgb::new(255, 0, 0); 3];
+        let mut left = 2;
+        let failed = send_frame(zones, &lit, |_| {
+            left -= 1;
+            if left > 0 {
+                return Ok(());
+            }
+            Err(Error::NoBrightness { device: zones.name })
+        });
+        assert!(failed.is_err());
+
+        let again = || sent(|send| send_frame(zones, &lit, send).unwrap()).len();
+        assert_eq!(again(), 0, "too soon");
+        std::thread::sleep(zones.lighting.frame_wait());
+        assert_eq!(again(), 4);
+        std::thread::sleep(zones.lighting.frame_wait());
+        assert_eq!(again(), 0, "unchanged");
+    }
 
     fn inspected(verdict: Verdict) -> Inspection {
         Inspection {

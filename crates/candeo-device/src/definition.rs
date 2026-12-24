@@ -537,6 +537,20 @@ impl Template {
 }
 
 impl Lighting for Template {
+    fn frame_wait(&self) -> Duration {
+        let Some((gap, _)) = self.pace else {
+            return Duration::ZERO;
+        };
+        let last = self.last.lock().expect("no panic holds this lock");
+        last.1
+            .map_or(Duration::ZERO, |at| gap.saturating_sub(at.elapsed()))
+    }
+
+    fn forget_frame(&self) {
+        let mut last = self.last.lock().expect("no panic holds this lock");
+        last.0.clear();
+    }
+
     fn frame(&self, layout: &Layout, frame: &[Rgb]) -> Vec<Outgoing> {
         if let Some((gap, skip_unchanged)) = self.pace {
             let (sent, when) = &mut *self.last.lock().expect("no panic holds this lock");
@@ -1554,6 +1568,12 @@ mod tests {
         let e = load(&positional).err().expect("refused");
         assert!(e.starts_with("/report/command: "), "{e}");
         assert!(parse(&positional).is_ok(), "serde alone takes it");
+
+        // Turning the lights off may wait as long.
+        assert!(load(&with("\"atLeastMs\": 100", "\"atLeastMs\": 1000")).is_ok());
+        let e = load(&with("\"atLeastMs\": 100", "\"atLeastMs\": 1001"));
+        let e = e.err().expect("refused");
+        assert!(e.starts_with("/frame/pace/atLeastMs: "), "{e}");
 
         let e = load(&with("\"name\"", "\"nom\"")).err().expect("refused");
         assert!(!e.starts_with(':'), "no path for the root: {e}");

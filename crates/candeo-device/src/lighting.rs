@@ -9,6 +9,8 @@
 //! So `Keyboard` knows how to send bytes and check a refusal, and knows nothing
 //! about who it is talking to (#34).
 
+use std::time::Duration;
+
 use candeo_protocol::{CommandId, Rgb};
 
 use crate::layout::Layout;
@@ -51,6 +53,18 @@ pub trait Lighting: Sync {
     /// `frame` covers every cell, the empty ones included: a family that
     /// addresses keys one by one leaves them out itself.
     fn frame(&self, layout: &Layout, frame: &[Rgb]) -> Vec<Outgoing>;
+
+    /// How long [`Self::frame`] still drops every frame, for a device paced
+    /// slower than the loop. A loop has another one to give; whoever has a
+    /// single one waits.
+    fn frame_wait(&self) -> Duration {
+        Duration::ZERO
+    }
+
+    /// Forgets the last frame, for a family that does not send the same one
+    /// twice: the device was just opened, or did not get it, and shows
+    /// something else.
+    fn forget_frame(&self) {}
 
     /// The reports taking the lights back from the firmware, sent once when a
     /// host effect starts on the device: a firmware animation otherwise goes on
