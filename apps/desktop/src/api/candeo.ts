@@ -1394,8 +1394,11 @@ export type ActivityChange =
 /** Why it changed. Mirror of `Cause`. */
 export type ActivityCause =
   | { kind: 'window' | 'tray' | 'resumed' }
-  /** `name` is empty when nobody named the rule: the effect it shows names it. */
-  | { kind: 'rule'; name: string; effect: string; signal?: string }
+  /**
+   * `name` is empty when nobody named the rule: the effect it shows names it.
+   * `ended` says what it showed is over, whatever ended the rule.
+   */
+  | { kind: 'rule'; part: 'runs' | 'tried' | 'ended'; name: string; effect: string; signal?: string }
 
 /** One change. Mirror of `Line`. */
 export interface ActivityLine {

@@ -530,6 +530,8 @@
       "byTray": "Vous, depuis la zone de notification",
       "byResumed": "Candeo, à la reprise",
       "byRule": "Règle « {rule} »",
+      "byTry": "Vous, en essayant la règle « {rule} »",
+      "byEnd": "Règle « {rule} » terminée",
       "bySignal": "Règle « {rule} », sur le signal « {signal} »"
     }
   },

@@ -530,6 +530,8 @@
       "byTray": "You, from the notification area",
       "byResumed": "Candeo, resuming it",
       "byRule": "Rule “{rule}”",
+      "byTry": "You, trying the rule “{rule}”",
+      "byEnd": "Rule “{rule}” ended",
       "bySignal": "Rule “{rule}”, on signal “{signal}”"
     }
   },

@@ -97,8 +97,9 @@ pub enum Cause {
     Window,
     /// Someone, from the notification area.
     Tray,
-    /// A rule, starting or ending.
+    /// A rule.
     Rule {
+        part: Part,
         /// As someone wrote it; empty when they did not.
         name: String,
         /// The effect it shows, which names it then.
@@ -109,6 +110,35 @@ pub enum Cause {
     },
     /// Candeo started, or the device came back: what was applied runs again.
     Resumed,
+}
+
+impl Cause {
+    /// The same rule, once what it shows ends.
+    pub fn over(&self) -> Self {
+        match self {
+            Self::Rule { name, effect, .. } => Self::Rule {
+                part: Part::Ended,
+                name: name.clone(),
+                effect: effect.clone(),
+                signal: None,
+            },
+            other => other.clone(),
+        }
+    }
+}
+
+/// What a rule has to do with a change.
+#[derive(Serialize, Clone, Copy, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub enum Part {
+    /// Its time or its signal came.
+    Runs,
+    /// Someone tried it by hand.
+    Tried,
+    /// It shows its effect no more, and not why: its time over, its signal gone,
+    /// or the rule paused, changed, turned off or deleted. The scheduler only
+    /// sees that it is not under way.
+    Ended,
 }
 
 /// The last changes, managed by Tauri beside [`AppState`].
@@ -286,16 +316,36 @@ mod tests {
         );
     }
 
+    /// Up to two seconds, and not when the clock was set back in between.
+    #[test]
+    fn an_effect_replaces_the_one_stopped_within_two_seconds() {
+        for (at, lines) in [(1_999, 1), (2_000, 2), (-1, 2)] {
+            let both = [
+                line(0, stopped("shipped:Aurora"), Cause::Window),
+                line(at, effect("shipped:Clock"), Cause::Window),
+            ];
+            assert_eq!(kept(both).len(), lines, "{at} ms later");
+        }
+    }
+
     #[test]
     fn two_layers_of_one_effect_are_two_lines() {
-        let added = || Change::LayerAdded {
-            effect: "shipped:Clock".into(),
-        };
-        let twice = [
-            line(0, added(), Cause::Window),
-            line(1, added(), Cause::Window),
-        ];
-        assert_eq!(kept(twice).len(), 2);
+        let clock = || "shipped:Clock".to_owned();
+        for change in [
+            Change::LayerAdded { effect: clock() },
+            Change::LayerRemoved { effect: clock() },
+        ] {
+            let twice = [0, 1].map(|at| line(at, change.clone(), Cause::Window));
+            assert_eq!(kept(twice).len(), 2);
+        }
+    }
+
+    #[test]
+    fn two_effects_are_two_lines() {
+        let both = [effect("shipped:Aurora"), effect("shipped:Clock")];
+        let lines = both.clone().map(|change| line(0, change, Cause::Window));
+        let [first, then] = both;
+        assert_eq!(kept(lines), [then, first]);
     }
 
     /// What the window reads: `kind` tells the shapes apart, and what is absent
@@ -303,6 +353,7 @@ mod tests {
     #[test]
     fn a_line_as_the_window_reads_it() {
         let rule = Cause::Rule {
+            part: Part::Runs,
             name: "Doorbell".into(),
             effect: "shipped:Flash".into(),
             signal: Some("door".into()),
@@ -316,6 +367,7 @@ mod tests {
                 "change": { "kind": "back", "effect": null },
                 "cause": {
                     "kind": "rule",
+                    "part": "runs",
                     "name": "Doorbell",
                     "effect": "shipped:Flash",
                     "signal": "door",

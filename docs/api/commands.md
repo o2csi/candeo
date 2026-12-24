@@ -1703,7 +1703,7 @@ ActivityLine = {
     | { kind: 'layersReordered' | 'split' | 'whole' | 'controlled' | 'released' },
   cause:
     | { kind: 'window' | 'tray' | 'resumed' }
-    | { kind: 'rule', name: string, effect: string, signal?: string },
+    | { kind: 'rule', part: 'runs' | 'tried' | 'ended', name: string, effect: string, signal?: string },
 }
 ```
 

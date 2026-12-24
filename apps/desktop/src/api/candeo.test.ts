@@ -7,6 +7,7 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke, Channel: class {} }))
 vi.mock('@tauri-apps/api/event', () => ({ listen }))
 
 import {
+  listActivity,
   onActivityChanged,
   rememberDimming,
   rememberEffectBindings,
@@ -29,7 +30,14 @@ beforeEach(() => {
 })
 
 describe('the recent changes', () => {
-  it('are read again when Rust says one was added', async () => {
+  it('are those Rust kept', async () => {
+    const kept = [{ id: 1 }]
+    invoke.mockResolvedValue(kept)
+    expect(await listActivity()).toBe(kept)
+    expect(invoke).toHaveBeenCalledWith('list_activity')
+  })
+
+  it('call back when Rust says one was added', async () => {
     const heard = vi.fn()
     await onActivityChanged(heard)
     const [event, handler] = listen.mock.calls[0]

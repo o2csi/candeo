@@ -54,12 +54,21 @@ describe('who changed it', () => {
   })
 
   it('names a rule, by its effect when nobody named it, and its signal', () => {
-    const rule = { kind: 'rule', name: 'Doorbell', effect: 'shipped:Flash' } as const
+    const rule = { kind: 'rule', part: 'runs', name: 'Doorbell', effect: 'shipped:Flash' } as const
     expect(causeText(rule, named)).toBe('Rule “Doorbell”')
     expect(causeText({ ...rule, name: '' }, named)).toBe('Rule “Flash”')
     expect(causeText({ ...rule, signal: 'door' }, named)).toBe('Rule “Doorbell”, on signal “door”')
     showIn('fr')
     expect(causeText(rule, named)).toBe('Règle « Doorbell »')
+  })
+
+  it('says when someone tried the rule, and when it is over', () => {
+    const rule = { kind: 'rule', name: 'Doorbell', effect: 'shipped:Flash' } as const
+    expect(causeText({ ...rule, part: 'tried' }, named)).toBe('You, trying the rule “Doorbell”')
+    expect(causeText({ ...rule, part: 'ended' }, named)).toBe('Rule “Doorbell” ended')
+    showIn('fr')
+    expect(causeText({ ...rule, part: 'tried' }, named)).toBe('Vous, en essayant la règle « Doorbell »')
+    expect(causeText({ ...rule, part: 'ended' }, named)).toBe('Règle « Doorbell » terminée')
   })
 })
 

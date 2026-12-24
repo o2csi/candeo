@@ -3167,7 +3167,7 @@ pub fn rename_effect(
     let target = store
         .rename_effect(&EffectKey::parse(&from)?, &to)?
         .to_string();
-    state.engine.rename_everywhere(&from, &target);
+    crate::automations::rename_effect(&app, &state.engine, &from, &target);
 
     let mut settings = store.read_settings()?;
     if settings.rename_effect(&from, &target) {

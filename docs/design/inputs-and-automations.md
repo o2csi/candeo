@@ -652,7 +652,7 @@ engine:
 - **Recent changes**, under the rules (#427): why a device shows what it shows,
   one line per change, the newest first — when, on which device or region, what,
   and by whom: you, you from the notification area, a rule and its signal, or
-  Candeo giving back what was applied when a device opens (`src/activity.rs`).
+  Candeo starting the applied effect again when a device opens (`src/activity.rs`).
   - **Here, not in a tab of its own.** A rule is the usual answer to the question,
     and the rules are what one changes next.
   - **The last hundred, in memory.** It answers "what just happened"; a history on
@@ -665,8 +665,11 @@ engine:
   - A layer a rule draws is listed once it is drawn, as the scheduler sees it each
     second. Hidden by a rule above that interrupts, it is not listed as gone. Its
     rule given another effect is listed; other settings or keys are not.
-  - **A rule ends what it shows, unless someone did**: the rules paused, that one
-    turned off or deleted is *You*, not the rule.
+  - **What a rule showed ends with the rule, and not with who ended it.** *Rule
+    “Night” ended* is true of its time over, its signal gone, or the rule paused,
+    changed, turned off or deleted. The scheduler sees only that it is no longer
+    under way; guessing who ended it named the wrong one. *Resume* is *You*, since
+    the gesture says so itself. So is *Try*, which names no signal.
 
 ### 3.6 What the implementation decided
 

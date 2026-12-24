@@ -46,6 +46,8 @@ export function causeText(cause: ActivityCause, effectName: (key: string) => str
       return t('automations.recent.byResumed')
     case 'rule': {
       const rule = cause.name || effectName(cause.effect)
+      if (cause.part === 'tried') return t('automations.recent.byTry', { rule })
+      if (cause.part === 'ended') return t('automations.recent.byEnd', { rule })
       return cause.signal === undefined
         ? t('automations.recent.byRule', { rule })
         : t('automations.recent.bySignal', { rule, signal: cause.signal })

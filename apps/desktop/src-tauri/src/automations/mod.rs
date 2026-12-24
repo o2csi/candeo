@@ -48,7 +48,7 @@ use chrono::{DateTime, TimeZone};
 use serde::Serialize;
 use tauri::{AppHandle, Manager};
 
-use crate::activity::{self, Cause};
+use crate::activity::{self, Cause, Part};
 use crate::runtime::composition::LayerStart;
 use crate::runtime::overlays::{Overlay, MAX_OVERLAYS};
 use crate::runtime::{Candidate, DeviceEngineStatus, Engine, EngineStatus};
@@ -135,8 +135,6 @@ struct Tables {
     told: Told,
     /// The layers drawn, as the list of changes last said it, by device and rule.
     noted: BTreeMap<(DeviceRef, String), Noted>,
-    /// Who last paused the rules, which ends those under way.
-    paused_by: Option<Cause>,
 }
 
 /// A rule's layer in the list of changes: what says it again once it goes, its
@@ -369,14 +367,7 @@ fn tick(app: &AppHandle) {
                     interrupt(app, device, *occurrence, ready, &rules);
                 }
             }
-            Change::GiveBack => {
-                let tables = automations.tables.lock().unwrap();
-                let running = tables.running.get(&device);
-                let by = running
-                    .map(|r| tables.ended_by(&rules, paused, &r.interruption.rule, &r.cause));
-                drop(tables);
-                give_back(app, device, by);
-            }
+            Change::GiveBack => give_back(app, device, None),
         },
         tell: &mut |(device, change, cause)| activity::record(app, device, None, change, cause),
     };
@@ -602,15 +593,17 @@ fn name_of(rules: &[Rule], id: &str) -> String {
 }
 
 /// The rule `id` as the cause of a change, `effect` naming it when nobody did.
-fn cause_of(rules: &[Rule], id: &str, effect: &str) -> Cause {
+/// Tried by hand, it waited for no signal.
+fn cause_of(rules: &[Rule], id: &str, effect: &str, tried: bool) -> Cause {
     let signal = rules
         .iter()
-        .find(|r| r.id == id)
+        .find(|r| r.id == id && !tried)
         .and_then(|r| match &r.when {
             resolver::Trigger::Signal { name, .. } => Some(name.clone()),
             _ => None,
         });
     Cause::Rule {
+        part: if tried { Part::Tried } else { Part::Runs },
         name: name_of(rules, id),
         effect: effect.to_owned(),
         signal,
@@ -859,7 +852,10 @@ impl Tables {
                 if before.is_some_and(|b| b.effect == effect) {
                     continue;
                 }
-                let cause = cause_of(rules, &key.1, &effect);
+                let tried = self.listed[&device]
+                    .iter()
+                    .any(|l| l.occurrence.rule == key.1 && l.occurrence.tried);
+                let cause = cause_of(rules, &key.1, &effect, tried);
                 let change = match before {
                     None => activity::Change::LayerAdded {
                         effect: effect.clone(),
@@ -889,9 +885,17 @@ impl Tables {
         effects
     }
 
+    /// Follows a renamed effect, whose layers draw the same.
+    fn rename(&mut self, from: &str, to: &str) {
+        for noted in self.noted.values_mut().filter(|n| n.effect == from) {
+            to.clone_into(&mut noted.effect);
+        }
+    }
+
     /// The rules' layers listed no more since this was last asked. One under a
     /// rule that interrupts is hidden, not gone: it is asked again once that one
-    /// is over. Of a device that closed, nothing is said.
+    /// is over. A rule tried is above them all. Of a device that closed, nothing
+    /// is said.
     fn went<Tz: TimeZone>(
         &mut self,
         engine: &Engine,
@@ -906,8 +910,8 @@ impl Tables {
             if !open.contains(device) {
                 return false;
             }
-            let over = self.running.get(device).map(|r| &r.interruption.rule);
-            let hidden = over.is_some_and(|over| place(rule) > place(over));
+            let over = self.running.get(device).map(|r| &r.interruption);
+            let hidden = over.is_some_and(|o| o.tried || place(rule) > place(&o.rule));
             let stays = listed
                 .get(device)
                 .is_some_and(|l| l.iter().any(|o| &o.rule == rule));
@@ -917,25 +921,11 @@ impl Tables {
             let change = activity::Change::LayerRemoved {
                 effect: noted.effect.clone(),
             };
-            let by = self.ended_by(moment.rules, moment.paused, rule, &noted.cause);
-            went.push((*device, change, by));
+            went.push((*device, change, noted.cause.over()));
             false
         });
         self.noted = noted;
         went
-    }
-
-    /// Why what `rule` showed ends: `itself`, unless someone paused the rules,
-    /// turned this one off or deleted it, which only the window does.
-    fn ended_by(&self, rules: &[Rule], paused: bool, rule: &str, itself: &Cause) -> Cause {
-        if paused {
-            return self.paused_by.clone().unwrap_or(Cause::Window);
-        }
-        if rules.iter().any(|r| r.id == rule && r.enabled) {
-            itself.clone()
-        } else {
-            Cause::Window
-        }
     }
 
     /// Tries the rule `id` at `now`: the gesture wins over a try of it ended
@@ -1046,7 +1036,7 @@ fn interrupt(
     };
 
     let name = name_of(rules, &interruption.rule);
-    let cause = cause_of(rules, &interruption.rule, &show.effect);
+    let cause = cause_of(rules, &interruption.rule, &show.effect, interruption.tried);
     let mut tables = automations.tables.lock().unwrap();
     match started {
         Ok(()) => {
@@ -1178,7 +1168,8 @@ fn give_back(app: &AppHandle, device: DeviceRef, by: Option<Cause>) {
                 "the rule gives the device back"
             );
             let change = activity::Change::Back { effect: back };
-            activity::record(app, device, None, change, by.unwrap_or(running.cause));
+            let by = by.unwrap_or_else(|| running.cause.over());
+            activity::record(app, device, None, change, by);
         }
         Err(e) => {
             // The rule's effect must not keep running as if it still applied.
@@ -1402,24 +1393,26 @@ pub(crate) fn resume(app: &AppHandle, device: DeviceRef, by: Cause) {
 /// the next tick — now, since the scheduler is woken.
 #[tauri::command]
 pub fn set_automations_paused(app: AppHandle, paused: bool) -> CmdResult<()> {
-    pause(&app, paused, Cause::Window)
-}
-
-/// [`set_automations_paused`], from the window or the tray.
-pub(crate) fn pause(app: &AppHandle, paused: bool, by: Cause) -> CmdResult<()> {
-    let store = crate::storage::store(app)?;
+    let store = crate::storage::store(&app)?;
     let mut settings = store.read_settings()?;
     if settings.preferences.automations_paused != paused {
         settings.preferences.automations_paused = paused;
-        // Before the scheduler can read the pause.
-        if let Some(automations) = app.try_state::<Automations>() {
-            automations.tables.lock().unwrap().paused_by = Some(by);
-        }
         store.write_settings(&settings)?;
         tracing::info!(paused, "automations paused or resumed");
     }
-    wake(app);
+    wake(&app);
     Ok(())
+}
+
+/// Renames an effect wherever it runs, and in what is known of the rules'
+/// layers: between the two, the scheduler would see another effect.
+pub(crate) fn rename_effect(app: &AppHandle, engine: &Engine, from: &str, to: &str) {
+    let automations = app.try_state::<Automations>();
+    let mut tables = automations.as_ref().map(|a| a.tables.lock().unwrap());
+    engine.rename_everywhere(from, to);
+    if let Some(tables) = &mut tables {
+        tables.rename(from, to);
+    }
 }
 
 /// Replaces the rules, in the order given, which is their priority.
@@ -1882,47 +1875,67 @@ pub(crate) mod tests {
         assert_eq!(told(&mut desk), []);
         assert_eq!(told(&mut desk), [], "waiting");
         desk.overlays()[0].draw();
-        let rule = Cause::Rule {
+        let rule = |part, signal: Option<&str>| Cause::Rule {
+            part,
             name: "a".into(),
             effect: "paints".into(),
-            signal: Some("a".into()),
+            signal: signal.map(Into::into),
         };
         desk.tick();
-        assert_eq!(desk.told, [(KEYBOARD, added("paints"), rule.clone())]);
+        let runs = rule(Part::Runs, Some("a"));
+        assert_eq!(desk.told, [(KEYBOARD, added("paints"), runs)]);
         assert_eq!(told(&mut desk), [], "nothing changed");
 
         desk.signals.remove("a");
         desk.tick();
-        assert_eq!(desk.told, [(KEYBOARD, removed("paints"), rule)]);
+        let ended = rule(Part::Ended, None);
+        assert_eq!(desk.told, [(KEYBOARD, removed("paints"), ended.clone())]);
+        assert_eq!(told(&mut desk), []);
+
+        // Tried, its signal has nothing to do with it.
+        desk.try_rule("a");
+        desk.tick();
+        desk.overlays()[0].draw();
+        desk.tick();
+        let tried = rule(Part::Tried, None);
+        assert_eq!(desk.told, [(KEYBOARD, added("paints"), tried)]);
+    }
+
+    /// Its effect renamed, a layer draws the same: nothing changed.
+    #[test]
+    fn a_layer_whose_effect_is_renamed_is_not_told() {
+        let mut desk = Desk::new(vec![drawing("a")]);
+        desk.tick();
+        desk.overlays()[0].draw();
+        desk.tick();
+        desk.engine.rename_everywhere("paints", "other");
+        desk.automations
+            .tables
+            .lock()
+            .unwrap()
+            .rename("paints", "other");
+        desk.rules = vec![held(
+            "a",
+            serde_json::json!({ "layer": { "effect": "other" } }),
+        )];
+        assert_eq!(told(&mut desk), []);
+        desk.overlays()[0].draw();
         assert_eq!(told(&mut desk), []);
     }
 
-    /// The rules paused, or this one turned off or deleted: someone did it, not
-    /// the rule.
+    /// A rule tried goes above all of them: the layers it hides are not gone,
+    /// even those of the rules listed above it.
     #[test]
-    fn a_layer_someone_took_away_is_told_as_theirs() {
-        type Gesture = fn(&mut Desk);
-        let gestures: [(Gesture, Cause); 4] = [
-            (|d| d.rules.clear(), Cause::Window),
-            (|d| d.rules[0].enabled = false, Cause::Window),
-            (|d| d.paused = true, Cause::Window),
-            (
-                |d| {
-                    d.paused = true;
-                    d.automations.tables.lock().unwrap().paused_by = Some(Cause::Tray);
-                },
-                Cause::Tray,
-            ),
-        ];
-        for (gesture, by) in gestures {
-            let mut desk = Desk::new(vec![drawing("a")]);
-            desk.tick();
-            desk.overlays()[0].draw();
-            desk.tick();
-            gesture(&mut desk);
-            desk.tick();
-            assert_eq!(desk.told, [(KEYBOARD, removed("paints"), by)]);
-        }
+    fn a_layer_hidden_by_a_rule_tried_is_not_told_as_gone() {
+        let mut desk = Desk::new(vec![drawing("a"), showing("b")]);
+        desk.signals.remove("b");
+        desk.tick();
+        desk.overlays()[0].draw();
+        assert_eq!(told(&mut desk), [added("paints")]);
+
+        desk.try_rule("b");
+        assert_eq!(told(&mut desk), []);
+        assert_eq!(desk.interrupted_by(), Some("b".into()));
     }
 
     /// Drawn before a rule took the device: told before it.
