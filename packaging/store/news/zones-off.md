@@ -1,2 +1,2 @@
-en: Off always turns off the light zones of Alienware laptops, even while an effect is running.
-fr: Éteindre éteint toujours les zones lumineuses des portables Alienware, même pendant un effet.
+en: Turning off an Alienware laptop's light zones during an effect no longer goes unheard.
+fr: Éteindre les zones lumineuses d'un portable Alienware pendant un effet ne reste plus sans suite.

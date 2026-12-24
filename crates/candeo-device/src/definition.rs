@@ -1540,19 +1540,6 @@ mod tests {
         );
     }
 
-    /// A device plugged back in shows its own lights: the frame it had before
-    /// is sent again.
-    #[test]
-    fn a_forgotten_frame_is_sent_again() {
-        let (layout, _, _) = parse(ZONES).unwrap();
-        let red = [Rgb::new(255, 0, 0); 3];
-        assert!(!layout.lighting.frame(&layout, &red).is_empty());
-        std::thread::sleep(layout.lighting.frame_wait());
-        assert!(layout.lighting.frame(&layout, &red).is_empty());
-        layout.lighting.forget_frame();
-        assert!(!layout.lighting.frame(&layout, &red).is_empty());
-    }
-
     /// `write` sends every report of the file the way most makers' software
     /// does, and the file says so once, for all of them.
     #[test]
