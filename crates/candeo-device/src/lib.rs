@@ -143,7 +143,7 @@ impl Keyboard {
     pub fn set_effect(&self, id: &str, colours: &[Rgb]) -> Result<(), Error> {
         match effect_report(self.layout, &self.inspection, id, colours)? {
             Some(report) => self.send(&report),
-            None => self.present(&vec![Rgb::default(); self.layout.led_count()]),
+            None => self.send_frame(&black_frame(self.layout)),
         }
     }
 
@@ -219,10 +219,11 @@ impl Keyboard {
             expected,
             "the frame must cover all {expected} positions of the matrix"
         );
-        for report in self.layout.lighting.frame(self.layout, frame) {
-            self.send(&report)?;
-        }
-        Ok(())
+        self.send_frame(&self.layout.lighting.frame(self.layout, frame))
+    }
+
+    fn send_frame(&self, reports: &[Outgoing]) -> Result<(), Error> {
+        reports.iter().try_for_each(|report| self.send(report))
     }
 }
 
@@ -251,9 +252,38 @@ fn effect_report(
     }
 }
 
+/// The frame that turns a device off, once it takes one: nothing is written
+/// after it, and dropped for coming too soon after the loop's last, it would
+/// leave that one lit (#464).
+fn black_frame(layout: &Layout) -> Vec<Outgoing> {
+    std::thread::sleep(layout.lighting.frame_wait());
+    layout
+        .lighting
+        .frame(layout, &vec![Rgb::default(); layout.led_count()])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// *Off* right after a frame, on a device that takes ten a second and has
+    /// no *Off* of its own: every zone still gets its black.
+    #[test]
+    fn off_waits_for_a_paced_device_to_take_it() {
+        // Loaded for this test alone: the pace is counted per layout.
+        let json = definition::builtin_text("alienware-m18-r1-zones.json").expect("built in");
+        let zones = definition::load(json).expect("loads");
+        let lit = vec![Rgb::new(255, 0, 0); zones.led_count()];
+        assert!(!zones.lighting.frame(zones, &lit).is_empty());
+
+        let mut colours = black_frame(zones);
+        colours.retain(|o| o.bytes.starts_with(&[0x00, 0x03, 0x24]));
+        assert_eq!(colours.len(), 1, "one colour for the three zones");
+        assert_eq!(
+            colours[0].bytes[..11],
+            [0x00, 0x03, 0x24, 0x00, 0x07, 0xd0, 0x00, 0xfa, 0, 0, 0]
+        );
+    }
 
     fn inspected(verdict: Verdict) -> Inspection {
         Inspection {

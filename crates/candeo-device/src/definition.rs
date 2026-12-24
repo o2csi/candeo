@@ -537,6 +537,15 @@ impl Template {
 }
 
 impl Lighting for Template {
+    fn frame_wait(&self) -> Duration {
+        let Some((gap, _)) = self.pace else {
+            return Duration::ZERO;
+        };
+        let last = self.last.lock().expect("no panic holds this lock");
+        last.1
+            .map_or(Duration::ZERO, |at| gap.saturating_sub(at.elapsed()))
+    }
+
     fn frame(&self, layout: &Layout, frame: &[Rgb]) -> Vec<Outgoing> {
         if let Some((gap, skip_unchanged)) = self.pace {
             let (sent, when) = &mut *self.last.lock().expect("no panic holds this lock");
