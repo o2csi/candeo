@@ -4074,9 +4074,17 @@ pub(crate) fn resume_applied(app: &AppHandle, device: DeviceRef) {
             match run_regions(app, device) {
                 Ok(()) => {
                     tracing::info!(device = %device, "applied regions resumed");
+                    let statuses = app.state::<AppState>().engine.device_status();
+                    let status = statuses.into_iter().find(|s| s.device == device);
+                    let running = status.and_then(|s| s.status.regions).unwrap_or_default();
+                    // One that did not start, waiting to be compiled, is told
+                    // once it runs.
                     for (region, effect) in applied {
-                        let change = Change::Effect { effect };
-                        crate::activity::record(app, device, Some(&region), change, Cause::Resumed);
+                        if runs(&running, &region, &effect) {
+                            let change = Change::Effect { effect };
+                            let by = Cause::Resumed;
+                            crate::activity::record(app, device, Some(&region), change, by);
+                        }
                     }
                 }
                 Err(e) => tracing::warn!(device = %device, "applied regions not resumed: {e}"),
@@ -4147,11 +4155,16 @@ fn regions_to_resume(
     let Some(running) = running else {
         return true;
     };
-    !applied.iter().all(|(region, effect)| {
-        running
-            .iter()
-            .any(|r| &r.region == region && r.running && r.effect_id.as_ref() == Some(effect))
-    })
+    !applied
+        .iter()
+        .all(|(region, effect)| runs(running, region, effect))
+}
+
+/// Whether `region` runs `effect`.
+fn runs(running: &[RegionEngineStatus], region: &str, effect: &str) -> bool {
+    running
+        .iter()
+        .any(|r| r.region == region && r.running && r.effect_id.as_deref() == Some(effect))
 }
 
 /// Resumes, on every open device, `effect` if it is the one applied there, or
@@ -4194,7 +4207,12 @@ pub fn stop_effect(
     device: DeviceRef,
     region: Option<String>,
 ) -> CmdResult<()> {
-    let applied = applied_on(&app, device, region.as_deref());
+    // What goes is what shows: a rule's effect, on the whole device, rather than
+    // the applied one under it.
+    let stopped = match crate::automations::shown(&app, device) {
+        Some(effect) => Some((None, effect)),
+        None => applied_on(&app, device, region.as_deref()).map(|e| (region.clone(), e)),
+    };
     match crate::part_of(&app, device, region.as_deref(), false)? {
         Scope::Whole => {
             let interrupted = crate::automations::interrupts(&app, device);
@@ -4231,7 +4249,7 @@ pub fn stop_effect(
             }
         }
     }
-    if let Some(effect) = applied {
+    if let Some((region, effect)) = stopped {
         let change = Change::Stopped { effect };
         crate::activity::record(&app, device, region.as_deref(), change, Cause::Window);
     }

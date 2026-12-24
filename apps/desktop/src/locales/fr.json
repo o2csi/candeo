@@ -512,6 +512,7 @@
       "change": "Changement",
       "cause": "Par",
       "stopped": "{effect} arrêté",
+      "deleted": "{effect} supprimé",
       "back": "Retour à {effect}",
       "backToLighting": "Retour à votre éclairage",
       "layerAdded": "Calque {effect} ajouté",

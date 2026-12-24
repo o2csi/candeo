@@ -1696,7 +1696,7 @@ ActivityLine = {
   id: number, at: number,       // epoch milliseconds
   device: string, region?: Text, // names, never a serial
   change:
-    | { kind: 'effect' | 'stopped' | 'layerAdded' | 'layerChanged' | 'layerRemoved', effect: string }
+    | { kind: 'effect' | 'stopped' | 'deleted' | 'layerAdded' | 'layerChanged' | 'layerRemoved', effect: string }
     | { kind: 'back', effect: string | null } // null: its regions, or its layers alone
     | { kind: 'brightness', level: number }   // 0 to 255
     | { kind: 'output', on: boolean }

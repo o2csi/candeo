@@ -25,19 +25,35 @@ const lines = ref<ActivityLine[] | null>(null)
 const now = ref(Date.now())
 
 let unlisten: UnlistenFn | null = null
+let gone = false
+let asked = 0
 
 async function load(): Promise<void> {
+  const mine = ++asked
   // Nothing to say of a list that cannot be read: the rules above still work.
-  lines.value = await listActivity().catch(() => lines.value)
+  const read = await listActivity().catch(() => null)
+  // Two changes ask twice, and the first answer may come last.
+  if (read === null || mine !== asked) return
+  lines.value = read
   now.value = Date.now()
 }
 
+/** Past midnight, with nothing new: today's lines are yesterday's. */
+const minutes = setInterval(() => (now.value = Date.now()), 60_000)
+
 onMounted(async () => {
-  unlisten = await onActivityChanged(() => void load()).catch(() => null)
+  const stop = await onActivityChanged(() => void load()).catch(() => null)
+  // Left while it was subscribing: nobody would unsubscribe.
+  if (gone) return stop?.()
+  unlisten = stop
   await load()
 })
 
-onBeforeUnmount(() => unlisten?.())
+onBeforeUnmount(() => {
+  gone = true
+  clearInterval(minutes)
+  unlisten?.()
+})
 
 function place(line: ActivityLine): string {
   return line.region === undefined

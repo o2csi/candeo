@@ -512,6 +512,7 @@
       "change": "Change",
       "cause": "By",
       "stopped": "{effect} stopped",
+      "deleted": "{effect} deleted",
       "back": "Back to {effect}",
       "backToLighting": "Back to your lighting",
       "layerAdded": "Layer {effect} added",

@@ -1384,7 +1384,7 @@ export function onStateChanged(handler: () => void): Promise<UnlistenFn> {
  * `src-tauri/src/activity.rs`; effects are named by their key.
  */
 export type ActivityChange =
-  | { kind: 'effect' | 'stopped' | 'layerAdded' | 'layerChanged' | 'layerRemoved'; effect: string }
+  | { kind: 'effect' | 'stopped' | 'deleted' | 'layerAdded' | 'layerChanged' | 'layerRemoved'; effect: string }
   /** Back to what the device had before a rule; `null` for its regions, or its layers alone. */
   | { kind: 'back'; effect: string | null }
   | { kind: 'brightness'; level: number }
@@ -1414,10 +1414,7 @@ export function listActivity(): Promise<ActivityLine[]> {
   return invoke('list_activity')
 }
 
-/**
- * Emitted by Rust when a change is added. Written here and as `CHANGED` in
- * `src-tauri/src/activity.rs`, which a Rust test compares.
- */
+/** Emitted by Rust when a change is added: `CHANGED` in `src-tauri/src/activity.rs`. */
 const ACTIVITY_CHANGED = 'candeo://activity-changed'
 
 /** Tells when a change is added, so the list follows without polling. */

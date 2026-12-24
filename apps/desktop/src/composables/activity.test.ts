@@ -11,10 +11,11 @@ afterEach(() => showIn('en'))
 
 describe('what changed', () => {
   it('names the effect, and what happened to it', () => {
-    const said = (kind: 'effect' | 'stopped' | 'layerAdded' | 'layerChanged' | 'layerRemoved') =>
+    const said = (kind: 'effect' | 'stopped' | 'deleted' | 'layerAdded' | 'layerChanged' | 'layerRemoved') =>
       changeText({ kind, effect: 'shipped:Clock' }, named)
     expect(said('effect')).toBe('Clock')
     expect(said('stopped')).toBe('Clock stopped')
+    expect(said('deleted')).toBe('Clock deleted')
     expect(said('layerAdded')).toBe('Layer Clock added')
     expect(said('layerChanged')).toBe('Layer Clock changed')
     expect(said('layerRemoved')).toBe('Layer Clock removed')

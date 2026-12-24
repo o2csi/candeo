@@ -2,8 +2,7 @@
 //! which the window lists under the rules.
 //!
 //! Held in memory and nowhere else: it answers "why is my keyboard showing
-//! this", now, and is forgotten when Candeo quits. The log says the same
-//! transitions for a bug report.
+//! this", now, and is forgotten when Candeo quits. A bug report has the log.
 //!
 //! A line is a change someone or a rule made, not a frame: neither a slider
 //! being moved, nor a setting or a brightness following a signal, nor a preview.
@@ -24,8 +23,7 @@ const KEPT: usize = 100;
 /// commands.
 const REPLACED_WITHIN_MS: i64 = 2_000;
 
-/// Emitted when a change is added. Written here and as `ACTIVITY_CHANGED` in
-/// `src/api/candeo.ts`, which a test compares.
+/// Emitted when a change is added; `ACTIVITY_CHANGED` in `src/api/candeo.ts`.
 const CHANGED: &str = "candeo://activity-changed";
 
 /// One line of the list.
@@ -72,6 +70,11 @@ pub enum Change {
         effect: String,
     },
     LayersReordered,
+    /// This effect left the library: what ran it here, a region's or a layer's
+    /// included, stopped.
+    Deleted {
+        effect: String,
+    },
     /// From 0 to 255, as the commands take it.
     Brightness {
         level: u8,
@@ -143,7 +146,10 @@ fn continues(last: &Line, line: &Line) -> bool {
     }
     match (&last.change, &line.change) {
         (Change::Brightness { .. }, Change::Brightness { .. }) => true,
-        (Change::Stopped { .. }, Change::Effect { .. }) => line.at - last.at < REPLACED_WITHIN_MS,
+        (Change::Stopped { .. }, Change::Effect { .. }) => {
+            // Not `<` alone: the clock may be set back between the two.
+            (0..REPLACED_WITHIN_MS).contains(&(line.at - last.at))
+        }
         (
             before
             @ (Change::Effect { .. } | Change::LayerChanged { .. } | Change::LayersReordered),
@@ -171,7 +177,7 @@ pub(crate) fn record(
     let Ok(layout) = crate::find_layout(device) else {
         return;
     };
-    if !state.open_devices().contains(&device) {
+    if !state.is_open(device) {
         return;
     }
     activity.0.lock().unwrap().add(Line {
@@ -318,9 +324,28 @@ mod tests {
         );
     }
 
+    /// The window listens to this name: `src/api/candeo.test.ts` holds it to the
+    /// same one.
     #[test]
-    fn the_event_has_the_same_name_on_both_sides() {
-        let ts = include_str!("../../src/api/candeo.ts");
-        assert!(ts.contains(CHANGED), "\"{CHANGED}\" not in candeo.ts");
+    fn the_window_is_told_under_this_name() {
+        assert_eq!(CHANGED, "candeo://activity-changed");
+    }
+
+    /// Strokes on one layer, or an effect applied twice, are one line; the same
+    /// on another region is another.
+    #[test]
+    fn a_gesture_gone_on_with_is_one_line() {
+        let changed = || Change::LayerChanged {
+            effect: "shipped:Clock".into(),
+        };
+        for change in [effect("shipped:Aurora"), changed(), Change::LayersReordered] {
+            let again = [0, 60_000].map(|at| line(at, change.clone(), Cause::Window));
+            assert_eq!(kept(again), std::slice::from_ref(&change));
+
+            let mut lid = line(300, change.clone(), Cause::Window);
+            lid.region = Some(candeo_device::Text::One("Lid".into()));
+            let both = [line(0, change.clone(), Cause::Window), lid];
+            assert_eq!(kept(both), [change.clone(), change]);
+        }
     }
 }

@@ -135,6 +135,8 @@ struct Tables {
     told: Told,
     /// The layers drawn, as the list of changes last said it, by device and rule.
     noted: BTreeMap<(DeviceRef, String), Noted>,
+    /// Who last paused the rules, which ends those under way.
+    paused_by: Option<Cause>,
 }
 
 /// A rule's layer in the list of changes: what says it again once it goes, its
@@ -253,8 +255,6 @@ struct Moment<'a, Tz: TimeZone> {
 struct Ticked {
     /// What the window shows of the rules changed.
     changed: bool,
-    /// The rules' layers that came, changed or went, for the list of changes.
-    drawn: Vec<Drawn>,
     /// The next tick is due at once: something ended overlays while this one
     /// was deciding, and it stopped there, or a rule's effect cannot run, and
     /// the rules under it are asked again.
@@ -280,6 +280,9 @@ struct Hands<'a> {
     ready: &'a mut dyn FnMut(DeviceRef, &Show) -> CmdResult<Ready>,
     /// Makes the change, with what [`Self::ready`] loaded for it.
     act: &'a mut dyn FnMut(DeviceRef, Change, Option<Ready>),
+    /// Adds a rule's layer that came, changed or went to the list of changes,
+    /// in the order it did beside what [`Self::act`] adds.
+    tell: &'a mut dyn FnMut(Drawn),
 }
 
 /// Starts the scheduler: a thread of its own, for as long as the process runs,
@@ -366,8 +369,16 @@ fn tick(app: &AppHandle) {
                     interrupt(app, device, *occurrence, ready, &rules);
                 }
             }
-            Change::GiveBack => give_back(app, device, None),
+            Change::GiveBack => {
+                let tables = automations.tables.lock().unwrap();
+                let running = tables.running.get(&device);
+                let by = running
+                    .map(|r| tables.ended_by(&rules, paused, &r.interruption.rule, &r.cause));
+                drop(tables);
+                give_back(app, device, by);
+            }
         },
+        tell: &mut |(device, change, cause)| activity::record(app, device, None, change, cause),
     };
     let ticked = automations.tick(
         &state.engine,
@@ -378,9 +389,6 @@ fn tick(app: &AppHandle) {
     );
     if ticked.late {
         wake(app);
-    }
-    for (device, change, cause) in ticked.drawn {
-        activity::record(app, device, None, change, cause);
     }
     if ticked.changed {
         crate::tray::refresh(app);
@@ -399,12 +407,11 @@ impl Automations {
         hands: &mut Hands,
     ) -> Ticked {
         let now = moment.now.timestamp_millis();
-        let mut ticked = Ticked {
-            // Before planning: a layer shown for the last second only is in no
-            // list after it.
-            drawn: self.tables.lock().unwrap().came(engine, moment.rules),
-            ..Ticked::default()
-        };
+        let mut ticked = Ticked::default();
+        // Before planning: a layer shown for the last second only is in no list
+        // after it.
+        let came = self.tables.lock().unwrap().came(engine, moment.rules);
+        came.into_iter().for_each(&mut *hands.tell);
         let plan = self.tables.lock().unwrap().plan(moment, open, hands.layout);
         for (device, change, overlays) in plan {
             let Some(layout) = (hands.layout)(device) else {
@@ -473,7 +480,9 @@ impl Automations {
         }
         let mut tables = self.tables.lock().unwrap();
         ticked.changed |= tables.tell(engine);
-        ticked.drawn.extend(tables.went(engine, open, moment.rules));
+        let went = tables.went(engine, open, moment);
+        drop(tables);
+        went.into_iter().for_each(&mut *hands.tell);
         ticked
     }
 
@@ -883,11 +892,17 @@ impl Tables {
     /// The rules' layers listed no more since this was last asked. One under a
     /// rule that interrupts is hidden, not gone: it is asked again once that one
     /// is over. Of a device that closed, nothing is said.
-    fn went(&mut self, engine: &Engine, open: &HashSet<DeviceRef>, rules: &[Rule]) -> Vec<Drawn> {
+    fn went<Tz: TimeZone>(
+        &mut self,
+        engine: &Engine,
+        open: &HashSet<DeviceRef>,
+        moment: &Moment<Tz>,
+    ) -> Vec<Drawn> {
         let listed = self.overlays(engine);
-        let place = |id: &str| rules.iter().position(|r| r.id == id);
+        let place = |id: &str| moment.rules.iter().position(|r| r.id == id);
         let mut went = Vec::new();
-        self.noted.retain(|(device, rule), noted| {
+        let mut noted = std::mem::take(&mut self.noted);
+        noted.retain(|(device, rule), noted| {
             if !open.contains(device) {
                 return false;
             }
@@ -902,10 +917,25 @@ impl Tables {
             let change = activity::Change::LayerRemoved {
                 effect: noted.effect.clone(),
             };
-            went.push((*device, change, noted.cause.clone()));
+            let by = self.ended_by(moment.rules, moment.paused, rule, &noted.cause);
+            went.push((*device, change, by));
             false
         });
+        self.noted = noted;
         went
+    }
+
+    /// Why what `rule` showed ends: `itself`, unless someone paused the rules,
+    /// turned this one off or deleted it, which only the window does.
+    fn ended_by(&self, rules: &[Rule], paused: bool, rule: &str, itself: &Cause) -> Cause {
+        if paused {
+            return self.paused_by.clone().unwrap_or(Cause::Window);
+        }
+        if rules.iter().any(|r| r.id == rule && r.enabled) {
+            itself.clone()
+        } else {
+            Cause::Window
+        }
     }
 
     /// Tries the rule `id` at `now`: the gesture wins over a try of it ended
@@ -1089,8 +1119,8 @@ fn resting_state(app: &AppHandle, state: &AppState, device: DeviceRef) -> Restin
     }
 }
 
-/// Ends the interruption on a device and gives it its resting state back: `by`
-/// someone, or because its rule is over.
+/// Ends the interruption on a device and gives it its resting state back, `by`
+/// someone or by its rule, over.
 fn give_back(app: &AppHandle, device: DeviceRef, by: Option<Cause>) {
     let (Some(automations), Some(state)) =
         (app.try_state::<Automations>(), app.try_state::<AppState>())
@@ -1253,6 +1283,14 @@ pub(crate) fn dismiss(app: &AppHandle, device: DeviceRef) {
     }
 }
 
+/// The effect a rule that interrupts `device` shows right now.
+pub(crate) fn shown(app: &AppHandle, device: DeviceRef) -> Option<String> {
+    let automations = app.try_state::<Automations>()?;
+    let tables = automations.tables.lock().unwrap();
+    let running = tables.running.get(&device)?;
+    Some(running.interruption.effect().to_owned())
+}
+
 /// Whether a rule interrupts `device` right now.
 pub(crate) fn interrupts(app: &AppHandle, device: DeviceRef) -> bool {
     app.try_state::<Automations>()
@@ -1364,14 +1402,23 @@ pub(crate) fn resume(app: &AppHandle, device: DeviceRef, by: Cause) {
 /// the next tick — now, since the scheduler is woken.
 #[tauri::command]
 pub fn set_automations_paused(app: AppHandle, paused: bool) -> CmdResult<()> {
-    let store = crate::storage::store(&app)?;
+    pause(&app, paused, Cause::Window)
+}
+
+/// [`set_automations_paused`], from the window or the tray.
+pub(crate) fn pause(app: &AppHandle, paused: bool, by: Cause) -> CmdResult<()> {
+    let store = crate::storage::store(app)?;
     let mut settings = store.read_settings()?;
     if settings.preferences.automations_paused != paused {
         settings.preferences.automations_paused = paused;
+        // Before the scheduler can read the pause.
+        if let Some(automations) = app.try_state::<Automations>() {
+            automations.tables.lock().unwrap().paused_by = Some(by);
+        }
         store.write_settings(&settings)?;
         tracing::info!(paused, "automations paused or resumed");
     }
-    wake(&app);
+    wake(app);
     Ok(())
 }
 
@@ -1511,6 +1558,10 @@ pub(crate) mod tests {
         /// at that instant.
         acted: Vec<Change>,
         over_change: Vec<usize>,
+        /// What the last tick added to the list of changes, and how much of it
+        /// before the last change of a device.
+        told: Vec<Drawn>,
+        told_first: usize,
         pub paused: bool,
         pub idle: Option<i64>,
         /// Gives what [`Self::engine`] writes to. Without it, what a rule shows
@@ -1557,6 +1608,8 @@ pub(crate) mod tests {
                 read: Vec::new(),
                 acted: Vec::new(),
                 over_change: Vec::new(),
+                told: Vec::new(),
+                told_first: 0,
                 paused: false,
                 idle: None,
                 out: None,
@@ -1599,6 +1652,8 @@ pub(crate) mod tests {
                 read,
                 acted,
                 over_change,
+                told,
+                told_first,
                 paused,
                 idle,
                 out,
@@ -1612,6 +1667,10 @@ pub(crate) mod tests {
                 signals,
             };
             read.clear();
+            let told = std::cell::RefCell::new({
+                told.clear();
+                told
+            });
             automations.tick(
                 engine,
                 epoch,
@@ -1661,8 +1720,10 @@ pub(crate) mod tests {
                             .map(|candidate| Ready::Effect(Box::new(candidate)))
                             .map_err(|e| crate::runtime::not_started(&show.effect, e))
                     },
+                    tell: &mut |drawn| told.borrow_mut().push(drawn),
                     // What `interrupt` and `give_back` keep, without a device.
                     act: &mut |device, change, ready| {
+                        *told_first = told.borrow().len();
                         if let Some(Ready::Effect(candidate)) = ready {
                             engine.commit(device, *candidate);
                         }
@@ -1809,7 +1870,8 @@ pub(crate) mod tests {
 
     /// What a tick adds to the list of changes.
     fn told(desk: &mut Desk) -> Vec<activity::Change> {
-        desk.tick().drawn.into_iter().map(|(_, c, _)| c).collect()
+        desk.tick();
+        desk.told.iter().map(|(_, c, _)| c.clone()).collect()
     }
 
     /// A rule's layer is told once it is drawn, not while it waits for
@@ -1825,16 +1887,55 @@ pub(crate) mod tests {
             effect: "paints".into(),
             signal: Some("a".into()),
         };
-        assert_eq!(
-            desk.tick().drawn,
-            [(KEYBOARD, added("paints"), rule.clone())]
-        );
+        desk.tick();
+        assert_eq!(desk.told, [(KEYBOARD, added("paints"), rule.clone())]);
         assert_eq!(told(&mut desk), [], "nothing changed");
 
-        // Its rule deleted: still named.
-        desk.rules.clear();
-        assert_eq!(desk.tick().drawn, [(KEYBOARD, removed("paints"), rule)]);
+        desk.signals.remove("a");
+        desk.tick();
+        assert_eq!(desk.told, [(KEYBOARD, removed("paints"), rule)]);
         assert_eq!(told(&mut desk), []);
+    }
+
+    /// The rules paused, or this one turned off or deleted: someone did it, not
+    /// the rule.
+    #[test]
+    fn a_layer_someone_took_away_is_told_as_theirs() {
+        type Gesture = fn(&mut Desk);
+        let gestures: [(Gesture, Cause); 4] = [
+            (|d| d.rules.clear(), Cause::Window),
+            (|d| d.rules[0].enabled = false, Cause::Window),
+            (|d| d.paused = true, Cause::Window),
+            (
+                |d| {
+                    d.paused = true;
+                    d.automations.tables.lock().unwrap().paused_by = Some(Cause::Tray);
+                },
+                Cause::Tray,
+            ),
+        ];
+        for (gesture, by) in gestures {
+            let mut desk = Desk::new(vec![drawing("a")]);
+            desk.tick();
+            desk.overlays()[0].draw();
+            desk.tick();
+            gesture(&mut desk);
+            desk.tick();
+            assert_eq!(desk.told, [(KEYBOARD, removed("paints"), by)]);
+        }
+    }
+
+    /// Drawn before a rule took the device: told before it.
+    #[test]
+    fn a_layer_drawn_before_a_change_is_told_before_it() {
+        let mut desk = Desk::new(vec![drawing("a"), showing("b")]);
+        desk.signals.remove("b");
+        desk.tick();
+        desk.overlays()[0].draw();
+        desk.hold("b", 1_000);
+        assert_eq!(told(&mut desk), [added("paints")]);
+        assert_eq!(desk.interrupted_by(), Some("b".into()));
+        assert_eq!(desk.told_first, 1);
     }
 
     /// Drawn between two ticks only, as a rule lasting a second: both are told.

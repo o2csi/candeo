@@ -3216,7 +3216,7 @@ pub fn delete_effect(app: AppHandle, state: State<'_, AppState>, id: String) -> 
         store.write_settings(&settings)?;
     }
     for device in stopped {
-        let change = Change::Stopped { effect: id.clone() };
+        let change = Change::Deleted { effect: id.clone() };
         crate::activity::record(&app, device, None, change, Cause::Window);
     }
     Ok(())

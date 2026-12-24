@@ -14,6 +14,7 @@ export function changeText(change: ActivityChange, effectName: (key: string) => 
     case 'effect':
       return effectName(change.effect)
     case 'stopped':
+    case 'deleted':
     case 'layerAdded':
     case 'layerChanged':
     case 'layerRemoved':

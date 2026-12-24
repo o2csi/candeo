@@ -862,7 +862,7 @@ fn toggle_automations(app: &AppHandle) {
             return;
         }
     };
-    if let Err(e) = crate::automations::set_automations_paused(app.clone(), !paused) {
+    if let Err(e) = crate::automations::pause(app, !paused, Cause::Tray) {
         tracing::warn!("automations not paused from the system tray: {e}");
     }
     report_change(app);

@@ -552,6 +552,13 @@ impl AppState {
             .map(|(d, _)| d)
             .collect()
     }
+
+    /// Whether this one is open, without waiting for what is written to the
+    /// others.
+    pub(crate) fn is_open(&self, device: DeviceRef) -> bool {
+        let handle = self.devices.lock().unwrap().get(&device).cloned();
+        handle.is_some_and(|h| h.lock().unwrap().is_some())
+    }
 }
 
 /// Layout used when no device is connected.

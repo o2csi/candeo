@@ -657,12 +657,16 @@ engine:
     and the rules are what one changes next.
   - **The last hundred, in memory.** It answers "what just happened"; a history on
     disk would say when someone is at the computer, which nobody asked to keep.
-    The copied diagnostic does not include it: the log holds the same transitions.
+    The copied diagnostic does not include it: it has the log, which already says
+    when effects, layers and rules start and stop.
   - **What someone or a rule did, once.** Not a slider being moved, a brightness or
     a setting following a signal, nor a preview. The brightness is one line, at
     the end of the gesture, and set again it takes the place of that line.
-  - A layer a rule draws is listed once it is drawn. Hidden by a rule above that
-    interrupts, it is not listed as gone.
+  - A layer a rule draws is listed once it is drawn, as the scheduler sees it each
+    second. Hidden by a rule above that interrupts, it is not listed as gone. Its
+    rule given another effect is listed; other settings or keys are not.
+  - **A rule ends what it shows, unless someone did**: the rules paused, that one
+    turned off or deleted is *You*, not the rule.
 
 ### 3.6 What the implementation decided
 
