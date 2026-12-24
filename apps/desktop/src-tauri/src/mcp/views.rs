@@ -538,20 +538,25 @@ pub(crate) struct EffectView {
     pub swatch: Vec<String>,
 }
 
+/// What an effect reads besides time and its settings, as it declares it.
+pub(crate) fn inputs_of(m: &crate::storage::Manifest) -> Vec<String> {
+    [
+        (m.reads_keys, "keys"),
+        (m.reads_clock, "clock"),
+        (m.reads_signals, "signals"),
+        (m.reads_audio, "audio"),
+        (m.reads_system, "system"),
+    ]
+    .into_iter()
+    .filter(|(reads, _)| *reads)
+    .map(|(_, input)| input.to_owned())
+    .collect()
+}
+
 impl From<EffectEntry> for EffectView {
     fn from(e: EffectEntry) -> Self {
         let m = e.manifest;
-        let inputs = [
-            (m.reads_keys, "keys"),
-            (m.reads_clock, "clock"),
-            (m.reads_signals, "signals"),
-            (m.reads_audio, "audio"),
-            (m.reads_system, "system"),
-        ]
-        .into_iter()
-        .filter(|(reads, _)| *reads)
-        .map(|(_, input)| input.to_owned())
-        .collect();
+        let inputs = inputs_of(&m);
         Self {
             id: e.id,
             name: m.name,
@@ -583,6 +588,18 @@ pub(crate) struct EffectSourceView {
     pub effect: EffectView,
     /// Its TypeScript, as the file holds it.
     pub source: String,
+}
+
+/// An effect just added to the library.
+#[derive(Serialize, JsonSchema, Debug, PartialEq)]
+pub(crate) struct SavedEffectView {
+    /// What tools name it by: `user:Northern lights`.
+    pub id: String,
+    /// Of its source, SHA-256.
+    pub hash: String,
+    pub state: EffectStateView,
+    /// What still goes wrong when it renders, where the source says it.
+    pub diagnostics: Vec<crate::runtime::workbench::Diagnostic>,
 }
 
 // ---------------------------------------------------------------- presets

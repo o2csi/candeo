@@ -54,6 +54,12 @@ struct State {
     capture: Option<Capture>,
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How many times this thread started reading presses, whoever holds them.
+    pub static STARTED_HERE: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
 /// The presses captured for the loops that read them.
 pub struct Presses {
     state: Mutex<State>,
@@ -83,6 +89,8 @@ impl Presses {
 
     /// Starts reading presses, if nobody was, for as long as the guard lives.
     pub fn read(self: &Arc<Self>) -> Reading {
+        #[cfg(test)]
+        STARTED_HERE.set(STARTED_HERE.get() + 1);
         let mut state = self.state.lock().unwrap();
         state.readers += 1;
         if state.readers == 1 {

@@ -1,7 +1,7 @@
 //! The MCP server one connection talks to (`docs/design/mcp-server.md` §4, §6):
 //! the tools and the resources, over rmcp.
 //!
-//! Generic over a [`Host`], which runs the reads where the domain lives: the
+//! Generic over a [`Host`], which runs the calls where the domain lives: the
 //! main thread for Candeo, the test itself for the tests. So the whole protocol
 //! side — schemas, errors, the bounds, the resources' URIs — is tested through
 //! rmcp's own client, with no window and no device.
@@ -9,6 +9,9 @@
 //! Tools are listed and dispatched by hand rather than through rmcp's macros:
 //! an argument of the wrong shape must come back as a tool error the model can
 //! read and correct, never as a protocol error it does not see.
+//!
+//! Checking and previewing an effect run code: they go to a thread of their
+//! own, neither the main one nor the runtime's (§2.8).
 
 use std::borrow::Cow;
 use std::collections::VecDeque;
@@ -16,29 +19,38 @@ use std::future::Future;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use base64::Engine;
+use candeo_device::Layout;
 use rmcp::model::{
     CacheScope, CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock,
-    Implementation, ListResourceTemplatesResult, ListResourcesResult, ListToolsResult, MetaObject,
-    PaginatedRequestParams, ProtocolVersion, ReadResourceRequestParams, ReadResourceResponse,
-    ReadResourceResult, Resource, ResourceContents, ResourceTemplate, ServerCapabilities,
-    ServerConfig, Tool, ToolAnnotations,
+    GetPromptRequestParams, GetPromptResponse, GetPromptResult, Implementation, JsonObject,
+    ListPromptsResult, ListResourceTemplatesResult, ListResourcesResult, ListToolsResult,
+    MetaObject, PaginatedRequestParams, Prompt, PromptArgument, PromptMessage, ProtocolVersion,
+    ReadResourceRequestParams, ReadResourceResponse, ReadResourceResult, Resource,
+    ResourceContents, ResourceTemplate, Role, ServerCapabilities, ServerConfig, Tool,
+    ToolAnnotations,
 };
 use rmcp::service::RequestContext;
 use rmcp::{ErrorData, RoleServer, ServerHandler};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Map, Value};
+use tokio_util::sync::CancellationToken;
 
+use super::authoring::{self, Preview, PreviewInput, PreviewView, ValidateInput, ValidationView};
 use super::views::{
     AutomationsView, CheckView, DevicesView, EffectSourceView, EffectsApiView, EffectsView,
-    LayoutView, PresetsView, SignalsView,
+    LayoutView, PresetsView, SavedEffectView, SignalsView,
 };
 use super::Connections;
 use crate::failure::Failure;
+use crate::runtime::workbench::Diagnostic;
+use crate::runtime::Bindings;
 use crate::DeviceRef;
 
-/// What the domain answers. Each read is what one window command reads.
-pub(crate) trait Reads {
+/// What the domain answers and does: each call is what one window command
+/// reads or writes.
+pub(crate) trait Domain {
     fn devices(&self) -> Result<DevicesView, Failure>;
     /// `None`: the default layout, which a preview borrows without a device.
     fn layout(&self, device: Option<DeviceRef>) -> Result<LayoutView, Failure>;
@@ -48,15 +60,28 @@ pub(crate) trait Reads {
     fn automations(&self) -> Result<AutomationsView, Failure>;
     fn check_automation(&self, rule: &Value) -> Result<CheckView, Failure>;
     fn signals(&self) -> Result<SignalsView, Failure>;
+    /// The lights to check or preview an effect on: a device's, or one region's.
+    fn target(&self, device: DeviceRef, region: Option<&str>) -> Result<&'static Layout, Failure>;
+    /// Adds an effect to the library, compiled; refused if its name is taken.
+    fn save_effect(&self, name: &str, source: &str) -> Result<SavedEffectView, Failure>;
+    /// Adds a preset; refused if its effect has one of that name.
+    fn save_preset(
+        &self,
+        effect: &str,
+        name: &str,
+        values: &Map<String, Value>,
+        bindings: Bindings,
+    ) -> Result<PresetsView, Failure>;
+    fn rename_preset(&self, effect: &str, from: &str, to: &str) -> Result<PresetsView, Failure>;
 }
 
-/// Where the reads run.
+/// Where the calls run.
 pub(crate) trait Host: Send + Sync + 'static {
-    type Reads: Reads;
-    fn with<T, F>(&self, read: F) -> impl Future<Output = Result<T, Failure>> + Send
+    type Domain: Domain;
+    fn with<T, F>(&self, call: F) -> impl Future<Output = Result<T, Failure>> + Send
     where
         T: Send + 'static,
-        F: FnOnce(&Self::Reads) -> Result<T, Failure> + Send + 'static;
+        F: FnOnce(&Self::Domain) -> Result<T, Failure> + Send + 'static;
 }
 
 /// Calls a connection may make in a second (§4.1): the specification asks
@@ -163,6 +188,57 @@ struct CheckInput {
     rule: Value,
 }
 
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct SaveEffectInput {
+    /// The effect's name, which becomes its file's: `Northern lights`. Shown to
+    /// the person as it is, in the gallery.
+    name: String,
+    /// The effect's whole TypeScript module.
+    source: String,
+    /// Writing over an existing effect: not in this version, which refuses it.
+    #[serde(default)]
+    replace: bool,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct SavePresetInput {
+    /// The effect's id: `shipped:Rain`, `user:Rain`.
+    effect: String,
+    /// The preset's name, as the person will read it.
+    name: String,
+    /// Settings' values, by name; the others take the effect's default.
+    #[serde(default)]
+    values: Map<String, Value>,
+    /// Settings following something, by name: `signal:<name>`; `sound:` and one
+    /// of `volume`, `beat`, `bass`, `mids`, `highs`, `tone`; `system:` and one of
+    /// `cpu`, `memory`, `gpu`, `cpuTemp`, `gpuTemp`, `cpuPower`.
+    #[serde(default)]
+    bindings: Bindings,
+    /// Writing over an existing preset: not in this version, which refuses it.
+    #[serde(default)]
+    replace: bool,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct RenamePresetInput {
+    /// The effect's id.
+    effect: String,
+    /// The preset's name now.
+    from: String,
+    to: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CreateEffectInput {
+    description: String,
+    #[serde(default)]
+    device: Option<String>,
+}
+
 /// A refusal, as the model reads it (§4.1): the `Failure` code
 /// (`errors.<code>` in the catalogs), its parameters, and its English text.
 #[derive(Serialize, Debug, PartialEq)]
@@ -170,6 +246,9 @@ pub(crate) struct ToolError {
     pub code: String,
     pub params: std::collections::BTreeMap<String, String>,
     pub message: String,
+    /// What is wrong in a source refused, and where.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub diagnostics: Vec<Diagnostic>,
 }
 
 impl From<&Failure> for ToolError {
@@ -182,14 +261,35 @@ impl From<&Failure> for ToolError {
                 .map(|(k, v)| ((*k).to_owned(), v.clone()))
                 .collect(),
             message: failure.to_string(),
+            diagnostics: Vec::new(),
+        }
+    }
+}
+
+/// Why a call did nothing: a [`Failure`], and what is wrong in the source it was
+/// given.
+struct Refusal {
+    failure: Failure,
+    diagnostics: Vec<Diagnostic>,
+}
+
+impl From<Failure> for Refusal {
+    fn from(failure: Failure) -> Self {
+        Self {
+            failure,
+            diagnostics: Vec::new(),
         }
     }
 }
 
 /// A tool error. Its JSON goes as text only: a client checking structured
 /// content against the tool's output schema would find an error's shape wrong.
-fn error_result(failure: &Failure) -> CallToolResult {
-    let json = serde_json::to_string(&ToolError::from(failure)).unwrap_or_default();
+fn error_result(refusal: Refusal) -> CallToolResult {
+    let error = ToolError {
+        diagnostics: refusal.diagnostics,
+        ..ToolError::from(&refusal.failure)
+    };
+    let json = serde_json::to_string(&error).unwrap_or_default();
     CallToolResult::error(vec![ContentBlock::text(json)])
 }
 
@@ -197,9 +297,7 @@ fn structured(value: Value) -> CallToolResult {
     CallToolResult::structured(value)
 }
 
-fn arguments<T: for<'de> Deserialize<'de>>(
-    arguments: &Option<rmcp::model::JsonObject>,
-) -> Result<T, Failure> {
+fn arguments<T: for<'de> Deserialize<'de>>(arguments: &Option<JsonObject>) -> Result<T, Failure> {
     let value = Value::Object(arguments.clone().unwrap_or_default());
     serde_json::from_value(value).map_err(|e| Failure::new("mcpInvalidArguments").with("detail", e))
 }
@@ -207,14 +305,14 @@ fn arguments<T: for<'de> Deserialize<'de>>(
 // ---------------------------------------------------------------- tools
 
 /// One tool: its name, what the model reads of it, its input and output
-/// schemas. Every tool of this phase reads, and reaches nothing beyond the
-/// computer (§3.4).
+/// schemas. It reads, and reaches nothing beyond the computer (§3.4); [`adding`]
+/// says otherwise of the ones that write.
 fn tool<I: JsonSchema + 'static, O: JsonSchema + 'static>(
     name: &'static str,
     title: &'static str,
     description: &'static str,
 ) -> Tool {
-    Tool::new(name, description, Arc::new(rmcp::model::JsonObject::new()))
+    Tool::new(name, description, Arc::new(JsonObject::new()))
         .with_title(title)
         .with_input_schema::<I>()
         .with_output_schema::<O>()
@@ -225,6 +323,24 @@ fn tool<I: JsonSchema + 'static, O: JsonSchema + 'static>(
                 .idempotent(true)
                 .open_world(false),
         )
+}
+
+/// A tool that writes. None of this version's overwrites or deletes anything: a
+/// second identical call finds the name taken, and is refused.
+fn adding(mut tool: Tool) -> Tool {
+    if let Some(annotations) = &mut tool.annotations {
+        annotations.read_only_hint = Some(false);
+        annotations.idempotent_hint = Some(false);
+    }
+    tool
+}
+
+/// Whether a tool only reads: what its annotation says decides how it is logged,
+/// so the two never disagree.
+fn only_reads(tool: &Tool) -> bool {
+    tool.annotations
+        .as_ref()
+        .is_some_and(|a| a.read_only_hint == Some(true))
 }
 
 pub(crate) fn tools() -> Vec<Tool> {
@@ -287,7 +403,87 @@ pub(crate) fn tools() -> Vec<Tool> {
             "Whether Candeo receives signals from other software, and the signals held now, by \
              name, with the time each has left. Their values are never given.",
         ),
+        tool::<ValidateInput, ValidationView>(
+            "validate_effect",
+            "Check an effect",
+            "Whether an effect's TypeScript would work, without saving anything: it is \
+             compiled, loaded and rendered for a few frames, a key pressed and a beat among \
+             them. Each problem has its step, its line and column in the source and a message. \
+             Candeo runs effects; it does not check types.",
+        ),
+        tool::<PreviewInput, PreviewView>(
+            "preview_effect",
+            "Preview an effect",
+            "What an effect looks like, without touching any device: the colour of each light at \
+             the instants asked for, and a picture of these frames side by side. Takes a source, \
+             or an effect of the library, with settings and made-up inputs (key presses, clock, \
+             signals, sound, system); nothing of the computer is read.",
+        ),
+        adding(tool::<SaveEffectInput, SavedEffectView>(
+            "save_effect",
+            "Save a new effect",
+            "Adds an effect to the person's library, where it shows at once. The name must be \
+             free among their effects; nothing is ever overwritten. A source that does not load \
+             is refused with its problems. Saving lights nothing: the person applies the effect \
+             in Candeo.",
+        )),
+        adding(tool::<SavePresetInput, PresetsView>(
+            "save_preset",
+            "Save a new preset",
+            "Names settings for an effect, for the person to pick in Candeo. The name must be \
+             free among the effect's presets. Answers with the effect's presets.",
+        )),
+        adding(tool::<RenamePresetInput, PresetsView>(
+            "rename_preset",
+            "Rename a preset",
+            "Gives a preset another name, free among its effect's presets. Answers with the \
+             effect's presets.",
+        )),
     ]
+}
+
+// ---------------------------------------------------------------- the prompt
+
+const CREATE_EFFECT: &str = "create_effect";
+
+fn prompts() -> Vec<Prompt> {
+    vec![Prompt::new(
+        CREATE_EFFECT,
+        Some("Write a lighting effect, check it, look at it and save it to Candeo."),
+        Some(vec![
+            PromptArgument::new("description")
+                .with_description("What the effect should look like.")
+                .with_required(true),
+            PromptArgument::new("device")
+                .with_description(
+                    "The device it is for, `0x1532:0x0292`; absent, the default layout.",
+                )
+                .with_required(false),
+        ]),
+    )
+    .with_title("Create an effect")]
+}
+
+/// What the person asks, then how to get there with these tools (§7).
+fn create_effect_text(description: &str, device: Option<DeviceRef>) -> String {
+    let on = device.map_or_else(
+        || "the default layout".to_owned(),
+        |d| format!("the device {d}, whose layout is attached: pass `device` to the tools"),
+    );
+    format!(
+        "Create a Candeo lighting effect: {description}\n\n\
+         It is for {on}. The guide to writing an effect and the installed effects API are \
+         attached.\n\n\
+         1. Write the effect: one TypeScript module, its text in English and in the person's \
+         language.\n\
+         2. Check it with `validate_effect`, and correct what it says until `ok` is true.\n\
+         3. Look at it with `preview_effect`: compare the picture with what was asked, at \
+         instants that show its movement, with made-up inputs if it reads any. Correct it and \
+         look again until it matches.\n\
+         4. Save it with `save_effect` under a new, short name.\n\
+         5. Tell the person it is in Candeo, under *Effects*, and that *Apply* there lights \
+         their device with it: these tools cannot.\n"
+    )
 }
 
 // ---------------------------------------------------------------- the bounds
@@ -322,6 +518,9 @@ pub(crate) struct Server<H: Host> {
     connections: Arc<Connections>,
     connection: u64,
     limit: Mutex<RateLimit>,
+    /// Held while this connection's effect code runs: one check or preview at a
+    /// time (§5), the next waits.
+    engine: Arc<tokio::sync::Mutex<()>>,
 }
 
 impl<H: Host> Server<H> {
@@ -331,6 +530,7 @@ impl<H: Host> Server<H> {
             connections,
             connection,
             limit: Mutex::new(RateLimit::default()),
+            engine: Arc::default(),
         }
     }
 
@@ -347,16 +547,151 @@ impl<H: Host> Server<H> {
         self.limit.lock().unwrap().allow(Instant::now())
     }
 
+    /// One line for each call that writes (§3.5): who, what, on what, how it was
+    /// confirmed and how it ended. Never a source, a value or a message, which
+    /// may quote one.
+    fn audit(&self, tool: &str, given: &Option<JsonObject>, refused: Option<&Refusal>) {
+        let named = |key: &str| {
+            given
+                .as_ref()
+                .and_then(|g| g.get(key))
+                .and_then(Value::as_str)
+                .map(assistant_name)
+                .unwrap_or_default()
+        };
+        let name = if tool == "rename_preset" {
+            "to"
+        } else {
+            "name"
+        };
+        tracing::info!(
+            connection = self.connection,
+            assistant = self.connections.name_of(self.connection),
+            tool,
+            effect = named("effect"),
+            name = named(name),
+            confirmed = "not needed",
+            outcome = refused.map_or("done", |r| r.failure.code),
+            "assistant wrote"
+        );
+    }
+
     async fn read<T, F>(&self, read: F) -> Result<Value, Failure>
     where
         T: Serialize + Send + 'static,
-        F: FnOnce(&H::Reads) -> Result<T, Failure> + Send + 'static,
+        F: FnOnce(&H::Domain) -> Result<T, Failure> + Send + 'static,
     {
         let value = self.host.with(read).await?;
         serde_json::to_value(value).map_err(Failure::unexpected)
     }
 
-    async fn call(&self, request: &CallToolRequestParams) -> Result<CallToolResult, Failure> {
+    /// Runs effect code apart, once this connection's previous run is over. The
+    /// thread keeps its turn when the call is cancelled, until `run` returns.
+    async fn apart<T, F>(&self, cancelled: &CancellationToken, run: F) -> Result<T, Failure>
+    where
+        T: Send + 'static,
+        F: FnOnce(&CancellationToken) -> T + Send + 'static,
+    {
+        let turn = tokio::select! {
+            turn = Arc::clone(&self.engine).lock_owned() => turn,
+            () = cancelled.cancelled() => return Err(Failure::unexpected("the call was cancelled")),
+        };
+        let cancelled = cancelled.clone();
+        tokio::task::spawn_blocking(move || {
+            let _turn = turn;
+            crate::runtime::on_engine_thread(|| run(&cancelled))
+        })
+        .await
+        .map_err(Failure::unexpected)?
+    }
+
+    async fn target(
+        &self,
+        device: Option<DeviceRef>,
+        region: Option<String>,
+    ) -> Result<Option<&'static Layout>, Failure> {
+        match device {
+            Some(device) => self
+                .host
+                .with(move |d| d.target(device, region.as_deref()))
+                .await
+                .map(Some),
+            None if region.is_some() => Err(Failure::new("mcpInvalidArguments")
+                .with("detail", "a region goes with the device it is of")),
+            None => Ok(None),
+        }
+    }
+
+    async fn preview(
+        &self,
+        input: PreviewInput,
+        cancelled: &CancellationToken,
+    ) -> Result<CallToolResult, Failure> {
+        let source = match (input.source, input.effect) {
+            (Some(source), None) => source,
+            (None, Some(id)) => self.host.with(move |d| d.effect(&id)).await?.source,
+            _ => {
+                return Err(Failure::new("mcpInvalidArguments")
+                    .with("detail", "give either source or effect"))
+            }
+        };
+        let preview = Preview {
+            source,
+            layout: self.target(input.device, input.region).await?,
+            params: input.params,
+            bindings: input.bindings,
+            times: input.times,
+            inputs: input.inputs,
+            image: input.image,
+        };
+        let (view, image) = self.apart(cancelled, |c| preview.run(c)).await??;
+        let mut result = structured(serde_json::to_value(view).map_err(Failure::unexpected)?);
+        if let Some(png) = image {
+            let data = base64::engine::general_purpose::STANDARD.encode(png);
+            result.content.push(ContentBlock::image(data, "image/png"));
+        }
+        Ok(result)
+    }
+
+    /// Checks the source apart, then saves it on the main thread. One that
+    /// loads and trips at some instant is saved as the editor saves it, what is
+    /// wrong said beside.
+    async fn save_effect(
+        &self,
+        input: SaveEffectInput,
+        cancelled: &CancellationToken,
+    ) -> Result<Value, Refusal> {
+        if input.replace {
+            return Err(Failure::new("mcpReplaceRefused")
+                .with("name", input.name)
+                .into());
+        }
+        let source = input.source.clone();
+        let checked = self
+            .apart(cancelled, move |_| authoring::validate(&source, None))
+            .await?;
+        if checked.declares.is_none() {
+            return Err(Refusal {
+                failure: Failure::new("effectInvalid").with("name", input.name),
+                diagnostics: checked.diagnostics,
+            });
+        }
+        let saved = self
+            .host
+            .with(move |d| d.save_effect(&input.name, &input.source))
+            .await?;
+        let saved = SavedEffectView {
+            diagnostics: checked.diagnostics,
+            ..saved
+        };
+        serde_json::to_value(saved).map_err(|e| Failure::unexpected(e).into())
+    }
+
+    async fn call(
+        &self,
+        request: &CallToolRequestParams,
+        cancelled: &CancellationToken,
+    ) -> Result<CallToolResult, Refusal> {
         let args = &request.arguments;
         let value = match request.name.as_ref() {
             "list_devices" => {
@@ -405,8 +740,37 @@ impl<H: Host> Server<H> {
                 arguments::<NoInput>(args)?;
                 self.read(|r| r.signals()).await?
             }
+            "validate_effect" => {
+                let input: ValidateInput = arguments(args)?;
+                let layout = self.target(input.device, None).await?;
+                let view = self
+                    .apart(cancelled, move |_| {
+                        authoring::validate(&input.source, layout)
+                    })
+                    .await?;
+                serde_json::to_value(view).map_err(Failure::unexpected)?
+            }
+            "preview_effect" => return Ok(self.preview(arguments(args)?, cancelled).await?),
+            "save_effect" => self.save_effect(arguments(args)?, cancelled).await?,
+            "save_preset" => {
+                let input: SavePresetInput = arguments(args)?;
+                if input.replace {
+                    return Err(Failure::new("mcpReplaceRefused")
+                        .with("name", input.name)
+                        .into());
+                }
+                self.read(move |d| {
+                    d.save_preset(&input.effect, &input.name, &input.values, input.bindings)
+                })
+                .await?
+            }
+            "rename_preset" => {
+                let input: RenamePresetInput = arguments(args)?;
+                self.read(move |d| d.rename_preset(&input.effect, &input.from, &input.to))
+                    .await?
+            }
             // Checked by the caller before coming here.
-            other => return Err(Failure::unexpected(format!("no tool {other}"))),
+            other => return Err(Failure::unexpected(format!("no tool {other}")).into()),
         };
         Ok(structured(value))
     }
@@ -555,6 +919,17 @@ fn layout_uri(device: DeviceRef) -> String {
     )
 }
 
+/// A device as a prompt's argument writes it, all of them being text:
+/// `0x1532:0x0292`.
+fn parse_device(text: &str) -> Option<DeviceRef> {
+    let (vid, pid) = text.trim().split_once(':')?;
+    let hex = |s: &str| u16::from_str_radix(s.strip_prefix("0x").unwrap_or(s), 16).ok();
+    Some(DeviceRef {
+        vid: hex(vid)?,
+        pid: hex(pid)?,
+    })
+}
+
 /// Percent-decoding, of what [`crate::query`] encodes.
 fn decode(text: &str) -> Option<String> {
     let bytes = text.as_bytes();
@@ -579,6 +954,7 @@ impl<H: Host> ServerHandler for Server<H> {
             ServerCapabilities::builder()
                 .enable_tools()
                 .enable_resources()
+                .enable_prompts()
                 .build(),
         )
         .with_server_info(
@@ -589,9 +965,11 @@ impl<H: Host> ServerHandler for Server<H> {
         .with_instructions(
             "Candeo drives keyboard and device lighting on this computer. These tools read \
              the devices, their layouts, the effects library, presets, automation rules and \
-             the installed effects API; none of them changes anything. Effects are TypeScript \
+             the installed effects API; check and preview an effect apart from any device; and \
+             add effects and presets to the library, never overwriting one. None of them changes \
+             the lighting: the person applies an effect in Candeo. Effects are TypeScript \
              modules written against `@candeo/effects-api`: read `candeo://effects-api/guide` \
-             first.",
+             first, then validate, preview and save.",
         )
     }
 
@@ -624,22 +1002,95 @@ impl<H: Host> ServerHandler for Server<H> {
     ) -> Result<CallToolResponse, ErrorData> {
         self.learn_name(&context);
         // An unknown tool is the one protocol error (§4.1).
-        if !tools().iter().any(|t| t.name == request.name) {
+        let Some(tool) = self.get_tool(&request.name) else {
             return Err(ErrorData::invalid_params(
                 format!("Unknown tool: {}", request.name),
                 None,
             ));
+        };
+        let reads = only_reads(&tool);
+        if reads {
+            tracing::debug!(connection = self.connection, tool = %tool.name, "assistant read");
         }
+        let done = if self.allowed() {
+            self.call(&request, &context.ct).await
+        } else {
+            Err(Failure::new("mcpTooManyCalls")
+                .with("max", CALLS_PER_SECOND)
+                .into())
+        };
+        if !reads {
+            self.audit(&tool.name, &request.arguments, done.as_ref().err());
+        }
+        Ok(done.unwrap_or_else(error_result).into())
+    }
+
+    async fn list_prompts(
+        &self,
+        _request: Option<PaginatedRequestParams>,
+        context: RequestContext<RoleServer>,
+    ) -> Result<ListPromptsResult, ErrorData> {
+        self.learn_name(&context);
+        Ok(ListPromptsResult::with_all_items(prompts())
+            .with_ttl_ms(API_TTL_MS)
+            .with_cache_scope(CacheScope::Private))
+    }
+
+    async fn get_prompt(
+        &self,
+        request: GetPromptRequestParams,
+        context: RequestContext<RoleServer>,
+    ) -> Result<GetPromptResponse, ErrorData> {
+        self.learn_name(&context);
         if !self.allowed() {
             let failure = Failure::new("mcpTooManyCalls").with("max", CALLS_PER_SECOND);
-            return Ok(error_result(&failure).into());
+            return Err(ErrorData::internal_error(failure.to_string(), None));
         }
-        tracing::debug!(connection = self.connection, tool = %request.name, "assistant read");
-        let result = match self.call(&request).await {
-            Ok(result) => result,
-            Err(failure) => error_result(&failure),
-        };
-        Ok(result.into())
+        if request.name != CREATE_EFFECT {
+            return Err(ErrorData::invalid_params(
+                format!("Unknown prompt: {}", request.name),
+                None,
+            ));
+        }
+        let invalid = |e: Failure| ErrorData::invalid_params(e.to_string(), None);
+        let input: CreateEffectInput = arguments(&request.arguments).map_err(invalid)?;
+        let device = input
+            .device
+            .filter(|d| !d.trim().is_empty())
+            .map(|d| {
+                parse_device(&d).ok_or_else(|| {
+                    ErrorData::invalid_params(format!("device is written 0x1532:0x0292: {d}"), None)
+                })
+            })
+            .transpose()?;
+        let layout = self
+            .read(move |d| d.layout(device))
+            .await
+            .map_err(invalid)?;
+        let attached = [
+            (GUIDE_URI.to_owned(), "text/markdown", API_GUIDE.to_owned()),
+            (
+                API_URI.to_owned(),
+                "text/x-typescript",
+                API_DECLARATION.to_owned(),
+            ),
+            (
+                device.map_or_else(|| DEFAULT_LAYOUT_URI.to_owned(), layout_uri),
+                "application/json",
+                layout.to_string(),
+            ),
+        ];
+        let mut messages = vec![PromptMessage::new_text(
+            Role::User,
+            create_effect_text(input.description.trim(), device),
+        )];
+        messages.extend(attached.map(|(uri, mime, text)| {
+            PromptMessage::new(
+                Role::User,
+                ContentBlock::resource(ResourceContents::text(text, uri).with_mime_type(mime)),
+            )
+        }));
+        Ok(GetPromptResult::new(messages).into())
     }
 
     async fn list_resources(
@@ -761,9 +1212,37 @@ mod tests {
         pid: 0x0292,
     };
 
-    /// Made-up answers: the reads' own logic is tested in `views`; here, what
-    /// crosses the protocol.
-    struct Fixture;
+    /// Made-up answers to the reads, whose own logic is tested in `views`: here,
+    /// what crosses the protocol. What is written goes to a real library, in a
+    /// folder of its own.
+    struct Fixture {
+        folder: tempfile::TempDir,
+        library: crate::storage::Store,
+        settings: Mutex<crate::storage::Settings>,
+    }
+
+    impl Fixture {
+        fn new() -> Arc<Self> {
+            let folder = tempfile::tempdir().unwrap();
+            let at = |part: &str| folder.path().join(part);
+            Arc::new(Self {
+                library: crate::storage::Store::new(
+                    &at("data"),
+                    &at("effects"),
+                    &at("config"),
+                    &at("cache"),
+                ),
+                settings: Mutex::default(),
+                folder,
+            })
+        }
+
+        /// What the person's folder holds of an effect.
+        fn file(&self, name: &str) -> Option<String> {
+            let path = self.folder.path().join("effects").join(name);
+            std::fs::read_to_string(path.with_extension("ts")).ok()
+        }
+    }
 
     fn effect(id: &str, kind: KindView) -> EffectView {
         EffectView {
@@ -783,7 +1262,7 @@ mod tests {
         }
     }
 
-    impl Reads for Fixture {
+    impl Domain for Fixture {
         fn devices(&self) -> Result<DevicesView, Failure> {
             Ok(DevicesView {
                 devices: vec![DeviceView {
@@ -827,12 +1306,12 @@ mod tests {
             }
         }
         fn effects(&self) -> Result<EffectsView, Failure> {
-            Ok(EffectsView {
-                effects: vec![
-                    effect("shipped:Rain", KindView::Builtin),
-                    effect("user:Starry night", KindView::User),
-                ],
-            })
+            let mut effects = vec![
+                effect("shipped:Rain", KindView::Builtin),
+                effect("user:Starry night", KindView::User),
+            ];
+            effects.extend(self.library.list_effects()?.into_iter().map(Into::into));
+            Ok(EffectsView { effects })
         }
         fn effect(&self, id: &str) -> Result<EffectSourceView, Failure> {
             let effect = self
@@ -846,10 +1325,11 @@ mod tests {
                 effect,
             })
         }
-        fn presets(&self, _effect: Option<&str>) -> Result<PresetsView, Failure> {
-            Ok(PresetsView {
-                presets: Vec::new(),
-            })
+        fn presets(&self, effect: Option<&str>) -> Result<PresetsView, Failure> {
+            Ok(super::super::views::presets_view(
+                &self.settings.lock().unwrap(),
+                effect,
+            ))
         }
         fn automations(&self) -> Result<AutomationsView, Failure> {
             Ok(AutomationsView {
@@ -870,14 +1350,52 @@ mod tests {
                 signals: Vec::new(),
             })
         }
+        fn target(
+            &self,
+            device: DeviceRef,
+            region: Option<&str>,
+        ) -> Result<&'static Layout, Failure> {
+            super::super::domain::lights(crate::find_layout(device)?, region)
+        }
+        fn save_effect(&self, name: &str, source: &str) -> Result<SavedEffectView, Failure> {
+            let key = crate::storage::EffectKey::user(name);
+            let hash = self.library.save_effect_source(&key, source, true)?;
+            let entry = self.library.compile_effect(&key, &hash)?;
+            Ok(super::super::domain::saved(entry, hash))
+        }
+        fn save_preset(
+            &self,
+            effect: &str,
+            name: &str,
+            values: &Map<String, Value>,
+            bindings: Bindings,
+        ) -> Result<PresetsView, Failure> {
+            self.settings
+                .lock()
+                .unwrap()
+                .save_preset(effect, name, values.clone(), bindings)?;
+            self.presets(Some(effect))
+        }
+        fn rename_preset(
+            &self,
+            effect: &str,
+            from: &str,
+            to: &str,
+        ) -> Result<PresetsView, Failure> {
+            self.settings
+                .lock()
+                .unwrap()
+                .rename_preset(effect, from, to)?;
+            self.presets(Some(effect))
+        }
     }
 
     impl Host for Fixture {
-        type Reads = Fixture;
+        type Domain = Fixture;
         async fn with<T, F>(&self, read: F) -> Result<T, Failure>
         where
             T: Send + 'static,
-            F: FnOnce(&Self::Reads) -> Result<T, Failure> + Send + 'static,
+            F: FnOnce(&Self::Domain) -> Result<T, Failure> + Send + 'static,
         {
             read(self)
         }
@@ -905,9 +1423,19 @@ mod tests {
         rmcp::service::RunningService<rmcp::RoleClient, Assistant>,
         Arc<Connections>,
     ) {
+        connect_to(Fixture::new(), version).await
+    }
+
+    async fn connect_to(
+        fixture: Arc<Fixture>,
+        version: ProtocolVersion,
+    ) -> (
+        rmcp::service::RunningService<rmcp::RoleClient, Assistant>,
+        Arc<Connections>,
+    ) {
         let connections = Arc::new(Connections::default());
         let id = connections.open();
-        let server = Server::new(Arc::new(Fixture), Arc::clone(&connections), id);
+        let server = Server::new(fixture, Arc::clone(&connections), id);
         let (server_end, client_end) = tokio::io::duplex(64 * 1024);
         tokio::spawn(async move {
             if let Ok(running) = server.serve(server_end).await {
@@ -941,13 +1469,21 @@ mod tests {
         }
     }
 
+    /// The error a refused call carries.
+    fn refused(result: &CallToolResult) -> Value {
+        assert_eq!(result.is_error, Some(true), "{result:?}");
+        serde_json::from_str(&text(result)).unwrap()
+    }
+
     #[test]
-    fn every_tool_reads_and_has_both_schemas() {
+    fn every_tool_says_what_it_does_and_has_both_schemas() {
         let tools = tools();
-        assert_eq!(tools.len(), 9);
+        assert_eq!(tools.len(), 14);
         for tool in &tools {
+            let writes = ["save_effect", "save_preset", "rename_preset"].contains(&&*tool.name);
             let annotations = tool.annotations.as_ref().unwrap();
-            assert_eq!(annotations.read_only_hint, Some(true), "{}", tool.name);
+            assert_eq!(annotations.read_only_hint, Some(!writes), "{}", tool.name);
+            assert_eq!(annotations.idempotent_hint, Some(!writes), "{}", tool.name);
             assert_eq!(annotations.destructive_hint, Some(false));
             assert_eq!(annotations.open_world_hint, Some(false));
             assert_eq!(tool.input_schema["type"], "object", "{}", tool.name);
@@ -1001,7 +1537,7 @@ mod tests {
         for version in [ProtocolVersion::V_2026_07_28, ProtocolVersion::V_2025_11_25] {
             let (client, connections) = connect(version.clone()).await;
             let listed = client.list_all_tools().await.unwrap();
-            assert_eq!(listed.len(), 9, "{version}");
+            assert_eq!(listed.len(), 14, "{version}");
 
             let devices = client
                 .call_tool(call("list_devices", serde_json::json!({})))
@@ -1260,6 +1796,27 @@ mod tests {
             ))
             .await
             .unwrap();
+        client
+            .call_tool(call(
+                "save_effect",
+                serde_json::json!({ "name": "Ebb", "source": TIDE }),
+            ))
+            .await
+            .unwrap();
+        client
+            .call_tool(call(
+                "save_effect",
+                serde_json::json!({ "name": "Ebb broken", "source": "throw 'a secret source'" }),
+            ))
+            .await
+            .unwrap();
+        client
+            .call_tool(call(
+                "save_preset",
+                serde_json::json!({ "effect": "user:Ebb", "name": "Ebb slow", "values": { "speed": 41.5 } }),
+            ))
+            .await
+            .unwrap();
         client.cancel().await.unwrap();
 
         // Other tests run meanwhile and log too: what MCP and its library wrote.
@@ -1272,12 +1829,42 @@ mod tests {
         assert!(log.contains("assistant read"), "{log}");
         assert!(log.contains("tool=get_effect"), "{log}");
         assert!(log.contains("assistant=\"test-assistant\""), "{log}");
+        // One line at `info` for each call that writes, done or refused; this
+        // test's own, by the names it gives.
+        let wrote: Vec<&str> = log
+            .lines()
+            .filter(|line| line.contains("assistant wrote") && line.contains("name=\"Ebb"))
+            .collect();
+        assert_eq!(wrote.len(), 3, "{log}");
+        for (line, says) in wrote.iter().zip([
+            ["tool=\"save_effect\"", "name=\"Ebb\"", "outcome=\"done\""],
+            [
+                "tool=\"save_effect\"",
+                "name=\"Ebb broken\"",
+                "outcome=\"effectInvalid\"",
+            ],
+            [
+                "effect=\"user:Ebb\"",
+                "name=\"Ebb slow\"",
+                "outcome=\"done\"",
+            ],
+        ]) {
+            assert!(line.contains("INFO"), "{line}");
+            assert!(line.contains("confirmed=\"not needed\""), "{line}");
+            assert!(line.contains("assistant=\"test-assistant\""), "{line}");
+            for says in says {
+                assert!(line.contains(says), "{says} not in {line}");
+            }
+        }
         for secret in [
             "// Rain",
             "// Starry night",
             "open-sesame",
             "a secret device",
             "Starry",
+            "a secret source",
+            "hsv(",
+            "41.5",
         ] {
             assert!(!log.contains(secret), "{secret} logged:\n{log}");
         }
@@ -1298,9 +1885,262 @@ mod tests {
             "get_layout",
             "list_effects",
             "get_effect",
+            "validate_effect",
+            "preview_effect",
+            "save_effect",
         ] {
             assert!(names.iter().any(|n| n == tool));
             assert!(API_GUIDE.contains(tool), "{tool} not in the guide");
+            assert!(
+                tool.starts_with("get_") || tool == "list_effects" || {
+                    create_effect_text("", None).contains(tool)
+                },
+                "{tool} not in the prompt"
+            );
         }
+    }
+
+    /// An assistant copies the guide's examples: each must work as it is.
+    #[test]
+    fn every_example_of_the_guide_works() {
+        let examples: Vec<&str> = API_GUIDE
+            .split("```ts\n")
+            .skip(1)
+            .map(|rest| rest.split("```").next().unwrap())
+            .collect();
+        assert!(!examples.is_empty());
+        for source in examples.into_iter().chain([example().as_str()]) {
+            let checked = authoring::validate(source, None);
+            assert!(checked.ok, "{:?}\n{source}", checked.diagnostics);
+        }
+    }
+
+    /// An effect moving across the keyboard.
+    const TIDE: &str = "import { defineEffect, hsv } from '@candeo/effects-api'
+
+export default defineEffect({
+  description: { en: 'A tide of blues', fr: 'Une marée de bleus' },
+  params: { speed: { kind: 'number', label: 'Speed', min: 0, max: 100, default: 60 } },
+  render({ layout, time, frame, params }) {
+    for (const key of layout.keys) {
+      frame.set(key, hsv(200 + 40 * Math.sin(time * params.speed / 20 + key.col), 1, 1))
+    }
+  },
+})
+";
+
+    /// What this phase is for, through the protocol and with no device: a
+    /// malformed effect, what is wrong with it, its correction, a look at it and
+    /// a save; then nothing it can call writes over what exists.
+    #[tokio::test]
+    async fn an_effect_is_corrected_looked_at_and_saved() {
+        let fixture = Fixture::new();
+        let (client, _) = connect_to(Arc::clone(&fixture), ProtocolVersion::V_2026_07_28).await;
+        let ask = |name: &'static str, arguments: Value| {
+            let client = &client;
+            async move { client.call_tool(call(name, arguments)).await.unwrap() }
+        };
+
+        let broken = TIDE.replace("key.col), 1, 1))", "key.col), 1, 1)");
+        let checked = ask("validate_effect", serde_json::json!({ "source": broken })).await;
+        let checked = checked.structured_content.unwrap();
+        assert_eq!(checked["ok"], false);
+        assert_eq!(checked["diagnostics"][0]["step"], "syntax");
+        assert_eq!(checked["diagnostics"][0]["line"], 9);
+
+        let refusal = ask(
+            "save_effect",
+            serde_json::json!({ "name": "Tide", "source": broken }),
+        )
+        .await;
+        let refusal = refused(&refusal);
+        assert_eq!(refusal["code"], "effectInvalid");
+        assert_eq!(refusal["diagnostics"], checked["diagnostics"]);
+        assert_eq!(fixture.file("Tide"), None);
+
+        let checked = ask("validate_effect", serde_json::json!({ "source": TIDE })).await;
+        let checked = checked.structured_content.unwrap();
+        assert_eq!(checked["ok"], true, "{checked}");
+        assert_eq!(
+            checked["declares"]["description"]["fr"],
+            "Une marée de bleus"
+        );
+        assert_eq!(checked["declares"]["params"]["speed"]["default"], 60);
+        assert_eq!(fixture.file("Tide"), None, "checking writes nothing");
+
+        let seen = ask("preview_effect", serde_json::json!({ "source": TIDE })).await;
+        let shown = seen.structured_content.clone().unwrap();
+        let times: Vec<u64> = shown["frames"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|f| f["time"].as_u64().unwrap())
+            .collect();
+        assert_eq!(times, [0, 250, 500, 1000, 2000]);
+        assert_eq!(shown["summary"]["lit"], 1.0);
+        assert!(shown["summary"]["changing"].as_f64().unwrap() > 0.9);
+        let ContentBlock::Image(image) = seen.content.last().unwrap() else {
+            panic!("no picture");
+        };
+        assert_eq!(image.mime_type, "image/png");
+        let png = base64::engine::general_purpose::STANDARD
+            .decode(&image.data)
+            .unwrap();
+        assert!(png.starts_with(b"\x89PNG"));
+
+        let saved = ask(
+            "save_effect",
+            serde_json::json!({ "name": "Tide", "source": TIDE }),
+        )
+        .await;
+        let saved = saved.structured_content.unwrap();
+        assert_eq!(saved["id"], "user:Tide");
+        assert_eq!(saved["state"], "ready");
+        assert_eq!(saved["diagnostics"], serde_json::json!([]));
+        assert_eq!(fixture.file("Tide").as_deref(), Some(TIDE));
+        let listed = ask("list_effects", serde_json::json!({ "kind": "user" })).await;
+        let listed = listed.structured_content.unwrap().to_string();
+        assert!(listed.contains("user:Tide"), "{listed}");
+
+        // Its name is taken from here on, in any case, asked to replace or not.
+        let other = TIDE.replace("200", "20");
+        for (arguments, code) in [
+            (
+                serde_json::json!({ "name": "tide", "source": other }),
+                "effectExists",
+            ),
+            (
+                serde_json::json!({ "name": "Tide", "source": other, "replace": true }),
+                "mcpReplaceRefused",
+            ),
+        ] {
+            assert_eq!(refused(&ask("save_effect", arguments).await)["code"], code);
+        }
+        assert_eq!(fixture.file("Tide").as_deref(), Some(TIDE));
+
+        let preset = |name: &str, speed: u32| serde_json::json!({ "effect": "user:Tide", "name": name, "values": { "speed": speed } });
+        let presets = ask("save_preset", preset("Slow", 10)).await;
+        assert_eq!(
+            presets.structured_content.unwrap()["presets"][0]["name"],
+            "Slow"
+        );
+        let mut again = preset("slow", 90);
+        assert_eq!(
+            refused(&ask("save_preset", again.clone()).await)["code"],
+            "presetExists"
+        );
+        again["replace"] = true.into();
+        assert_eq!(
+            refused(&ask("save_preset", again).await)["code"],
+            "mcpReplaceRefused"
+        );
+        let renamed = ask(
+            "rename_preset",
+            serde_json::json!({ "effect": "user:Tide", "from": "Slow", "to": "Calm" }),
+        )
+        .await;
+        let renamed = renamed.structured_content.unwrap();
+        assert_eq!(renamed["presets"][0]["name"], "Calm");
+        assert_eq!(renamed["presets"][0]["values"]["speed"], 10);
+        client.cancel().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_preview_takes_a_source_or_an_effect_and_a_region_its_device() {
+        let (client, _) = connect(ProtocolVersion::V_2026_07_28).await;
+        for arguments in [
+            serde_json::json!({}),
+            serde_json::json!({ "source": TIDE, "effect": "shipped:Rain" }),
+            serde_json::json!({ "source": TIDE, "region": "lid" }),
+            serde_json::json!({ "source": TIDE, "device": KEYBOARD, "region": "nowhere" }),
+        ] {
+            let result = client
+                .call_tool(call("preview_effect", arguments.clone()))
+                .await
+                .unwrap();
+            assert_eq!(
+                refused(&result)["code"],
+                "mcpInvalidArguments",
+                "{arguments}"
+            );
+        }
+        client.cancel().await.unwrap();
+    }
+
+    /// One run at a time on a connection, the next one after it; a call
+    /// cancelled while it waits never runs.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_connection_runs_one_effect_at_a_time() {
+        use std::sync::atomic::{AtomicU32, Ordering};
+        let connections = Arc::new(Connections::default());
+        let server = Arc::new(Server::new(Fixture::new(), connections, 1));
+        let (now, most) = (Arc::new(AtomicU32::new(0)), Arc::new(AtomicU32::new(0)));
+        let runs: Vec<_> = (0..3)
+            .map(|_| {
+                let (server, now, most) = (server.clone(), now.clone(), most.clone());
+                tokio::spawn(async move {
+                    let run = move |_: &CancellationToken| {
+                        most.fetch_max(now.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
+                        std::thread::sleep(Duration::from_millis(40));
+                        now.fetch_sub(1, Ordering::SeqCst);
+                    };
+                    server.apart(&CancellationToken::new(), run).await.unwrap();
+                })
+            })
+            .collect();
+        for run in runs {
+            run.await.unwrap();
+        }
+        assert_eq!(most.load(Ordering::SeqCst), 1);
+
+        let cancelled = CancellationToken::new();
+        cancelled.cancel();
+        let held = Arc::clone(&server.engine).lock_owned().await;
+        assert!(server.apart(&cancelled, |_| ()).await.is_err());
+        drop(held);
+    }
+
+    #[tokio::test]
+    async fn the_prompt_brings_the_guide_the_api_and_the_layout() {
+        let (client, _) = connect(ProtocolVersion::V_2026_07_28).await;
+        let listed = client.list_all_prompts().await.unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].name, "create_effect");
+        let get = |arguments: Value| {
+            let mut request = GetPromptRequestParams::new("create_effect");
+            request.arguments = arguments.as_object().cloned();
+            client.get_prompt(request)
+        };
+        for (arguments, layout) in [
+            (
+                serde_json::json!({ "description": "A lighthouse sweeping" }),
+                DEFAULT_LAYOUT_URI,
+            ),
+            (
+                serde_json::json!({ "description": "A lighthouse sweeping", "device": "0x1532:0x0292" }),
+                "candeo://devices/1532-0292/layout",
+            ),
+        ] {
+            let prompt = get(arguments).await.unwrap();
+            let ContentBlock::Text(asked) = &prompt.messages[0].content else {
+                panic!("not text");
+            };
+            assert!(asked.text.contains("A lighthouse sweeping"));
+            let attached: Vec<&str> = prompt.messages[1..]
+                .iter()
+                .map(|m| match &m.content {
+                    ContentBlock::Resource(r) => match &r.resource {
+                        ResourceContents::TextResourceContents { uri, .. } => uri.as_str(),
+                        other => panic!("{other:?}"),
+                    },
+                    other => panic!("{other:?}"),
+                })
+                .collect();
+            assert_eq!(attached, [GUIDE_URI, API_URI, layout]);
+        }
+        assert!(get(serde_json::json!({})).await.is_err());
+        let nowhere = serde_json::json!({ "description": "x", "device": "keyboard" });
+        assert!(get(nowhere).await.is_err());
+        client.cancel().await.unwrap();
     }
 }

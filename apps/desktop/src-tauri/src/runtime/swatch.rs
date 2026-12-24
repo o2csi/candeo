@@ -115,6 +115,21 @@ pub fn sample(js: &str, layout: &'static Layout) -> Swatch {
     swatch
 }
 
+/// The swatch of frames already rendered, each its time and its bytes: the first
+/// one, the last one and those evenly between, a band each as [`sample`] does.
+pub(crate) fn of_frames(frames: &[(u32, Vec<u8>)], layout: &'static Layout) -> Swatch {
+    let taken = SAMPLES.min(frames.len());
+    bands(layout)
+        .iter()
+        .take(taken)
+        .enumerate()
+        .map(|(i, band)| {
+            let at = i * (frames.len() - 1) / (taken - 1).max(1);
+            hex(average(&frames[at].1, band))
+        })
+        .collect()
+}
+
 /// The parameters to sample with: **the default values** declared by the effect
 /// itself.
 ///
@@ -214,7 +229,7 @@ fn average(bytes: &[u8], band: &[u16]) -> [u8; 3] {
     ]
 }
 
-fn hex([r, g, b]: [u8; 3]) -> String {
+pub(crate) fn hex([r, g, b]: [u8; 3]) -> String {
     format!("#{r:02x}{g:02x}{b:02x}")
 }
 

@@ -1,25 +1,30 @@
 //! The MCP server (#359): assistants on this computer read Candeo's devices,
-//! layouts, effects, presets, rules and the installed effects API
-//! (`docs/design/mcp-server.md`, phase 1, #384). Nothing it offers changes
-//! anything yet.
+//! layouts, effects, presets, rules and the installed effects API, and write
+//! effects: check, preview, and add to the library
+//! (`docs/design/mcp-server.md`, phases 1 and 2). Nothing it offers changes the
+//! lighting, or overwrites what the person has.
 //!
 //! - [`pipe`]: the local pipe only the signed-in user can open.
 //! - [`relay`]: `candeo --mcp`, the bridge an assistant starts.
-//! - [`server`]: the tools and resources, over rmcp; [`views`], what they
-//!   return; [`domain`], the reads on the main thread.
+//! - [`server`]: the tools, resources and prompt, over rmcp; [`views`], what
+//!   they return; [`domain`], the calls on the main thread.
+//! - [`authoring`]: checking and previewing an effect; [`sheet`], the picture.
 //! - This module ties them to the application: the pipe follows the setting,
 //!   off by default, and the connections are counted for Settings.
 //!
 //! # The log
 //!
-//! Connections and disconnections at `info`, reads at `debug`, each naming the
-//! connection by its number and the assistant by the name it gives: never the
-//! pipe's name or path, an argument, a source or a value.
+//! Connections, disconnections and every call that writes at `info`, reads,
+//! checks and previews at `debug`, each naming the connection by its number and
+//! the assistant by the name it gives. A call that writes also names the effect
+//! or preset: never the pipe's name or path, a source or a value.
 
+pub(crate) mod authoring;
 pub(crate) mod domain;
 pub(crate) mod pipe;
 pub mod relay;
 pub(crate) mod server;
+pub(crate) mod sheet;
 pub(crate) mod views;
 
 use std::collections::BTreeMap;
@@ -40,6 +45,10 @@ use server::{Host, Server, MAX_MESSAGE};
 /// Emitted when MCP is turned on or off and when an assistant connects,
 /// names itself or leaves: Settings follows without polling.
 pub const CHANGED: &str = "candeo://mcp-changed";
+
+/// Emitted when an assistant adds to the library, with what changed, `effects`
+/// or `presets`: the gallery shows it without a refresh.
+pub const LIBRARY_CHANGED: &str = "candeo://library-changed";
 
 /// MCP as `settings.json` keeps it, absent until someone turns it on.
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -115,6 +124,12 @@ impl Connections {
             "assistant disconnected"
         );
         self.changed();
+    }
+
+    /// The name one connection's assistant gave; empty if none yet.
+    pub(crate) fn name_of(&self, id: u64) -> String {
+        let live = self.live.lock().unwrap();
+        live.get(&id).cloned().flatten().unwrap_or_default()
     }
 
     /// The names of the assistants connected, in the order they came; empty for
@@ -373,10 +388,12 @@ mod tests {
     #[test]
     fn the_event_has_the_same_name_on_both_sides() {
         let ts = include_str!("../../../src/api/candeo.ts");
-        assert!(
-            ts.contains(CHANGED),
-            "\"{CHANGED}\" not found in src/api/candeo.ts"
-        );
+        for event in [CHANGED, LIBRARY_CHANGED] {
+            assert!(
+                ts.contains(event),
+                "\"{event}\" not found in src/api/candeo.ts"
+            );
+        }
     }
 
     /// A settings file written before MCP existed reads as MCP off, and one
@@ -447,7 +464,9 @@ mod tests {
     struct Nothing;
 
     #[cfg(windows)]
-    impl server::Reads for Nothing {
+    use crate::failure::Failure;
+
+    impl server::Domain for Nothing {
         fn devices(&self) -> Result<views::DevicesView, crate::failure::Failure> {
             Err(crate::failure::Failure::unexpected("unused"))
         }
@@ -478,15 +497,37 @@ mod tests {
         fn signals(&self) -> Result<views::SignalsView, crate::failure::Failure> {
             Err(crate::failure::Failure::unexpected("unused"))
         }
+        fn target(
+            &self,
+            _: crate::DeviceRef,
+            _: Option<&str>,
+        ) -> Result<&'static candeo_device::Layout, Failure> {
+            unreachable!()
+        }
+        fn save_effect(&self, _: &str, _: &str) -> Result<views::SavedEffectView, Failure> {
+            unreachable!()
+        }
+        fn save_preset(
+            &self,
+            _: &str,
+            _: &str,
+            _: &serde_json::Map<String, serde_json::Value>,
+            _: crate::runtime::Bindings,
+        ) -> Result<views::PresetsView, Failure> {
+            unreachable!()
+        }
+        fn rename_preset(&self, _: &str, _: &str, _: &str) -> Result<views::PresetsView, Failure> {
+            unreachable!()
+        }
     }
 
     #[cfg(windows)]
     impl Host for Nothing {
-        type Reads = Nothing;
+        type Domain = Nothing;
         async fn with<T, F>(&self, read: F) -> Result<T, crate::failure::Failure>
         where
             T: Send + 'static,
-            F: FnOnce(&Self::Reads) -> Result<T, crate::failure::Failure> + Send + 'static,
+            F: FnOnce(&Self::Domain) -> Result<T, crate::failure::Failure> + Send + 'static,
         {
             read(self)
         }
@@ -568,7 +609,7 @@ mod tests {
                 .serve_with_lifecycle(pipe, lifecycle)
                 .await
                 .unwrap();
-            assert_eq!(client.list_all_tools().await.unwrap().len(), 9);
+            assert_eq!(client.list_all_tools().await.unwrap().len(), 14);
             assert_eq!(connections.names(), ["Pipe test"]);
             client.cancel().await.unwrap();
             for _ in 0..100 {

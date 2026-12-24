@@ -116,6 +116,7 @@ mod equivalence;
 pub mod overlays;
 pub mod presses;
 pub mod swatch;
+pub(crate) mod workbench;
 
 use composition::{Drawn, LayerStart, Look, Refusal, StackStart};
 use presses::Presses;
@@ -2514,7 +2515,7 @@ impl Part {
             _ => {}
         }
         if follows_system {
-            bound = with_levels(&bound, system_bound(&bindings, &inputs.system));
+            bound = with_levels(&bound, system_bound(&bindings, |s| inputs.system.level(s)));
         }
         let heard = if self.reads_audio {
             inputs.sound.latest()
@@ -3643,7 +3644,7 @@ fn layout_json(l: &'static Layout) -> String {
 
 /// A layout's keys, row by row: the order of `layout.keys` for effects. The
 /// positions presses are given as ([`presses::positions`]) depend on it.
-fn keys_in_order(
+pub(crate) fn keys_in_order(
     l: &'static Layout,
 ) -> impl Iterator<Item = (u8, u8, &'static candeo_device::Key)> {
     (0..l.rows)
@@ -4429,12 +4430,12 @@ pub(crate) fn is_source(source: &str) -> bool {
 /// one following an absent signal does.
 fn system_bound(
     bindings: &Bindings,
-    system: &crate::system::System,
+    level: impl Fn(crate::system::Source) -> Option<f32>,
 ) -> serde_json::Map<String, serde_json::Value> {
     bindings
         .iter()
         .filter_map(|(param, source)| {
-            let level = system.level(crate::system::Source::parse(source)?)?;
+            let level = level(crate::system::Source::parse(source)?)?;
             let value = (f64::from(level) * 1000.0).round() / 1000.0;
             Some((param.clone(), serde_json::json!({ "system": value })))
         })
@@ -9182,7 +9183,7 @@ mod signal_tests {
     fn a_system_source_not_read_leaves_the_setting_as_set() {
         let bindings: Bindings = [("speed".to_string(), "system:cpu".to_string())].into();
         let system = crate::system::System::default();
-        assert!(system_bound(&bindings, &system).is_empty());
+        assert!(system_bound(&bindings, |s| system.level(s)).is_empty());
     }
 
     /// The loop turns a sound binding into its value, beside the signals'.

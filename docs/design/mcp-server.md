@@ -1,7 +1,8 @@
 # The MCP server: decisions and plan
 
-> **Status: decided. Phase 1 implemented ([#384](https://github.com/o2csi/candeo/issues/384)),
-> the others not.** This note answers the
+> **Status: decided. Phases 1 and 2 implemented
+> ([#384](https://github.com/o2csi/candeo/issues/384),
+> [#385](https://github.com/o2csi/candeo/issues/385)), the others not.** This note answers the
 > questions of [`mcp-architecture.md`](mcp-architecture.md) §6 for
 > [#359](https://github.com/o2csi/candeo/issues/359): where the server runs, how
 > assistants reach it, what the person confirms, and which tools, resources and
@@ -623,7 +624,8 @@ Diagnostic = {
   message: string                   // English
 }
 
-ToolError = { code: string, params: Record<string, string>, message: string }
+ToolError = { code: string, params: Record<string, string>, message: string,
+              diagnostics?: Diagnostic[] }
 ```
 
 ### 4.2 Reading: no confirmation
@@ -712,8 +714,12 @@ All are read-only and idempotent.
   sets the frames side by side, each captioned with its time, at most 1 200
   pixels wide. It is a PNG, through the `png` crate already in the tree.
 - **Bounded**: 120 times and 60 s of effect time at most; the engine's load,
-  frame and memory budgets; one preview at a time per connection; stopped when
-  the assistant cancels the call.
+  frame and memory budgets; one check or preview at a time per connection, the
+  next one waiting; stopped between two frames when the assistant cancels the
+  call.
+- **On lights it is for.** Without a device, an effect that is not for the default
+  layout runs on the first known one it is for: an effect for a ring says nothing
+  on a keyboard. The answer names the device.
 
 ## 6. Resources
 
@@ -863,9 +869,10 @@ overwrite nothing. Phase 5 can follow phase 3 or 4: it adds no tool.
 - **Whether assistants keep a tool call open for two minutes** while the window
   waits. Claude Code's default tool timeout is about 28 hours; the others were
   not checked.
-- **rmcp 3.9.0 against these needs**: serving over a pipe, both revisions on
-  that one transport, an `InputRequiredResult` from a tool, elicitation during a
-  call for 2025-11-25 clients. Read in its documentation, not built.
+- **rmcp against these needs**: an `InputRequiredResult` from a tool, and
+  elicitation during a call for 2025-11-25 clients. Read in its documentation,
+  not built. Serving over a pipe and both revisions on that one transport are
+  tested since phase 1.
 - **The named pipe's DACL and name inside the MSIX**, and the Unix socket on
   macOS.
 - **Whether a model makes good use of the contact sheet**: measured in phase 2.

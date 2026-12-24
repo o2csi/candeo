@@ -2742,20 +2742,7 @@ fn library_entry(
         hash: Some(hash),
         modified,
         swatch,
-        manifest: Manifest {
-            name: key.name,
-            description: declared.description,
-            params: declared.params,
-            api_version: declared.api_version,
-            reads_keys: declared.reads_keys,
-            reads_clock: declared.reads_clock,
-            reads_signals: declared.reads_signals,
-            reads_audio: declared.reads_audio,
-            reads_system: declared.reads_system,
-            game: declared.game,
-            kinds: declared.kinds,
-            requires: declared.requires,
-        },
+        manifest: declared.into_manifest(key.name),
     }
 }
 
@@ -2896,6 +2883,29 @@ impl Declared {
             requires: Vec::new(),
         }
     }
+
+    fn into_manifest(self, name: String) -> Manifest {
+        Manifest {
+            name,
+            description: self.description,
+            params: self.params,
+            api_version: self.api_version,
+            reads_keys: self.reads_keys,
+            reads_clock: self.reads_clock,
+            reads_signals: self.reads_signals,
+            reads_audio: self.reads_audio,
+            reads_system: self.reads_system,
+            game: self.game,
+            kinds: self.kinds,
+            requires: self.requires,
+        }
+    }
+}
+
+/// The manifest of a module that is in no file yet, so with no name, or why the
+/// library would refuse it.
+pub(crate) fn manifest_of(raw: &str) -> Result<Manifest, String> {
+    declared_fields(raw).map(|declared| declared.into_manifest(String::new()))
 }
 
 /// The fields of a declared manifest the library keeps, and the API version check.

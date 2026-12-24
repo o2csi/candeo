@@ -4,9 +4,11 @@ An assistant that speaks the Model Context Protocol — Claude Desktop, Claude
 Code, Codex, GitHub Copilot, VS Code, Visual Studio, Cursor — can read Candeo:
 the devices and what runs on them, their layouts, the effects library, presets,
 automation rules, the names of the signals held, and the installed effects API.
-**In this version it changes nothing**: no tool applies, saves or deletes
-anything. Why it is shaped this way is [`mcp-server.md`](../design/mcp-server.md);
-this is phase 1 of its §9.
+It can also write an effect with you: check its source, preview it without
+touching a device, and add it to the library. **It never changes the lighting,
+and never replaces or deletes anything**: applying an effect is your gesture, in
+Candeo. Why it is shaped this way is
+[`mcp-server.md`](../design/mcp-server.md); this is phases 1 and 2 of its §9.
 
 ## Turning it on
 
@@ -80,16 +82,20 @@ closes.
 
 Candeo implements MCP **2026-07-28**, and answers clients still on an earlier
 revision through the `initialize` handshake. The server is named `candeo`. It
-offers tools and resources; no prompts yet, and no subscriptions.
+offers tools, resources and one prompt, and no subscriptions.
 
 **Bounds**: 20 calls a second per connection, beyond which a call is refused
-with `mcpTooManyCalls`; messages of 4 MiB at most.
+with `mcpTooManyCalls`; messages of 4 MiB at most; one check or preview at a time
+per connection, the next one waiting for it.
 
 ## Tools
 
-Every tool reads, and says so in its annotations (`readOnlyHint`, not
-destructive, idempotent, `openWorldHint: false`). Each has an input and an
-output schema, and returns `structuredContent` with the same JSON as text.
+Each tool has an input and an output schema, and returns `structuredContent` with
+the same JSON as text. Its annotations say what it does: all have
+`openWorldHint: false` and `destructiveHint: false`, and all but the three that
+write have `readOnlyHint` and `idempotentHint`.
+
+### Reading
 
 | Tool | Input | What it gives |
 |---|---|---|
@@ -103,6 +109,46 @@ output schema, and returns `structuredContent` with the same JSON as text.
 | `check_automation` | `rule` | whether the rule would be accepted, its next three starts for a cron rule, in local time, and the devices it names that Candeo does not know; nothing is saved |
 | `list_signals` | | whether signals are received, and each signal held, by name, with the milliseconds it has left |
 
+### Writing an effect
+
+None of these reads the keyboard, the sound, the signals or the computer, or
+lights anything.
+
+| Tool | Input | What it gives |
+|---|---|---|
+| `validate_effect` | `source`, `device?` | `ok`, `diagnostics`, and once the module loads, what it `declares`: description, settings, `apiVersion`, inputs, the lights it suits, what it requires. The source is compiled, loaded and rendered for a few frames, a key pressed and a beat among them. Nothing is written |
+| `preview_effect` | `source`, or `effect`, an id; `device?`, `region?`; `params?` and `bindings?`; `times?`, in ms; `inputs?`; `image?`: `sheet` or `none` | `frames`, for each instant one `#rrggbb` per light in the order `get_layout` lists them; `summary`, a few of its colours, the share of lights lit and the share changing from one frame to the next; `diagnostics`; and a PNG of the frames side by side, each with its time |
+
+- **A diagnostic** is `{ "step": "render", "line": 9, "column": 14, "message": "…" }`.
+  `step` is `size`, `syntax`, `unsupported`, `import`, `load` or `render`; the
+  line and column count from 1 in the TypeScript, in UTF-16 units, and are absent
+  when the problem has no place there. Types are not checked.
+- **Without a `device`**, the effect runs on the default layout, or on a known
+  device it is for when it is not for a keyboard: `device`, in a preview's
+  answer, says which.
+- **`bindings`** name what a setting follows: `signal:<name>`; `sound:volume`,
+  `beat`, `bass`, `mids`, `highs` or `tone`; `system:cpu`, `memory`, `gpu`,
+  `cpuTemp`, `gpuTemp` or `cpuPower`. Its value comes from `inputs`.
+- **`times`**: 0, 250, 500, 1000 and 2000 by default, 120 at most, up to 60 000.
+  An instant whose render fails is left out and has its diagnostic.
+- **`inputs`** are made up: `presses` (`{ "light": 12, "time": 500 }`, the light
+  by its index), `clock` (`2026-01-01T12:00:00`, local, the default), `signals`
+  by name, `sound` (`level`, `peak`, 16 `bands`, `beats` in ms) and `system`
+  (`cpu`, `memory` and `gpu` from 0 to 1, `cpuCelsius`, `gpuCelsius`,
+  `cpuWatts`).
+
+### Adding to the library
+
+| Tool | Input | What it gives |
+|---|---|---|
+| `save_effect` | `name`, `source` | adds an effect: its `id`, `hash`, `state`, and what still goes wrong when it renders. A source that does not load is refused with `effectInvalid` and its `diagnostics` |
+| `save_preset` | `effect`, `name`, `values?`, `bindings?` | adds a preset: the effect's presets. A setting not given takes its default |
+| `rename_preset` | `effect`, `from`, `to` | the effect's presets |
+
+A name already taken is refused (`effectExists`, `presetExists`). Both saving
+tools have a `replace` argument, refused in this version with
+`mcpReplaceRefused`. Candeo's window shows what was added at once.
+
 A device is written `{ "vid": 5426, "pid": 658 }`, as everywhere in Candeo. An
 effect's id is `shipped:<name>` or `user:<name>`.
 
@@ -114,7 +160,8 @@ effect's id is `shipped:<name>` or `user:<name>`.
 ```
 
 `code` is the error's code in Candeo (`errors.<code>` in its catalogs), and
-`message` its English text, for the model to correct its call. Only an unknown
+`message` its English text, for the model to correct its call; `diagnostics` is
+there when a source is what was refused. Only an unknown
 tool or a malformed request is a JSON-RPC error.
 
 ## Resources
@@ -133,6 +180,13 @@ Every resource is listed, one per effect and per known device. Each is cached
 privately; the API's three for a day, since they change only with Candeo, the
 others not at all.
 
+## The prompt
+
+`create_effect` starts an effect from a `description`, for a `device` if one is
+given (`0x1532:0x0292`). It brings the guide, the API and the layout, and asks
+the assistant to write the effect, check it, look at it, correct it, save it
+under a new name, and tell you it is ready to apply.
+
 ## What it never hands out
 
 - **Signal values.** [`PRIVACY.md`](../../PRIVACY.md) promises they are sent
@@ -149,5 +203,8 @@ others not at all.
 
 Candeo's log names each connection by its number and the assistant by the name
 it gives: `assistant connected`, `assistant named itself`, `assistant
-disconnected` at `info`, each read at `debug`. Never the pipe's name or path, an
-argument, a source or a value; the MCP library itself logs only errors.
+disconnected` at `info`. Each call that writes is one more line at `info`,
+`assistant wrote`: the tool, the effect and the name given, how it was confirmed
+(`not needed` in this version), and `done` or the code it was refused with. Reads,
+checks and previews are at `debug`. Never the pipe's name or path, a source or a
+value; the MCP library itself logs only errors.

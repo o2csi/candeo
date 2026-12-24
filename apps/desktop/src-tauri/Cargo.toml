@@ -104,6 +104,10 @@ schemars = "1"
 # stdio to the pipe on a runtime of its own.
 tokio = { version = "1", features = ["io-std", "io-util", "macros", "net", "rt", "sync", "time"] }
 tokio-util = "0.7"
+# A preview's contact sheet (`src/mcp/sheet.rs`), and the text a tool's picture
+# travels as. Both already in the tree, through Tauri and rmcp.
+png = "0.18"
+base64 = "0.23"
 
 # Key names in the active keyboard layout (`GetKeyNameTextW`, `src/keys.rs`), key
 # presses through Raw Input (`src/runtime/presses.rs`) and the display language

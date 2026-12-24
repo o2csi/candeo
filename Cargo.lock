@@ -452,6 +452,7 @@ dependencies = [
 name = "candeo-desktop"
 version = "0.23.1"
 dependencies = [
+ "base64 0.23.1",
  "candeo-compiler",
  "candeo-device",
  "candeo-openrgb",
@@ -464,6 +465,7 @@ dependencies = [
  "if-addrs",
  "jsonschema",
  "libc",
+ "png 0.18.1",
  "rmcp",
  "rquickjs",
  "schemars 1.2.3",

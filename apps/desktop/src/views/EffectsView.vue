@@ -98,6 +98,7 @@ import {
   getSettings,
   getSignalsApi,
   listSignals,
+  onLibraryChanged,
   onSignalsChanged,
   resumeDevice,
   startEffect,
@@ -2813,6 +2814,7 @@ let statusTimer = 0
 /** False once destroyed: opening chains round trips to Rust. */
 let alive = true
 let unlistenSignals: UnlistenFn | null = null
+let unlistenLibrary: UnlistenFn | null = null
 
 onMounted(async () => {
   void getDefaultLayout().then((l) => {
@@ -2830,6 +2832,15 @@ onMounted(async () => {
   void onSignalsChanged(() => void readSignals())
     .then((stop) => {
       if (alive) unlistenSignals = stop
+      else stop()
+    })
+    .catch(() => null)
+  // An effect an assistant saved shows without a refresh.
+  void onLibraryChanged((part) => {
+    if (part === 'effects') void readLibrary().catch((e: unknown) => (listError.value = e))
+  })
+    .then((stop) => {
+      if (alive) unlistenLibrary = stop
       else stop()
     })
     .catch(() => null)
@@ -2864,6 +2875,7 @@ onBeforeUnmount(() => {
   alive = false
   window.clearInterval(statusTimer)
   unlistenSignals?.()
+  unlistenLibrary?.()
   // A slider's last movement must not depend on someone having stayed on the
   // screen for the write's idle delay.
   flushParams()

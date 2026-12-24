@@ -36,11 +36,26 @@ pub const API_MODULE: &str = "@candeo/effects-api";
 /// stack its thread reserves (`stack_for`).
 pub const MAX_SOURCE_BYTES: usize = 1024 * 1024;
 
+/// Which check found a problem.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Step {
+    /// The source is over [`MAX_SOURCE_BYTES`].
+    Size,
+    /// It does not parse, or breaks a rule a module is checked against before
+    /// it runs.
+    Syntax,
+    /// It parses, and holds something the engine cannot run.
+    Unsupported,
+    /// It imports what the engine cannot resolve.
+    Import,
+}
+
 /// A problem where its author finds it: 1-based line and column, the column
 /// counted in UTF-16 code units as TypeScript and Monaco count it. The message
 /// is in English, like TypeScript's: it is read by the effect's author.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Diagnostic {
+    pub step: Step,
     pub line: u32,
     pub column: u32,
     pub message: String,
@@ -65,6 +80,19 @@ pub struct Compiled {
     /// A source map (version 3, as JSON) from `js` back to the source: what
     /// brings a runtime error's position back to the line its author wrote.
     pub source_map: String,
+}
+
+impl Compiled {
+    /// Where the source wrote what stands at `line` and `column` of
+    /// [`Compiled::js`], all four from 1. `None` when nothing in the source did:
+    /// code the compiler added.
+    pub fn original(&self, line: u32, column: u32) -> Option<(u32, u32)> {
+        let map = oxc_sourcemap::SourceMap::from_json_string(&self.source_map).ok()?;
+        let table = map.generate_lookup_table();
+        let token = map.lookup_token(&table, line.checked_sub(1)?, column.checked_sub(1)?)?;
+        token.get_source_id()?;
+        Some((token.get_src_line() + 1, token.get_src_col() + 1))
+    }
 }
 
 /// What the effects API exports: the names an effect may import from
@@ -98,6 +126,7 @@ impl Api {
 pub fn compile(source: &str, api: &Api) -> Result<Compiled, Vec<Diagnostic>> {
     if source.len() > MAX_SOURCE_BYTES {
         return Err(vec![Diagnostic {
+            step: Step::Size,
             line: 1,
             column: 1,
             message: format!(
@@ -124,12 +153,14 @@ pub fn compile(source: &str, api: &Api) -> Result<Compiled, Vec<Diagnostic>> {
             // does not compile, the application goes on.
             Ok(handle) => handle.join().unwrap_or_else(|_| {
                 Err(vec![Diagnostic {
+                    step: Step::Unsupported,
                     line: 1,
                     column: 1,
                     message: "the compiler failed on this file".into(),
                 }])
             }),
             Err(e) => Err(vec![Diagnostic {
+                step: Step::Unsupported,
                 line: 1,
                 column: 1,
                 message: format!("the compiler could not start: {e}"),
@@ -181,6 +212,7 @@ mod tests {
         let source = "(".repeat(MAX_SOURCE_BYTES + 1);
         let errors = compile(&source, &api()).unwrap_err();
         assert_eq!(errors.len(), 1);
+        assert_eq!(errors[0].step, Step::Size);
         assert_eq!((errors[0].line, errors[0].column), (1, 1));
         assert!(errors[0].message.contains("at most 1048576"), "{errors:?}");
     }

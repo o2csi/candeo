@@ -2,7 +2,7 @@
 //! problem is reported. Positions are those `docs/design/headless-transpile-poc.md`
 //! §2 measured, on the same cases.
 
-use candeo_compiler::{compile, Api, Compiled, Diagnostic};
+use candeo_compiler::{compile, Api, Compiled, Diagnostic, Step};
 
 /// The names `api.js` exports that these cases use.
 fn api() -> Api {
@@ -352,4 +352,33 @@ fn every_problem_is_returned_in_source_order() {
         errors[0].to_string(),
         format!("line 1, column 15: {}", errors[0].message)
     );
+}
+
+/// Each problem says which check found it: an assistant correcting an effect is
+/// told an import from a typing error.
+#[test]
+fn each_problem_names_the_check_that_found_it() {
+    for (source, step) in [
+        ("export default { render( {} }", Step::Syntax),
+        ("let a = 1\nlet a = 2\n", Step::Syntax),
+        ("import fs = require('fs')\n", Step::Unsupported),
+        ("class A { accessor x = 1 }\n", Step::Unsupported),
+        ("import _ from 'lodash'\n_()\n", Step::Import),
+        (
+            "import { nope } from '@candeo/effects-api'\nnope()\n",
+            Step::Import,
+        ),
+    ] {
+        assert_eq!(refused(source)[0].step, step, "{source}");
+    }
+}
+
+#[test]
+fn a_position_in_the_output_is_brought_back_to_the_source() {
+    let out = compiled("interface Gone { a: 1 }\n\nconst a = 1\nthrow a\n");
+    let line = out.js.lines().position(|l| l.contains("throw")).unwrap() as u32 + 1;
+    assert_eq!(line, 2, "{}", out.js);
+    assert_eq!(out.original(line, 1), Some((4, 1)));
+    assert_eq!(out.original(99, 1), None);
+    assert_eq!(out.original(0, 0), None);
 }

@@ -647,7 +647,9 @@
     "deviceWrite": "Cannot write to this device: {detail}",
     "deviceClosed": "Device closed after too many refused writes: reconnect it from Devices, and power the machine off and on if it keeps refusing.",
     "mcpInvalidArguments": "The arguments do not fit the tool: {detail}",
-    "mcpTooManyCalls": "Too many calls: at most {max} a second."
+    "mcpTooManyCalls": "Too many calls: at most {max} a second.",
+    "mcpReplaceRefused": "“{name}” was not saved: an assistant cannot replace what exists, only add under another name.",
+    "effectInvalid": "“{name}” was not saved: it does not load. Correct what its diagnostics say."
   },
   "settings": {
     "title": "Settings",
@@ -736,7 +738,7 @@
     "assistants": {
       "title": "Assistants",
       "allow": "Let assistants use Candeo",
-      "allowDetail": "Assistants on this computer that speak MCP, such as Claude or Cursor, read the devices, layouts, effects, presets and rules. They change nothing.",
+      "allowDetail": "Assistants on this computer that speak MCP, such as Claude or Cursor, read the devices, layouts, effects, presets and rules, and add effects and presets. They never replace yours, and never change the lighting.",
       "none": "No assistant connected.",
       "connected": "Connected now",
       "unnamed": "An assistant that gave no name",
