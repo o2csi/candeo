@@ -1,2 +1,2 @@
-en: The window title shows Candeo's version.
-fr: Le titre de la fenêtre affiche la version de Candeo.
+en: The version you are using shows at the top of the window.
+fr: La version que vous utilisez s'affiche en haut de la fenêtre.

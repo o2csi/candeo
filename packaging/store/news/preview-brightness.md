@@ -1,2 +1,2 @@
-en: The preview shows dark colors as bright as they look on your keyboard.
-fr: L'aperçu montre les couleurs sombres aussi lumineuses que sur votre clavier.
+en: The preview is closer to what you see on your keyboard, dark colors above all.
+fr: L'aperçu est plus proche de ce que vous voyez sur votre clavier, surtout pour les couleurs sombres.

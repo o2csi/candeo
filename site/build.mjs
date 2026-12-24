@@ -510,9 +510,9 @@ cpSync(join(here, 'assets'), join(out, 'assets'), { recursive: true })
 // screen, not two that age apart.
 const SHOTS = join(root, 'packaging/store/screenshots/en-us')
 for (const [shot, name] of [
-  ['03-regions.png', 'regions.png'],
-  ['04-automations.png', 'rules.png'],
-  ['07-editor.png', 'editor-store.png'],
+  ['04-regions.png', 'regions.png'],
+  ['05-automations.png', 'rules.png'],
+  ['08-editor.png', 'editor-store.png'],
 ]) {
   cpSync(join(SHOTS, shot), join(out, 'assets', name))
 }

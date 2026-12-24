@@ -1,2 +1,2 @@
-en: Assistants, in Settings: let Claude, Codex, GitHub Copilot, Cursor or VS Code on this computer read your devices, effects and rules through MCP, to help you write an effect. They change nothing, and it is off until you turn it on.
-fr: Assistants, dans Réglages : laissez Claude, Codex, GitHub Copilot, Cursor ou VS Code sur cet ordinateur lire vos périphériques, vos effets et vos règles par MCP, pour vous aider à écrire un effet. Ils ne changent rien, et c'est désactivé tant que vous ne l'activez pas.
+en: Want to create an effect? Your AI assistant (Claude, Codex, GitHub Copilot, Cursor or VS Code) can now see your keyboard and your effects to help you. Turn it on in Settings; it can't change anything.
+fr: Envie de créer un effet ? Votre assistant IA (Claude, Codex, GitHub Copilot, Cursor ou VS Code) peut maintenant voir votre clavier et vos effets pour vous aider. À activer dans Réglages ; il ne peut rien modifier.

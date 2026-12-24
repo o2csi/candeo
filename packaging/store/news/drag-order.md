@@ -1,2 +1,2 @@
-en: Dragging a rule by its grip changes the order, as its arrows do.
-fr: Faire glisser une règle par sa poignée change l'ordre, comme ses flèches.
+en: Drag your rules to put them in the order you want.
+fr: Faites glisser vos règles pour les mettre dans l'ordre voulu.
