@@ -2184,7 +2184,10 @@ export default defineEffect({
         let frames = &pressed.structured_content.unwrap()["frames"];
         let lit = |frame: &Value| frame.to_string().matches("#ffffff").count();
         assert_eq!([lit(&frames[0]), lit(&frames[1])], [0, 1]);
-        assert_eq!(frames[1]["lights"][0], "#ffffff", "the key pressed, no other");
+        assert_eq!(
+            frames[1]["lights"][0], "#ffffff",
+            "the key pressed, no other"
+        );
         client.cancel().await.unwrap();
     }
 
