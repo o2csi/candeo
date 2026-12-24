@@ -26,8 +26,13 @@ pub(crate) const MAX_TIME_MS: u32 = 60_000;
 const DEFAULT_TIMES: [u32; 5] = [0, 250, 500, 1000, 2000];
 
 /// The date and time a preview starts at unless told: fixed, so that a call
-/// always answers the same.
+/// gives an effect the same inputs each time. An effect calling `Date.now()` or
+/// `Math.random()` itself still gets the computer's.
 const DEFAULT_CLOCK: &str = "2026-01-01T12:00:00";
+
+/// The most presses and beats a preview is given.
+const MAX_PRESSES: usize = 200;
+const MAX_BEATS: usize = 1000;
 
 fn invalid(detail: impl std::fmt::Display) -> Failure {
     Failure::new("mcpInvalidArguments").with("detail", detail)
@@ -99,7 +104,7 @@ pub(crate) enum ImageInput {
 pub(crate) struct InputsInput {
     /// Keys going down.
     #[serde(default)]
-    #[schemars(length(max = 200))]
+    #[schemars(length(max = MAX_PRESSES))]
     pub presses: Vec<PressInput>,
     /// The local date and time at 0 ms: `2026-01-01T12:00:00`, the default.
     #[serde(default)]
@@ -139,7 +144,7 @@ pub(crate) struct SoundInput {
     pub bands: Option<[f32; BANDS]>,
     /// When beats land, in ms.
     #[serde(default)]
-    #[schemars(length(max = 1000))]
+    #[schemars(length(max = MAX_BEATS))]
     pub beats: Vec<u32>,
 }
 
@@ -185,6 +190,15 @@ fn clock_ms(text: &str) -> Result<f64, Failure> {
 
 impl InputsInput {
     fn simulated(self, layout: &Layout) -> Result<Simulated, Failure> {
+        let beats = self.sound.as_ref().map_or(0, |s| s.beats.len());
+        for (name, count, most) in [
+            ("presses", self.presses.len(), MAX_PRESSES),
+            ("beats", beats, MAX_BEATS),
+        ] {
+            if count > most {
+                return Err(invalid(format!("{name} takes {most} at most: {count}")));
+            }
+        }
         let mut presses = Vec::with_capacity(self.presses.len());
         for press in self.presses {
             let key = layout
@@ -237,8 +251,9 @@ impl InputsInput {
 }
 
 /// The settings to run or save with: what the caller gives over the defaults.
-/// A name the effect does not declare is refused: ignored, the assistant would
-/// believe it had been set.
+/// A name the effect does not declare, or a value its setting cannot take, is
+/// refused: ignored, the assistant would believe it had been set; kept, a preset
+/// would hold what the window's controls never give.
 pub(crate) fn settings_of(
     manifest: &Manifest,
     values: &Map<String, Value>,
@@ -251,7 +266,56 @@ pub(crate) fn settings_of(
     if let Some(name) = unknown {
         return Err(invalid(format!("the effect declares no setting “{name}”")));
     }
+    for (name, value) in values {
+        if let Some(takes) = refused_by(&manifest.params[name], value) {
+            return Err(invalid(format!("“{name}” takes {takes}: {value}")));
+        }
+    }
     Ok(crate::storage::starting_params(manifest, Some(values)))
+}
+
+/// What a setting takes, when `value` is not that. A kind this version does not
+/// know takes anything.
+fn refused_by(spec: &Value, value: &Value) -> Option<String> {
+    let (fits, takes) = match spec["kind"].as_str()? {
+        "number" => {
+            let bound = |name: &str| spec[name].as_f64();
+            let (min, max) = (bound("min")?, bound("max")?);
+            let fits = value.as_f64().is_some_and(|v| (min..=max).contains(&v));
+            (fits, format!("a number from {min} to {max}"))
+        }
+        "boolean" => (value.is_boolean(), "true or false".to_owned()),
+        "color" => {
+            let channel = |c: &str| {
+                value[c]
+                    .as_f64()
+                    .is_some_and(|v| (0.0..=255.0).contains(&v))
+            };
+            let fits = ["r", "g", "b"].into_iter().all(channel);
+            (
+                fits,
+                r#"{"r": 0, "g": 0, "b": 0}, each up to 255"#.to_owned(),
+            )
+        }
+        "choice" => {
+            let options = spec["options"].as_array()?;
+            let options: Vec<&str> = options
+                .iter()
+                .filter_map(|o| o.as_str().or_else(|| o["value"].as_str()))
+                .collect();
+            let fits = value.as_str().is_some_and(|v| options.contains(&v));
+            (fits, format!("one of {}", options.join(", ")))
+        }
+        "text" => {
+            let most = spec["maxLength"].as_u64().unwrap_or(64).min(256);
+            let fits = value
+                .as_str()
+                .is_some_and(|v| v.chars().count() as u64 <= most);
+            (fits, format!("a text of {most} characters at most"))
+        }
+        _ => return None,
+    };
+    (!fits).then_some(takes)
 }
 
 // ---------------------------------------------------------------- what comes back
@@ -356,7 +420,7 @@ pub(crate) struct Preview {
 }
 
 impl Preview {
-    /// The instants, in order, each once.
+    /// The instants, in order, each rendered once: asked for twice, it is one.
     fn instants(&self) -> Result<Vec<u32>, Failure> {
         let mut times = match &self.times {
             None => DEFAULT_TIMES.to_vec(),
@@ -563,6 +627,63 @@ mod tests {
         ] {
             let refused = preview(STILL, input.clone()).expect_err(&input.to_string());
             assert_eq!(refused.code, code, "{input}");
+        }
+    }
+
+    /// A value no control of the window gives is refused, whatever its kind.
+    #[test]
+    fn a_value_its_setting_cannot_take_is_refused() {
+        let source = "export default { params: {
+          speed: { kind: 'number', label: 'S', min: 0, max: 100, default: 1 },
+          on: { kind: 'boolean', label: 'O', default: true },
+          tint: { kind: 'color', label: 'T', default: { r: 1, g: 2, b: 3 } },
+          way: { kind: 'choice', label: 'W', options: ['left', { value: 'up', label: 'Up' }], default: 'up' },
+          words: { kind: 'text', label: 'X', default: '', maxLength: 3 },
+        }, render() {} }";
+        let given = |name: &str, value: Value| {
+            let input =
+                serde_json::json!({ "params": { name: value }, "image": "none", "times": [0] });
+            preview(source, input).map(|_| ()).map_err(|f| f.code)
+        };
+        for (name, value) in [
+            ("speed", serde_json::json!(100)),
+            ("on", serde_json::json!(false)),
+            ("tint", serde_json::json!({ "r": 255, "g": 0, "b": 0 })),
+            ("way", serde_json::json!("left")),
+            ("way", serde_json::json!("up")),
+            ("words", serde_json::json!("été")),
+        ] {
+            assert_eq!(given(name, value.clone()), Ok(()), "{name}: {value}");
+        }
+        for (name, value) in [
+            ("speed", serde_json::json!(150)),
+            ("speed", serde_json::json!(-1)),
+            ("speed", serde_json::json!("fast")),
+            ("on", serde_json::json!("yes")),
+            ("tint", serde_json::json!("#ff0000")),
+            ("tint", serde_json::json!({ "r": 256, "g": 0, "b": 0 })),
+            ("way", serde_json::json!("down")),
+            ("words", serde_json::json!("long")),
+        ] {
+            assert_eq!(
+                given(name, value.clone()),
+                Err("mcpInvalidArguments"),
+                "{name}: {value}"
+            );
+        }
+    }
+
+    /// The lists the schema bounds are bounded for a client that ignores it.
+    #[test]
+    fn long_lists_are_refused() {
+        let light = crate::default_layout().keys[0].index;
+        let press = serde_json::json!({ "light": light, "time": 0 });
+        for inputs in [
+            serde_json::json!({ "presses": vec![press; 201] }),
+            serde_json::json!({ "sound": { "level": 0.5, "beats": vec![0; 1001] } }),
+        ] {
+            let refused = preview(STILL, serde_json::json!({ "inputs": inputs })).unwrap_err();
+            assert_eq!(refused.code, "mcpInvalidArguments");
         }
     }
 

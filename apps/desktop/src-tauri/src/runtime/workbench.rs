@@ -151,7 +151,14 @@ impl Loaded {
             .find(|l| loaded.manifest.applies_to(l));
         match fitting {
             Some(fitting) => Self::load_on(loaded.compiled, fitting).map_err(|d| vec![d]),
-            None => Ok(loaded),
+            None => Err(vec![Diagnostic {
+                step: Step::Load,
+                line: None,
+                column: None,
+                message:
+                    "no device Candeo knows suits this effect: see its kinds, requires and inputs"
+                        .into(),
+            }]),
         }
     }
 

@@ -649,6 +649,7 @@
     "mcpInvalidArguments": "Les arguments ne conviennent pas à l'outil : {detail}",
     "mcpTooManyCalls": "Trop d'appels : {max} par seconde au plus.",
     "mcpReplaceRefused": "« {name} » n'a pas été enregistré : un assistant ne remplace pas ce qui existe, il ajoute sous un autre nom.",
+    "effectNameInUse": "« {name} » est un effet absent du dossier, encore utilisé par un périphérique ou une règle. Choisissez un autre nom.",
     "effectInvalid": "« {name} » n'a pas été enregistré : il ne se charge pas. Corrigez ce que disent ses diagnostics."
   },
   "settings": {

@@ -777,11 +777,16 @@ impl Settings {
             .chain(self.saved_layers.iter_mut().map(|l| &mut l.spec.effect))
     }
 
-    /// Every effect a layer or a saved layer names.
-    pub(crate) fn layer_effects(&self) -> impl Iterator<Item = &str> {
+    /// Every effect a device's layer names.
+    pub(crate) fn stacked_effects(&self) -> impl Iterator<Item = &str> {
         self.layers
             .iter()
             .flat_map(|s| s.stack.iter().map(|l| l.spec.effect.as_str()))
+    }
+
+    /// Every effect a layer or a saved layer names.
+    pub(crate) fn layer_effects(&self) -> impl Iterator<Item = &str> {
+        self.stacked_effects()
             .chain(self.saved_layers.iter().map(|l| l.spec.effect.as_str()))
     }
 

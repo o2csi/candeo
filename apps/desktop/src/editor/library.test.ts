@@ -11,7 +11,7 @@ vi.mock('../api/candeo', () => api)
 const warn = vi.hoisted(() => vi.fn())
 vi.mock('../api/journal', () => ({ warn, message: String }))
 
-import { refreshLibrary } from './library'
+import { refreshLibrary, relistLibrary } from './library'
 
 function entry(id: string, state: EffectEntry['state'], hash?: string): EffectEntry {
   return { id, name: id, kind: 'user', state, hash, modified: false, swatch: [], apiVersion: 1 }
@@ -64,5 +64,36 @@ describe('refreshLibrary', () => {
 
     await expect(refreshLibrary()).rejects.toBe('folder unreadable')
     await expect(refreshLibrary()).resolves.toEqual([])
+  })
+})
+
+describe('relistLibrary', () => {
+  it('compiles nothing', async () => {
+    api.listEffects.mockResolvedValue([entry('Wave', 'stale', 'b'), entry('Tide', 'ready', 'a')])
+
+    const list = await relistLibrary()
+
+    expect(list.map((e) => `${e.id}:${e.state}`)).toEqual(['Wave:stale', 'Tide:ready'])
+    expect(api.compileEffect).not.toHaveBeenCalled()
+  })
+
+  it('lists after a pass under way, whose own list may be older', async () => {
+    let compiled = (_: EffectEntry): void => {}
+    api.compileEffect.mockReturnValue(new Promise<EffectEntry>((resolve) => (compiled = resolve)))
+    api.listEffects.mockResolvedValueOnce([entry('Wave', 'stale', 'b')])
+    api.listEffects.mockResolvedValue([entry('Wave', 'ready', 'b'), entry('Tide', 'ready', 'a')])
+    const ended: string[] = []
+
+    const pass = refreshLibrary().then(() => ended.push('pass'))
+    const added = relistLibrary().then((list) => {
+      ended.push('list')
+      return list
+    })
+    await vi.waitFor(() => expect(api.compileEffect).toHaveBeenCalled())
+    compiled(entry('Wave', 'ready', 'b'))
+    await pass
+
+    expect((await added).map((e) => e.id)).toEqual(['Wave', 'Tide'])
+    expect(ended).toEqual(['pass', 'list'])
   })
 })

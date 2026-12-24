@@ -648,7 +648,7 @@ All are read-only and idempotent.
 
 | Tool | Input | Output |
 |---|---|---|
-| `validate_effect` | `source`, `device?` | `ok`, `diagnostics`, and when the module loads, its manifest: `description`, `params`, `apiVersion`, `inputs`, `lights`. Runs #381's contract: size, syntax and early errors, refused constructs, imports, load, a few frames. Writes nothing, caches nothing. |
+| `validate_effect` | `source`, `device?` | `ok`, `diagnostics`, and when the module loads, its manifest, `declares`: `description`, `params`, `apiVersion`, `inputs`, `kinds`, `requires`. Runs #381's contract: size, syntax and early errors, refused constructs, imports, load, a few frames. Writes nothing, caches nothing. |
 | `preview_effect` | `source`, or `effect` (an id); `device?`, `region?`, `params?`, `bindings?`; `times?`, in ms, 120 at most, by default 0, 250, 500, 1000 and 2000; `inputs?`, simulated: presses, clock, signals, sound, system; `image?`, `sheet` (the default) or `none` | `frames`: for each time, one `#rrggbb` per light, in the layout's order. `summary`: a swatch, the share of lights lit, the share changing between frames. `diagnostics`, runtime errors located in the source through the source map. And a PNG contact sheet (§5). |
 
 ### 4.4 Writing
@@ -674,10 +674,17 @@ All are read-only and idempotent.
   on that device, as any gesture does
   ([`commands.md`](../api/commands.md#automations)), and the request says so.
   `preset` applies the effect with that preset's values ([`presets.md`](presets.md)).
-- **The window follows.** Today it re-reads after its own gestures only. Each
-  write emits `candeo://etat-change` for what runs, and a new
-  `candeo://library-changed` naming what changed: `effects`, `presets` or
-  `rules`.
+- **The window follows.** Today it re-reads after its own gestures only. A
+  write that changes the lighting emits `candeo://etat-change`; one that changes
+  what is kept emits a new `candeo://library-changed` naming it: `effects`,
+  `presets` or `rules`.
+- **What is added lights nothing.** An effect gone from the folder may still be
+  applied, in a layer or in a rule, and its name taken again would start the new
+  source: `save_effect` refuses that name (`effectNameInUse`). It compiles
+  without resuming what waits for a compilation, and the window lists the folder
+  again without compiling.
+- **A value a setting cannot take is refused**, in a preview as in a preset: out
+  of its bounds, not one of its options, of another kind.
 
 ### 4.5 Not offered, and why
 
@@ -702,8 +709,9 @@ All are read-only and idempotent.
   then `render_once`, in `runtime/swatch.rs`), under the same budgets.
 - **Simulated inputs only.** The real keyboard, sound, signals and computer are
   never read, and no key capture starts ([`key-input.md`](key-input.md) §3):
-  what comes back depends on the call alone. A press is a light's index and a
-  time.
+  what an effect is given depends on the call alone. A press is a light's index
+  and a time. `Date.now()` and `Math.random()`, which an effect may call without
+  Candeo, stay the computer's.
 - **The image is drawn from the layout's own geometry.** Rectangles, shapes
   (rectangle, disc, arch) and the outline are in the device's definition, in
   `candeo-device`. The simulator draws them, and the engine hands the same
@@ -719,7 +727,8 @@ All are read-only and idempotent.
   call.
 - **On lights it is for.** Without a device, an effect that is not for the default
   layout runs on the first known one it is for: an effect for a ring says nothing
-  on a keyboard. The answer names the device.
+  on a keyboard. The answer names the device; when no known one suits it, a
+  diagnostic says so.
 
 ## 6. Resources
 

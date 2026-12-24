@@ -64,12 +64,16 @@ impl AppDomain {
     }
 
     fn entry(&self, id: &str) -> Result<storage::EffectEntry, Failure> {
-        storage::store(&self.0)?
-            .list_effects()?
-            .into_iter()
-            .find(|e| e.id == id)
-            .ok_or_else(|| Failure::new("effectNotFound").with("name", id))
+        entry(&storage::store(&self.0)?, id)
     }
+}
+
+pub(super) fn entry(store: &storage::Store, id: &str) -> Result<storage::EffectEntry, Failure> {
+    store
+        .list_effects()?
+        .into_iter()
+        .find(|e| e.id == id)
+        .ok_or_else(|| Failure::new("effectNotFound").with("name", id))
 }
 
 /// A device's lights, or one region's.
@@ -160,13 +164,12 @@ impl Domain for AppDomain {
     }
 
     fn save_effect(&self, name: &str, source: &str) -> Result<SavedEffectView, Failure> {
-        let key = EffectKey::user(name);
-        let id = key.to_string();
-        let hash = storage::save_effect_source(self.0.clone(), id.clone(), source.into(), true)?;
-        let compiled = storage::compile_effect(self.0.clone(), id, hash.clone());
-        // In the library, whatever compiling says.
+        // Not the window's commands: compiling there resumes an effect that
+        // waited for it, and nothing here lights up.
+        let added = storage::store(&self.0)?.add_effect(name, source);
+        // In the library as soon as its file is, whatever compiling says.
         self.changed("effects");
-        let entry = compiled?;
+        let (entry, hash) = added?;
         Ok(saved(entry, hash))
     }
 

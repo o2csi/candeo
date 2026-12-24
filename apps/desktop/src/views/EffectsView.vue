@@ -237,7 +237,7 @@ import {
   type HardwareEffect,
 } from '../composables/useEffects'
 import { apart, merge, sendLive, useSettings } from '../composables/useSettings'
-import { refreshLibrary } from '../editor/library'
+import { refreshLibrary, relistLibrary } from '../editor/library'
 import { t } from '../i18n'
 import { localized } from '../i18n/text'
 import { painted, toggled } from '../keyboard/keySelection'
@@ -2837,7 +2837,10 @@ onMounted(async () => {
     .catch(() => null)
   // An effect an assistant saved shows without a refresh.
   void onLibraryChanged((part) => {
-    if (part === 'effects') void readLibrary().catch((e: unknown) => (listError.value = e))
+    if (part !== 'effects') return
+    void relistLibrary()
+      .then((entries) => (library.value = entries))
+      .catch((e: unknown) => (listError.value = e))
   })
     .then((stop) => {
       if (alive) unlistenLibrary = stop

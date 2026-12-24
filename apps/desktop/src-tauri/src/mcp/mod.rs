@@ -464,8 +464,6 @@ mod tests {
     struct Nothing;
 
     #[cfg(windows)]
-    use crate::failure::Failure;
-
     impl server::Domain for Nothing {
         fn devices(&self) -> Result<views::DevicesView, crate::failure::Failure> {
             Err(crate::failure::Failure::unexpected("unused"))
@@ -501,10 +499,14 @@ mod tests {
             &self,
             _: crate::DeviceRef,
             _: Option<&str>,
-        ) -> Result<&'static candeo_device::Layout, Failure> {
+        ) -> Result<&'static candeo_device::Layout, crate::failure::Failure> {
             unreachable!()
         }
-        fn save_effect(&self, _: &str, _: &str) -> Result<views::SavedEffectView, Failure> {
+        fn save_effect(
+            &self,
+            _: &str,
+            _: &str,
+        ) -> Result<views::SavedEffectView, crate::failure::Failure> {
             unreachable!()
         }
         fn save_preset(
@@ -513,10 +515,15 @@ mod tests {
             _: &str,
             _: &serde_json::Map<String, serde_json::Value>,
             _: crate::runtime::Bindings,
-        ) -> Result<views::PresetsView, Failure> {
+        ) -> Result<views::PresetsView, crate::failure::Failure> {
             unreachable!()
         }
-        fn rename_preset(&self, _: &str, _: &str, _: &str) -> Result<views::PresetsView, Failure> {
+        fn rename_preset(
+            &self,
+            _: &str,
+            _: &str,
+            _: &str,
+        ) -> Result<views::PresetsView, crate::failure::Failure> {
             unreachable!()
         }
     }

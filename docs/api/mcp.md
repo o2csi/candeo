@@ -125,11 +125,12 @@ lights anything.
   when the problem has no place there. Types are not checked.
 - **Without a `device`**, the effect runs on the default layout, or on a known
   device it is for when it is not for a keyboard: `device`, in a preview's
-  answer, says which.
+  answer, says which. One no known device suits has a diagnostic instead.
 - **`bindings`** name what a setting follows: `signal:<name>`; `sound:volume`,
   `beat`, `bass`, `mids`, `highs` or `tone`; `system:cpu`, `memory`, `gpu`,
   `cpuTemp`, `gpuTemp` or `cpuPower`. Its value comes from `inputs`.
 - **`times`**: 0, 250, 500, 1000 and 2000 by default, 120 at most, up to 60 000.
+  They are rendered in order, one given twice once.
   An instant whose render fails is left out and has its diagnostic.
 - **`inputs`** are made up: `presses` (`{ "light": 12, "time": 500 }`, the light
   by its index), `clock` (`2026-01-01T12:00:00`, local, the default), `signals`
@@ -145,7 +146,10 @@ lights anything.
 | `save_preset` | `effect`, `name`, `values?`, `bindings?` | adds a preset: the effect's presets. A setting not given takes its default |
 | `rename_preset` | `effect`, `from`, `to` | the effect's presets |
 
-A name already taken is refused (`effectExists`, `presetExists`). Both saving
+A name already taken is refused (`effectExists`, `presetExists`), and so is that
+of an effect gone from the folder while a device or a rule still uses it: it
+would light up on its own (`effectNameInUse`). A value a setting cannot take is
+refused with what it takes. Both saving
 tools have a `replace` argument, refused in this version with
 `mcpReplaceRefused`. Candeo's window shows what was added at once.
 

@@ -251,8 +251,16 @@ pub(crate) struct ToolError {
     pub diagnostics: Vec<Diagnostic>,
 }
 
+/// What an assistant is told of a failure nobody can act on: its detail may name
+/// a file, and a path is never handed out (§3.6).
+const LOGGED: &str = "Candeo's log says what";
+
 impl From<&Failure> for ToolError {
     fn from(failure: &Failure) -> Self {
+        if failure.code == "unexpected" && !failure.params.values().any(|v| v == LOGGED) {
+            tracing::warn!("an assistant's call failed: {failure}");
+            return Self::from(&Failure::unexpected(LOGGED));
+        }
         Self {
             code: failure.code.to_owned(),
             params: failure
@@ -1292,8 +1300,8 @@ mod tests {
         fn layout(&self, device: Option<DeviceRef>) -> Result<LayoutView, Failure> {
             match device {
                 Some(d) if d != KEYBOARD => Err(Failure::new("noLayout").with("device", d)),
-                _ => Ok(LayoutView {
-                    name: "Fixture".into(),
+                asked => Ok(LayoutView {
+                    name: asked.map_or("Default", |_| "Fixture").into(),
                     rows: 1,
                     cols: 2,
                     frame_len: 2,
@@ -1321,7 +1329,9 @@ mod tests {
                 .find(|e| e.id == id)
                 .ok_or_else(|| Failure::new("effectNotFound").with("name", id))?;
             Ok(EffectSourceView {
-                source: format!("// {}", effect.name),
+                source: self
+                    .file(&effect.name)
+                    .unwrap_or_else(|| format!("// {}", effect.name)),
                 effect,
             })
         }
@@ -1358,9 +1368,7 @@ mod tests {
             super::super::domain::lights(crate::find_layout(device)?, region)
         }
         fn save_effect(&self, name: &str, source: &str) -> Result<SavedEffectView, Failure> {
-            let key = crate::storage::EffectKey::user(name);
-            let hash = self.library.save_effect_source(&key, source, true)?;
-            let entry = self.library.compile_effect(&key, &hash)?;
+            let (entry, hash) = self.library.add_effect(name, source)?;
             Ok(super::super::domain::saved(entry, hash))
         }
         fn save_preset(
@@ -1370,10 +1378,12 @@ mod tests {
             values: &Map<String, Value>,
             bindings: Bindings,
         ) -> Result<PresetsView, Failure> {
+            let manifest = super::super::domain::entry(&self.library, effect)?.manifest;
+            let values = authoring::settings_of(&manifest, values, &bindings)?;
             self.settings
                 .lock()
                 .unwrap()
-                .save_preset(effect, name, values.clone(), bindings)?;
+                .save_preset(effect, name, values, bindings)?;
             self.presets(Some(effect))
         }
         fn rename_preset(
@@ -1467,6 +1477,15 @@ mod tests {
             ContentBlock::Text(t) => t.text.clone(),
             other => panic!("not text: {other:?}"),
         }
+    }
+
+    /// A disk that fails names a file, and a path stays on the computer.
+    #[test]
+    fn an_internal_failure_names_no_file() {
+        let failure = Failure::unexpected("cannot write “C:/secret/place/Tide.ts”: full");
+        let told = serde_json::to_string(&ToolError::from(&failure)).unwrap();
+        assert!(!told.contains("secret"), "{told}");
+        assert!(told.contains(r#""code":"unexpected""#), "{told}");
     }
 
     /// The error a refused call carries.
@@ -2067,6 +2086,156 @@ export default defineEffect({
         client.cancel().await.unwrap();
     }
 
+    /// Everything a preview is given reaches the effect: an effect of the
+    /// library, on the lights of one region, with a setting, a setting followed,
+    /// a key pressed, a date and the instants asked for.
+    #[tokio::test]
+    async fn a_preview_is_given_all_that_the_call_says() {
+        const SHOWS: &str = "export default {
+  kinds: 'all', inputs: ['clock'],
+  params: {
+    given: { kind: 'number', label: 'G', min: 0, max: 255, default: 1 },
+    followed: { kind: 'number', label: 'F', min: 0, max: 255, default: 1 },
+  },
+  render({ frame, params, clock }: any) {
+    frame.fill({ r: params.given, g: params.followed, b: clock.seconds })
+  },
+}
+";
+        const PRESSED: &str = "export default { inputs: ['keys'], render({ frame, presses }: any) {
+  for (const p of presses) frame.set(p.key, { r: 255, g: 255, b: 255 }) } }
+";
+        let (client, _) = connect(ProtocolVersion::V_2026_07_28).await;
+        let ask = |name: &'static str, arguments: Value| {
+            let client = &client;
+            async move { client.call_tool(call(name, arguments)).await.unwrap() }
+        };
+        let saved = serde_json::json!({ "name": "Shows", "source": SHOWS });
+        ask("save_effect", saved).await;
+        let (device, region) = crate::layouts()
+            .iter()
+            .find_map(|l| Some((DeviceRef::of(l), l.regions.first()?)))
+            .unwrap();
+        let shown = ask(
+            "preview_effect",
+            serde_json::json!({
+                "effect": "user:Shows", "device": device, "region": region.id,
+                "params": { "given": 16 }, "bindings": { "followed": "signal:build" },
+                "inputs": { "signals": { "build": 32 }, "clock": "2026-01-01T12:00:03" },
+                "times": [2000, 0], "image": "none",
+            }),
+        )
+        .await;
+        assert_eq!(shown.content.len(), 1, "no picture asked for");
+        let as_text: Value = serde_json::from_str(&text(&shown)).unwrap();
+        let shown = shown.structured_content.unwrap();
+        assert_eq!(as_text, shown);
+        assert_eq!(shown["device"], serde_json::json!(device));
+        let all = |colour: &str| vec![colour.to_owned(); region.positions.len()];
+        assert_eq!(
+            shown["frames"],
+            serde_json::json!([
+                { "time": 0, "lights": all("#102003") },
+                { "time": 2000, "lights": all("#102005") },
+            ])
+        );
+
+        let light = crate::default_layout().keys[0].index;
+        let pressed = ask(
+            "preview_effect",
+            serde_json::json!({
+                "source": PRESSED, "times": [0, 500],
+                "inputs": { "presses": [{ "light": light, "time": 400 }] },
+            }),
+        )
+        .await;
+        let frames = &pressed.structured_content.unwrap()["frames"];
+        let lit = |frame: &Value| frame.to_string().matches("#ffffff").count();
+        assert_eq!([lit(&frames[0]), lit(&frames[1])], [0, 1]);
+        client.cancel().await.unwrap();
+    }
+
+    /// What is saved or refused past the syntax: a source failing as it loads,
+    /// one tripping at some instant, a preset's settings.
+    #[tokio::test]
+    async fn what_is_saved_is_what_works() {
+        let fixture = Fixture::new();
+        let (client, _) = connect_to(Arc::clone(&fixture), ProtocolVersion::V_2025_11_25).await;
+        let ask = |name: &'static str, arguments: Value| {
+            let client = &client;
+            async move { client.call_tool(call(name, arguments)).await.unwrap() }
+        };
+        let fails = serde_json::json!({ "name": "Fails", "source": "\nthrow new Error('no')" });
+        let refusal = refused(&ask("save_effect", fails).await);
+        assert_eq!(refusal["code"], "effectInvalid");
+        assert_eq!(refusal["diagnostics"][0]["step"], "load");
+        assert_eq!(refusal["diagnostics"][0]["line"], 2);
+        assert_eq!(fixture.file("Fails"), None);
+
+        let trips = "export default { render({ time, frame }: any) {
+  if (time > 2) null!.x
+  frame.fill({ r: 9, g: 9, b: 9 }) } }";
+        let saved = ask(
+            "save_effect",
+            serde_json::json!({ "name": "Trips", "source": trips }),
+        )
+        .await;
+        let saved = saved.structured_content.unwrap();
+        assert_eq!(saved["diagnostics"][0]["step"], "render");
+        assert_eq!(saved["diagnostics"][0]["line"], 2);
+        assert_eq!(fixture.file("Trips").as_deref(), Some(trips));
+
+        // `replace` is refused before anything is looked at, a free name too.
+        let free = serde_json::json!({ "name": "Free", "source": TIDE, "replace": true });
+        assert_eq!(
+            refused(&ask("save_effect", free).await)["code"],
+            "mcpReplaceRefused"
+        );
+        assert_eq!(fixture.file("Free"), None);
+
+        ask(
+            "save_effect",
+            serde_json::json!({ "name": "Tide", "source": TIDE }),
+        )
+        .await;
+        for (preset, code) in [
+            (
+                serde_json::json!({ "effect": "user:Gone", "name": "A" }),
+                "effectNotFound",
+            ),
+            (
+                serde_json::json!({ "effect": "user:Tide", "name": "A", "values": { "hue": 1 } }),
+                "mcpInvalidArguments",
+            ),
+            (
+                serde_json::json!({ "effect": "user:Tide", "name": "A", "values": { "speed": 500 } }),
+                "mcpInvalidArguments",
+            ),
+        ] {
+            assert_eq!(refused(&ask("save_preset", preset).await)["code"], code);
+        }
+        // Nothing given: the effect's own settings. What a setting follows stays
+        // with the preset, renamed too.
+        let follows = serde_json::json!({
+            "effect": "user:Tide", "name": "Loud", "bindings": { "speed": "sound:volume" },
+        });
+        ask("save_preset", follows).await;
+        let renamed = ask(
+            "rename_preset",
+            serde_json::json!({ "effect": "user:Tide", "from": "Loud", "to": "Heard" }),
+        )
+        .await;
+        let presets = renamed.structured_content.unwrap()["presets"].clone();
+        assert_eq!(presets.as_array().unwrap().len(), 1);
+        assert_eq!(presets[0]["name"], "Heard");
+        assert_eq!(presets[0]["values"], serde_json::json!({ "speed": 60 }));
+        assert_eq!(
+            presets[0]["bindings"],
+            serde_json::json!({ "speed": "sound:volume" })
+        );
+        client.cancel().await.unwrap();
+    }
+
     /// One run at a time on a connection, the next one after it; a call
     /// cancelled while it waits never runs.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -2126,6 +2295,15 @@ export default defineEffect({
                 panic!("not text");
             };
             assert!(asked.text.contains("A lighthouse sweeping"));
+            let whole = serde_json::to_string(&prompt).unwrap();
+            let name = if layout == DEFAULT_LAYOUT_URI {
+                "Default"
+            } else {
+                "Fixture"
+            };
+            for held in [name, "Check, look, save", "export function mix"] {
+                assert!(whole.contains(held), "{held} not attached");
+            }
             let attached: Vec<&str> = prompt.messages[1..]
                 .iter()
                 .map(|m| match &m.content {

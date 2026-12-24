@@ -1454,6 +1454,28 @@ impl Settings {
         *self != before
     }
 
+    /// Whether an effect of this id would light something on its own: applied on
+    /// a device or a region, in a device's layers, or what a rule shows. The
+    /// name in any case, as the folder reads it.
+    fn lights_up(&self, id: &str) -> bool {
+        let applied = self.active_effects.iter().map(|r| r.effect.as_str());
+        let regions = self
+            .split_devices
+            .iter()
+            .flat_map(|split| split.regions.iter().filter_map(|r| r.effect.as_deref()));
+        let rules = self.rules.iter().flat_map(|rule| {
+            ["show", "layer"]
+                .into_iter()
+                .filter_map(|part| rule[part]["effect"].as_str())
+        });
+        let wanted = id.to_lowercase();
+        applied
+            .chain(regions)
+            .chain(self.stacked_effects())
+            .chain(rules)
+            .any(|effect| effect.to_lowercase() == wanted)
+    }
+
     /// Every effect this file refers to, once each.
     fn effect_references(&self) -> Vec<String> {
         let regions = self.split_devices.iter().flat_map(|split| {
@@ -2141,6 +2163,21 @@ impl Store {
         // Refresh: not a reason to undo a rename that succeeded.
         let _ = fs::rename(self.cache_path(from), self.cache_path(&target));
         Ok(target)
+    }
+
+    /// Adds an effect written by an assistant, and compiles it: its entry and
+    /// its version. It lights nothing. An effect whose file is gone may still be
+    /// applied, or shown by a rule, and would start under its name with this
+    /// source: that name is refused.
+    pub(crate) fn add_effect(&self, name: &str, source: &str) -> CmdResult<(EffectEntry, String)> {
+        let key = EffectKey::user(name);
+        if self.existing(Source::User, name)?.is_none()
+            && self.read_settings()?.lights_up(&key.to_string())
+        {
+            return Err(Failure::new("effectNameInUse").with("name", name));
+        }
+        let hash = self.save_effect_source(&key, source, true)?;
+        Ok((self.compile_effect(&key, &hash)?, hash))
     }
 
     /// Tells whether this effect can be deleted, **without deleting anything**.
@@ -6269,6 +6306,53 @@ mod tests {
             .err()
             .unwrap()
             .contains("matrix"));
+    }
+
+    /// What an assistant adds never lights up on its own: the name of an effect
+    /// gone from the folder is refused as long as something would show it.
+    #[test]
+    fn an_effect_added_takes_no_name_something_still_shows() {
+        let (_guard, store) = temp_store();
+        let source = solid_effect("00ff00");
+        let device = serde_json::json!({ "vid": 5426, "pid": 658 });
+        let with = |part: serde_json::Value| -> serde_json::Value {
+            let mut whole = device.clone();
+            whole
+                .as_object_mut()
+                .unwrap()
+                .extend(part.as_object().unwrap().clone());
+            whole
+        };
+        let layer = serde_json::json!({ "id": "l1", "effect": "user:Tide" });
+        let rule = |part: &str| {
+            serde_json::json!({ "rules": [{
+                "id": "r", "devices": [device.clone()], "when": { "kind": "cron", "expr": "0 * * * *" },
+                part: { "effect": "user:Tide" },
+            }] })
+        };
+        for shown in [
+            serde_json::json!({ "activeEffects": [with(serde_json::json!({ "effect": "user:Tide" }))] }),
+            serde_json::json!({ "splitDevices": [with(
+                serde_json::json!({ "regions": [{ "region": "lid", "effect": "user:Tide" }] })
+            )] }),
+            serde_json::json!({ "layers": [with(serde_json::json!({ "stack": [layer] }))] }),
+            rule("show"),
+            rule("layer"),
+        ] {
+            let mut settings = shown.clone();
+            settings["version"] = SETTINGS_VERSION.into();
+            let settings: Settings = serde_json::from_value(settings).unwrap();
+            store.write_settings(&settings).unwrap();
+            for name in ["Tide", "tide"] {
+                let refused = store.add_effect(name, &source).unwrap_err();
+                assert_eq!(refused.code, "effectNameInUse", "{shown}");
+            }
+            assert!(store.list_effects().unwrap().is_empty(), "nothing written");
+        }
+        store.write_settings(&Settings::default()).unwrap();
+        let (entry, hash) = store.add_effect("Tide", &source).unwrap();
+        assert_eq!(entry.id, "user:Tide");
+        assert_eq!(entry.hash, Some(hash));
     }
 
     /// Offered on a device when its lights are ones the effect makes sense on
