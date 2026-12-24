@@ -20,6 +20,7 @@ use candeo_device::{Layout, Region};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, State};
 
+use crate::activity::{Cause, Change};
 use crate::automations::resolver::RuleLayer;
 use crate::failure::Failure;
 use crate::runtime::composition::{
@@ -1413,6 +1414,11 @@ fn change<T>(
     Ok(answer)
 }
 
+/// A change of a running stack, in the window's list of changes.
+fn record_live(app: &AppHandle, aim: &Aim, change: Change) {
+    crate::activity::record(app, aim.device, aim.region(), change, Cause::Window);
+}
+
 /// What the mask picker offers on a target.
 #[tauri::command]
 pub fn mask_choices(
@@ -1495,14 +1501,19 @@ pub fn add_layer(
         .map(|e| &e.manifest);
     let record = LayerRecord {
         id: id.clone(),
-        spec: layer.spec.stored(manifest),
+        spec: layer.spec.clone().stored(manifest),
     };
-    if running(&app, &aim).is_some() {
+    let live = running(&app, &aim).is_some();
+    if live {
         start_live(&app, &aim, &id, planned)?;
     }
     settings.insert_layer(device, aim.region(), record, at);
     store.write_settings(&settings)?;
     order_live(&app, &aim, &settings);
+    if live {
+        let effect = layer.spec.effect;
+        record_live(&app, &aim, Change::LayerAdded { effect });
+    }
     tell(&app, Tell::Everyone);
     Ok(id)
 }
@@ -1532,13 +1543,18 @@ pub fn replace_layer(
         .iter()
         .find(|e| e.id == layer.spec.effect)
         .map(|e| &e.manifest);
-    if running(&app, &aim).is_some() {
+    let live = running(&app, &aim).is_some();
+    if live {
         start_live(&app, &aim, &layer.id, planned)?;
     }
     let kept = settings.layer_mut(device, aim.region(), &layer.id)?;
+    let effect = layer.spec.effect.clone();
     kept.spec = layer.spec.stored(manifest);
     store.write_settings(&settings)?;
     order_live(&app, &aim, &settings);
+    if live {
+        record_live(&app, &aim, Change::LayerChanged { effect });
+    }
     tell(&app, Tell::Everyone);
     Ok(())
 }
@@ -1554,12 +1570,20 @@ pub fn remove_layer(
     id: String,
 ) -> CmdResult<()> {
     let aim = Aim::of(&app, device, region.as_deref())?;
-    if running(&app, &aim).is_some() {
+    let live = running(&app, &aim).is_some();
+    if live {
         state.engine.stop_layer(device, aim.region(), &id);
     }
-    change(&app, Tell::Everyone, |settings| {
-        Ok((settings.remove_layer(device, aim.region(), &id), ()))
-    })
+    let removed = change(&app, Tell::Everyone, |settings| {
+        let stack = settings.stack_of(device, aim.region());
+        let effect = stack.iter().find(|l| l.id == id);
+        let effect = effect.map(|l| l.spec.effect.clone());
+        Ok((settings.remove_layer(device, aim.region(), &id), effect))
+    })?;
+    if let Some(effect) = removed.filter(|_| live) {
+        record_live(&app, &aim, Change::LayerRemoved { effect });
+    }
+    Ok(())
 }
 
 /// Puts a stack in this order, bottom to top.
@@ -1576,6 +1600,9 @@ pub fn order_layers(
     if settings.order_layers(device, aim.region(), &ids)? {
         store.write_settings(&settings)?;
         order_live(&app, &aim, &settings);
+        if running(&app, &aim).is_some() {
+            record_live(&app, &aim, Change::LayersReordered);
+        }
         tell(&app, Tell::Window);
     }
     Ok(())

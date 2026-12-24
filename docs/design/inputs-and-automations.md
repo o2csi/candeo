@@ -649,6 +649,28 @@ engine:
   **Pause automations** check item sits above *Open window*.
 - **The simulator** shows what the device shows, interruption included, since it
   draws the device loop's frames.
+- **Recent changes**, under the rules (#427): why a device shows what it shows,
+  one line per change, the newest first — when, on which device or region, what,
+  and by whom: you, you from the notification area, a rule and its signal, or
+  Candeo starting the applied effect again when a device opens (`src/activity.rs`).
+  - **Here, not in a tab of its own.** A rule is the usual answer to the question,
+    and the rules are what one changes next.
+  - **The last hundred, in memory.** It answers "what just happened"; a history on
+    disk would say when someone is at the computer, which nobody asked to keep.
+    The copied diagnostic does not include it: it has the log, which already says
+    when effects, layers and rules start and stop.
+  - **What someone or a rule did, once.** Not a slider being moved, a brightness or
+    a setting following a signal, nor a preview. The brightness is one line, at
+    the end of the gesture, and set again it takes the place of that line.
+  - A layer a rule draws is listed once it is drawn, as the scheduler sees it each
+    second. Hidden by a rule above that interrupts, it is not listed as gone. Its
+    rule given another effect is listed; other settings or keys are not.
+  - **What a rule showed ends with the rule, and not with who ended it.** *Rule
+    “Night” ended* is true of its time over, its signal gone, or the rule paused,
+    changed, turned off or deleted. The scheduler sees only that it is no longer
+    under way; guessing who ended it named the wrong one. *Resume* is *You*, since
+    the gesture says so itself. So is *Try*, which names no signal.
+    When another rule takes the device at once, its own line says it all.
 
 ### 3.6 What the implementation decided
 

@@ -40,6 +40,7 @@ import {
   type Rule,
   type SignalTrigger,
 } from '../api/candeo'
+import { effectName } from '../api/effectKey'
 import { message } from '../api/journal'
 import type { DeviceInfo, DeviceRef, LayoutInfo } from '../api/types'
 import DaysChip from '../components/DaysChip.vue'
@@ -48,6 +49,7 @@ import DurationChip from '../components/DurationChip.vue'
 import FailureNote from '../components/FailureNote.vue'
 import FrequencyChip from '../components/FrequencyChip.vue'
 import PlaceChip from '../components/PlaceChip.vue'
+import RecentChanges from '../components/RecentChanges.vue'
 import ReorderControls from '../components/ReorderControls.vue'
 import RuleSettings from '../components/RuleSettings.vue'
 import { applies, listedDevices, offeredFor, wants } from '../composables/applies'
@@ -331,6 +333,12 @@ function missing(rule: Rule): boolean {
 function effectLabel(rule: Rule): string {
   if (ruleEffect(rule).effect.startsWith('hardware:')) return named(ruleEffect(rule).effect).name
   return manifest(rule)?.name ?? ruleEffect(rule).effect
+}
+
+/** An effect a change names: it may be gone from the library since. */
+function nameOf(key: string): string {
+  if (key.startsWith('hardware:')) return named(key).name
+  return library.value.find((e) => e.id === key)?.name ?? effectName(key)
 }
 
 /**
@@ -645,6 +653,8 @@ function onDrop(to: number): void {
       <button type="button" class="ghost" @click="addRule">{{ t('automations.newRule') }}</button>
       <p v-if="rules.length > 1" class="note">{{ t('automations.priority') }}</p>
     </footer>
+
+    <RecentChanges v-if="loaded" :effect-name="nameOf" />
   </section>
 </template>
 

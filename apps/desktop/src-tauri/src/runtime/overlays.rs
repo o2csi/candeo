@@ -65,6 +65,12 @@ impl Overlay {
         self.drawn.load(Ordering::Relaxed)
     }
 
+    /// Drawn, without a loop to do it.
+    #[cfg(test)]
+    pub(crate) fn draw(&self) {
+        self.drawn.store(true, Ordering::Relaxed);
+    }
+
     /// Stopped as after too many failures, without a loop to run it.
     #[cfg(test)]
     pub(crate) fn fail(&self) {

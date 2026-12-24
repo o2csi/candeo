@@ -65,6 +65,7 @@ use tauri_plugin_notification::NotificationExt;
 
 use candeo_device::{Inspection, Layout};
 
+use crate::activity::{Cause, Change};
 use crate::language::Language;
 use crate::runtime::{DeviceEngineStatus, EngineStatus};
 use crate::storage::{self, DeviceState, EffectEntry, EffectKind, EffectState};
@@ -824,13 +825,14 @@ fn perform(app: &AppHandle, action: Action) {
         } => {
             // The window's path, as for a device: the region's saved
             // settings, the others untouched, the gesture ending a rule.
-            if let Err(e) = crate::runtime::start_saved_region(app, device, &region, &effect) {
-                tracing::error!(
+            match crate::runtime::start_saved_region(app, device, &region, &effect) {
+                Ok(()) => record(app, device, Some(&region), &effect),
+                Err(e) => tracing::error!(
                     device = %device,
                     region,
                     effect,
                     "effect not started from the system tray: {e}"
-                );
+                ),
             }
             report_change(app);
         }
@@ -844,7 +846,7 @@ fn perform(app: &AppHandle, action: Action) {
         }
         // Both report the change themselves, through the command they share
         // with the window.
-        Action::Resume { device } => crate::automations::resume_device(app.clone(), device),
+        Action::Resume { device } => crate::automations::resume(app, device, Cause::Tray),
         Action::ToggleAutomations => toggle_automations(app),
     }
 }
@@ -928,7 +930,15 @@ fn start(app: &AppHandle, device: DeviceRef, effect: &str) {
         // it. One line per click floods nobody: the transitions rule targets
         // per-frame logging, not a human gesture.
         tracing::error!(device = %device, effect, "effect not started from the system tray: {e}");
+        return;
     }
+    record(app, device, None, effect);
+}
+
+/// An effect started from the menu, in the window's list of changes.
+fn record(app: &AppHandle, device: DeviceRef, region: Option<&str>, effect: &str) {
+    let effect = effect.to_owned();
+    crate::activity::record(app, device, region, Change::Effect { effect }, Cause::Tray);
 }
 
 /// Toggles the keyboard output, **based on the engine state**.
@@ -948,7 +958,9 @@ fn toggle_output(app: &AppHandle, device: DeviceRef) {
         return;
     };
 
-    crate::runtime::set_output_to_keyboard(app.state(), device, !current.status.to_keyboard);
+    let on = !current.status.to_keyboard;
+    crate::runtime::set_output_to_keyboard(app.state(), device, on);
+    crate::activity::record(app, device, None, Change::Output { on }, Cause::Tray);
 }
 
 /// The firmware's `Effect::Off`: zero cost, and it survives closing.
@@ -979,7 +991,9 @@ fn turn_off_device(app: &AppHandle, device: DeviceRef) {
         // window — while the menu was open. The item was enabled when the menu
         // was built; the device was gone by the time of the click.
         tracing::warn!(device = %device, "turn-off refused from the system tray: {e}");
+        return;
     }
+    record(app, device, None, crate::OFF);
 }
 
 // ---------------------------------------------------------------- installation

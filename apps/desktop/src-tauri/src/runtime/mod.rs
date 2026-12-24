@@ -3674,6 +3674,7 @@ fn js_error(e: rquickjs::Error) -> String {
 
 // ---------------------------------------------------------------- commands
 
+use crate::activity::{Cause, Change};
 use crate::{AppState, CmdResult, DeviceRef, Failure, Scope};
 use tauri::{AppHandle, Manager, State};
 
@@ -3724,6 +3725,8 @@ pub fn start_effect(
         Scope::Whole => remember_active_effect(&app, device, Some(&id)),
         Scope::Region(region) => remember_region_effect(&app, device, region.id, Some(&id)),
     }
+    let change = Change::Effect { effect: id };
+    crate::activity::record(&app, device, region.as_deref(), change, Cause::Window);
     Ok(())
 }
 
@@ -4069,7 +4072,21 @@ pub(crate) fn resume_applied(app: &AppHandle, device: DeviceRef) {
         let running = status.and_then(|s| s.regions);
         if regions_to_resume(&settings, &applied, running.as_deref()) {
             match run_regions(app, device) {
-                Ok(()) => tracing::info!(device = %device, "applied regions resumed"),
+                Ok(()) => {
+                    tracing::info!(device = %device, "applied regions resumed");
+                    let statuses = app.state::<AppState>().engine.device_status();
+                    let status = statuses.into_iter().find(|s| s.device == device);
+                    let running = status.and_then(|s| s.status.regions).unwrap_or_default();
+                    // One that did not start, waiting to be compiled, is told
+                    // once it runs.
+                    for (region, effect) in applied {
+                        if runs(&running, &region, &effect) {
+                            let change = Change::Effect { effect };
+                            let by = Cause::Resumed;
+                            crate::activity::record(app, device, Some(&region), change, by);
+                        }
+                    }
+                }
                 Err(e) => tracing::warn!(device = %device, "applied regions not resumed: {e}"),
             }
         }
@@ -4080,7 +4097,11 @@ pub(crate) fn resume_applied(app: &AppHandle, device: DeviceRef) {
         return;
     };
     match start_saved(app, device, &effect) {
-        Ok(()) => tracing::info!(device = %device, effect, "applied effect resumed"),
+        Ok(()) => {
+            tracing::info!(device = %device, effect, "applied effect resumed");
+            let change = Change::Effect { effect };
+            crate::activity::record(app, device, None, change, Cause::Resumed);
+        }
         Err(e) if e.code == "effectNotCompiled" => {
             tracing::info!(device = %device, effect, "applied effect waits for compilation")
         }
@@ -4134,11 +4155,16 @@ fn regions_to_resume(
     let Some(running) = running else {
         return true;
     };
-    !applied.iter().all(|(region, effect)| {
-        running
-            .iter()
-            .any(|r| &r.region == region && r.running && r.effect_id.as_ref() == Some(effect))
-    })
+    !applied
+        .iter()
+        .all(|(region, effect)| runs(running, region, effect))
+}
+
+/// Whether `region` runs `effect`.
+fn runs(running: &[RegionEngineStatus], region: &str, effect: &str) -> bool {
+    running
+        .iter()
+        .any(|r| r.region == region && r.running && r.effect_id.as_deref() == Some(effect))
 }
 
 /// Resumes, on every open device, `effect` if it is the one applied there, or
@@ -4181,6 +4207,12 @@ pub fn stop_effect(
     device: DeviceRef,
     region: Option<String>,
 ) -> CmdResult<()> {
+    // What goes is what shows: a rule's effect, on the whole device, rather than
+    // the applied one under it.
+    let stopped = match crate::automations::shown(&app, device) {
+        Some(effect) => Some((None, effect)),
+        None => applied_on(&app, device, region.as_deref()).map(|e| (region.clone(), e)),
+    };
     match crate::part_of(&app, device, region.as_deref(), false)? {
         Scope::Whole => {
             let interrupted = crate::automations::interrupts(&app, device);
@@ -4217,7 +4249,25 @@ pub fn stop_effect(
             }
         }
     }
+    if let Some((region, effect)) = stopped {
+        let change = Change::Stopped { effect };
+        crate::activity::record(&app, device, region.as_deref(), change, Cause::Window);
+    }
     Ok(())
+}
+
+/// The effect the settings say is applied on a device, or on its `region`.
+fn applied_on(app: &AppHandle, device: DeviceRef, region: Option<&str>) -> Option<String> {
+    let settings = crate::storage::store(app).and_then(|s| s.read_settings());
+    let settings = settings.ok()?;
+    match region {
+        None => settings
+            .active_effect(device.vid, device.pid)
+            .map(str::to_owned),
+        Some(region) => applied_regions(&settings, device)
+            .into_iter()
+            .find_map(|(id, effect)| (id == region).then_some(effect)),
+    }
 }
 
 /// Remembers — or forgets, with `None` — the effect applied on this device.
