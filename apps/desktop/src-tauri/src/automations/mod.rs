@@ -1043,12 +1043,15 @@ fn dismiss_runs(
         .get(&device)
         .map(|r| (Run::of(device, &r.interruption), r.interruption.until));
     let was_on_screen = on_screen.is_some();
-    let under_way = under_way
+    let mut ended: Vec<(Run, i64)> = under_way
         .into_iter()
-        .map(|o| (Run::of(device, &o), o.until));
+        .map(|o| (Run::of(device, &o), o.until))
+        .collect();
     // The one on screen may be under way no more: over since the last tick, or
-    // the rules could not be read.
-    for (run, until) in under_way.chain(on_screen) {
+    // the rules could not be read. While it is, its end is the one just read:
+    // the rule may have been shortened since it took the screen.
+    ended.extend(on_screen.filter(|(shown, _)| ended.iter().all(|(run, _)| run != shown)));
+    for (run, until) in ended {
         let end = tables.dismissed.entry(run).or_insert(until);
         *end = (*end).max(until);
     }
@@ -1968,6 +1971,50 @@ pub(crate) mod tests {
         desk.resume();
         desk.tick();
         assert_eq!(desk.interrupted_by(), Some("a".into()), "at 60.8 s");
+    }
+
+    /// *Resume* ends the run as the rule is now: shortened from a minute to ten
+    /// seconds while it was shown, it comes back at its next time.
+    #[test]
+    fn resuming_a_shortened_rule_leaves_its_next_occurrence() {
+        let lasting = |seconds: u32| {
+            let mut rule = held(
+                "a",
+                serde_json::json!({
+                    "show": { "effect": "paints" }, "for": { "seconds": seconds },
+                }),
+            );
+            rule.when = resolver::Trigger::Cron {
+                expr: "*/20 * * * * *".into(),
+            };
+            rule
+        };
+        let mut desk = Desk::new(vec![lasting(60)]);
+        desk.now = 60_000;
+        desk.tick();
+        assert_eq!(desk.interrupted_by(), Some("a".into()));
+        desk.rules = vec![lasting(10)];
+        desk.resume();
+        desk.tick();
+        assert_eq!(desk.interrupted_by(), None, "at 62 s");
+        desk.now = 79_500;
+        desk.tick();
+        assert_eq!(desk.interrupted_by(), Some("a".into()), "at 80.5 s");
+    }
+
+    /// *Resume* while a rule is both under way and tried ends the two.
+    #[test]
+    fn resuming_ends_a_try_and_the_run_under_it() {
+        let mut desk = Desk::new(vec![showing("a")]);
+        desk.tick();
+        desk.try_rule("a");
+        desk.tick();
+        assert_eq!(desk.interrupted_by(), Some("a".into()));
+        desk.resume();
+        for _ in 0..8 {
+            desk.tick();
+            assert_eq!(desk.interrupted_by(), None);
+        }
     }
 
     /// A tick that read the rules before *Resume*, and hands its list over
