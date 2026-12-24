@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.23.1](https://github.com/o2csi/candeo/compare/v0.23.0...v0.23.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* **automations:** say a changed rule's name and end ([2e3f841](https://github.com/o2csi/candeo/commit/2e3f841fa68cceaf3a707822c52c388201af77d1))
+* **automations:** say the new end of a rule made shorter ([b3eafe0](https://github.com/o2csi/candeo/commit/b3eafe0ba75e3ff2dd55f34ab1a7f2d4fcb06f35))
+* **automations:** show a rule as it is now when it changes ([cdc0272](https://github.com/o2csi/candeo/commit/cdc0272d4b28a765d4af7987f63e52171590e6de))
+* bound a definition's pace to a second ([b89e60e](https://github.com/o2csi/candeo/commit/b89e60efdd2ee9b35f95ea3360aa83224724b894))
+* Off sends its black frame whatever was sent before ([523854d](https://github.com/o2csi/candeo/commit/523854db94f482cde4aae723793b727a76d123d3))
+* Off waits for a paced device to take its black frame ([d010042](https://github.com/o2csi/candeo/commit/d0100421d3688ea1d625b98dd3c8b113e63315ef))
+* send a still frame again to a device that lost it ([f1c5ba8](https://github.com/o2csi/candeo/commit/f1c5ba8e9cbf95692eac6cc9d31b01263d6cf12c))
+
+
+### Documentation
+
+* say what Off waits for ([3837a2e](https://github.com/o2csi/candeo/commit/3837a2e034f435adac0d7b111eaf865cfb19c991))
+* say when a changed rule keeps its effect ([c7defef](https://github.com/o2csi/candeo/commit/c7defefa5aed5709baeaa8df1f4ad4d3fb6d8dee))
+
+
+### CI/CD
+
+* bump every workspace crate in Cargo.lock ([1f4f5f9](https://github.com/o2csi/candeo/commit/1f4f5f9f77c19b3e262d74fa7241834480e39f07))
+* check the version of every workspace crate ([ecf8baa](https://github.com/o2csi/candeo/commit/ecf8baac206d2fc753f19b30961a411188b5a5db))
+
 ## [0.23.0](https://github.com/o2csi/candeo/compare/v0.22.1...v0.23.0) (2026-12-24)
 
 
