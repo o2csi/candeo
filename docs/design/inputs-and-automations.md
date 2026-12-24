@@ -675,6 +675,11 @@ engine:
   not tried again before the rule's next occurrence, unless the rule changes
   (#455). One that loads and then fails at every frame stops as any effect does,
   and turns the lights off.
+- **A rule changed while it is shown is shown as it is now**, at the next tick:
+  another effect, other settings or bindings take the device again, and an effect
+  that does not load ends the rule there. One that did not change keeps its effect
+  from one occurrence to the next, and between a try and the rule's own run; the
+  end announced is that of the one on screen (#465).
 - **Rules are raw JSON in the file, read one by one.** A broken rule stays as
   written and does nothing; saving from the tab refuses a new broken rule — an
   expression that is not cron typed in the advanced field — not one already there.

@@ -6852,6 +6852,14 @@ mod tests {
         desk.rules[0] = shows("broken", "clocks", KEYBOARD);
         desk.settle();
         assert_eq!(desk.interrupted_by(), Some("broken".into()));
+
+        // Broken again while it is shown, it ends: what it showed is not it.
+        desk.rules[0] = shows("broken", "broken", KEYBOARD);
+        desk.settle();
+        assert_eq!(desk.interrupted_by(), Some("works".into()));
+        frames_since(&out);
+        desk.next();
+        going(&frames_since(&out), key_at(0x01));
         desk.engine.stop(KEYBOARD);
     }
 
