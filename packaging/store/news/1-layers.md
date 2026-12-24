@@ -1,2 +1,2 @@
-en: Layers, in Effects: put a second effect over the one you run, on the keys you choose, and save a layer or a set of keys to use again on any keyboard.
-fr: Calques, dans Effets : posez un deuxième effet par-dessus celui qui tourne, sur les touches choisies, et enregistrez un calque ou des touches à réutiliser sur tout clavier.
+en: Combine effects: add a second one over the first, just on the keys you want. Your movement keys in red over your waves, for example.
+fr: Combinez les effets : ajoutez-en un deuxième par-dessus le premier, juste sur les touches que vous voulez. Vos touches de déplacement en rouge sur vos vagues, par exemple.

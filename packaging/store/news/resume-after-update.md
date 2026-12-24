@@ -1,2 +1,2 @@
-en: After an update, your lighting comes back at once, even in the notification area.
-fr: Après une mise à jour, l'éclairage revient aussitôt, même dans la zone de notification.
+en: Your lighting comes back right after an update.
+fr: Votre éclairage revient juste après une mise à jour.

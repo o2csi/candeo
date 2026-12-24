@@ -1,2 +1,0 @@
-en: Rules and games over your lighting: a rule can draw its effect over yours, on all the keys or some, and goes when it ends. In Games, keep your lighting underneath or replace it, and set the effect's colors.
-fr: Règles et jeux par-dessus votre éclairage : une règle peut dessiner son effet sur le vôtre, sur toutes les touches ou quelques-unes, puis s'efface. Dans Jeux, gardez votre éclairage dessous ou remplacez-le, et réglez les couleurs de l'effet.

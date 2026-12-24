@@ -1,2 +1,2 @@
-en: A rule can go to several devices.
-fr: Une règle peut aller sur plusieurs appareils.
+en: One rule can now light several devices.
+fr: Une même règle peut maintenant éclairer plusieurs appareils.

@@ -1,2 +1,2 @@
-en: The settings keep a fingerprint of a keyboard's serial number, no longer the number.
-fr: Les réglages gardent une empreinte du numéro de série d'un clavier, plus le numéro.
+en: More private: Candeo no longer keeps your keyboard's serial number.
+fr: Plus discret : Candeo ne garde plus le numéro de série de votre clavier.
