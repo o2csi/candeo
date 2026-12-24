@@ -185,15 +185,6 @@ impl Over {
         };
         let load = &overlay.load;
         let effect = overlay.effect();
-        if effect != load.start.effect_id {
-            overlay.shared.stopped.store(true, Ordering::Relaxed);
-            tracing::warn!(
-                rule = %load.id,
-                effect = %load.start.effect_id,
-                "a rule's layer not started: its effect was renamed {effect}"
-            );
-            return true;
-        }
         let loaded = Part::load(
             Arc::clone(&overlay.shared),
             load.layout,

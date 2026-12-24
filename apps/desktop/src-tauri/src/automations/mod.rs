@@ -885,8 +885,8 @@ impl Tables {
         effects
     }
 
-    /// Follows a renamed effect: what draws it goes on. Its rules name the new
-    /// one from the next tick, and would start it again.
+    /// Follows a renamed effect: a tick reading its rules under the new name
+    /// finds what draws it as they say, and does not start it again.
     fn rename(&mut self, from: &str, to: &str) {
         let shows = self.running.values_mut().map(|r| &mut r.interruption);
         let layers = self.listed.values_mut().flatten();

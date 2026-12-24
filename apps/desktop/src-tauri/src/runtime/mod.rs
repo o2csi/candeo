@@ -8019,8 +8019,8 @@ mod tests {
         assert!(!engine.overlays().set(epoch, FIRST, vec![gone("after")]));
         assert!(next_frames(&out, 5).iter().all(|f| f[w] == blue));
 
-        // A list made before a renaming names an effect that is gone, and so
-        // does an overlay loaded again after it.
+        // A list made before a renaming names an effect that is gone; an overlay
+        // loaded again after it is the same effect (#481).
         let epoch = engine.overlays().epoch();
         let again = gone("old");
         want(&engine, FIRST, &[&again]);
@@ -8030,8 +8030,10 @@ mod tests {
         want(&engine, FIRST, &[]);
         wait_for("its colours stayed", || colour(&out, w) == blue);
         want(&engine, FIRST, &[&again]);
-        wait_for("it was loaded under another name", || again.failed());
-        assert!(next_frames(&out, 3).iter().all(|f| f[w] == blue));
+        wait_for("it was not loaded again", || colour(&out, w) == red);
+        assert!(!again.failed());
+        want(&engine, FIRST, &[]);
+        wait_for("its colours stayed", || colour(&out, w) == blue);
 
         // Still loading when it is deleted.
         let slow = loading(&engine, &out, "slow");
