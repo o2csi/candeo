@@ -91,15 +91,18 @@ that your automation rules can react to. It is **off** until you turn it on.
 
 Settings offers *Let assistants use Candeo*: an assistant on this computer that
 speaks the Model Context Protocol — Claude, Codex, GitHub Copilot, Cursor,
-VS Code — can then read Candeo and add effects to it. It is **off** until you turn
+VS Code — can then read Candeo, add effects to it, and ask you to change more. It is **off** until you turn
 it on, and turning it off disconnects every assistant.
 
 - **What an assistant can read**: your devices and what runs on them, their
   layouts, your effects and their source, presets, automation rules, the
   installed effects API, and the names of the signals held.
 - **What an assistant can add**: effects and presets, under new names. It can
-  also rename a preset. In this version it can **neither replace nor delete**
-  anything, nor change the lighting: you apply what it wrote.
+  also rename a preset.
+- **What it must ask you for**: applying or stopping an effect, and replacing or
+  deleting one of your effects or a preset. Candeo's window says what will change,
+  and nothing does until you agree there. You can let assistants apply and stop
+  effects without being asked; replacing and deleting always ask.
 - **What it previews is made up**: an effect tried by an assistant reads no key
   press, sound, signal or temperature of your computer.
 - **What it reads goes to the assistant, and to whatever service the assistant
@@ -112,8 +115,9 @@ it on, and turning it off disconnects every assistant.
 - **Only your own programs can connect**: assistants reach Candeo through a local
   channel only your account on this computer can open. No network port opens.
 - The log records when an assistant connects and leaves, by the name it gives,
-  and each effect or preset it adds or renames, or fails to, by its name: never
-  what it reads, nor the source or the settings it writes.
+  and each change it makes or asks for: the tool, the device, the effect, and
+  whether you agreed. Never what it reads, nor the source, the settings or a
+  preset's name.
 
 ## What you send, if you choose to
 
