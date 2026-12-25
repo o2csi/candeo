@@ -19,6 +19,52 @@
     "dismiss": "Diese Meldung schließen",
     "openWindowsSecurity": "Windows-Sicherheit öffnen"
   },
+  "welcome": {
+    "label": "Willkommen",
+    "hello": {
+      "title": "Willkommen bei Candeo",
+      "lead": "Das Wichtigste in einer Minute: ein erster Effekt, dann eine Ebene darüber."
+    },
+    "ready": {
+      "title": "Ihr Gerät ist bereit | Ihre Geräte sind bereit",
+      "lead": "Candeo beleuchtet nur, was Sie steuern, und Sie können es jederzeit freigeben."
+    },
+    "untried": {
+      "title": "Ihr Gerät kann ausprobiert werden | Ihre Geräte können ausprobiert werden",
+      "lead": "Candeo erkennt es, aber noch niemand hat geprüft, wie es leuchtet. | Candeo erkennt sie, aber noch niemand hat geprüft, wie sie leuchten."
+    },
+    "unsupported": {
+      "title": "Ihr Gerät wird noch nicht unterstützt | Ihre Geräte werden noch nicht unterstützt",
+      "lead": "Candeo sieht es, weiß aber noch nicht, wie es zu beleuchten ist. | Candeo sieht sie, weiß aber noch nicht, wie sie zu beleuchten sind."
+    },
+    "none": {
+      "title": "Schließen Sie Ihre Tastatur an",
+      "lead": "Sie erscheint hier, sobald Candeo sie erkennt."
+    },
+    "effect": {
+      "title": "Wählen Sie einen ersten Effekt",
+      "lead": "Er leuchtet sofort, und Sie können alle ausprobieren.",
+      "demo": "Klicken Sie auf einen Effekt, um ihn in der Zeichnung zu sehen."
+    },
+    "layer": {
+      "title": "Fügen Sie eine Ebene hinzu",
+      "lead": "Eine Ebene legt einen zweiten Effekt auf einen Teil der Tastatur und lässt den Rest, wie er ist. Probieren Sie es auf den Bewegungstasten aus.",
+      "add": "Ebene auf den Bewegungstasten hinzufügen",
+      "remove": "Ebene entfernen"
+    },
+    "controlDevice": "{name} steuern",
+    "itsEffect": "Effekt wählen",
+    "toDevices": "Unter „Geräte“ ausprobieren",
+    "ask": "Unterstützung anfragen",
+    "supported": "Unterstützte Geräte ansehen",
+    "progress": "Schritt {n} von {total}",
+    "start": "Loslegen",
+    "later": "Später",
+    "back": "Zurück",
+    "next": "Weiter",
+    "done": "Fertig",
+    "skip": "Einführung überspringen"
+  },
   "effects": {
     "columns": {
       "devices": "Geräte",
@@ -777,6 +823,10 @@
         "zh": "简体中文",
         "ja": "日本語"
       }
+    },
+    "help": {
+      "title": "Hilfe",
+      "guide": "Einführung erneut ansehen"
     },
     "startup": {
       "title": "Start",

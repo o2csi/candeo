@@ -19,6 +19,52 @@
     "dismiss": "Close this message",
     "openWindowsSecurity": "Open Windows Security"
   },
+  "welcome": {
+    "label": "Welcome",
+    "hello": {
+      "title": "Welcome to Candeo",
+      "lead": "The essentials in a minute: a first effect, then a layer over it."
+    },
+    "ready": {
+      "title": "Your device is ready | Your devices are ready",
+      "lead": "Candeo lights only what you control, and you can release it at any time."
+    },
+    "untried": {
+      "title": "Your device can be tried | Your devices can be tried",
+      "lead": "Candeo recognises it, but nobody has checked yet how it lights. | Candeo recognises them, but nobody has checked yet how they light."
+    },
+    "unsupported": {
+      "title": "Your device is not supported yet | Your devices are not supported yet",
+      "lead": "Candeo sees it, but does not know how to light it yet. | Candeo sees them, but does not know how to light them yet."
+    },
+    "none": {
+      "title": "Plug in your keyboard",
+      "lead": "It appears here as soon as Candeo recognises it."
+    },
+    "effect": {
+      "title": "Choose a first effect",
+      "lead": "It lights up at once, and you can try them all.",
+      "demo": "Click one to see it on the drawing."
+    },
+    "layer": {
+      "title": "Add a layer",
+      "lead": "A layer puts a second effect on part of the keyboard, and leaves the rest as it is. Try it on the movement keys.",
+      "add": "Add a layer on the movement keys",
+      "remove": "Remove the layer"
+    },
+    "controlDevice": "Control {name}",
+    "itsEffect": "Choose its effect",
+    "toDevices": "Try it in Devices",
+    "ask": "Ask for its support",
+    "supported": "See the supported devices",
+    "progress": "Step {n} of {total}",
+    "start": "Start",
+    "later": "Later",
+    "back": "Back",
+    "next": "Continue",
+    "done": "Finish",
+    "skip": "Skip the guide"
+  },
   "effects": {
     "columns": {
       "devices": "Devices",
@@ -777,6 +823,10 @@
         "zh": "简体中文",
         "ja": "日本語"
       }
+    },
+    "help": {
+      "title": "Help",
+      "guide": "See the guide again"
     },
     "startup": {
       "title": "Startup",

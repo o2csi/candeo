@@ -103,6 +103,9 @@ async function detect(): Promise<void> {
   unsupported.value = await unsupportedDevices().catch(() => unsupported.value)
 }
 
+/** The list is read again when a device is plugged in or out, supported or not. */
+watch(devices, detect)
+
 async function attempt(action: () => Promise<unknown>): Promise<void> {
   fileError.value = null
   await action().catch((e: unknown) => {

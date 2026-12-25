@@ -171,7 +171,14 @@ export function useDevice() {
   async function adopt(device: DeviceInfo) {
     // `null`: adopted but unplugged. It is not an error.
     const info = await run(() => api.adoptDevice(device.vid, device.pid))
+    const refused = error.value
     await refresh()
+    // An opening that failed is kept by the device, whose card says it. A
+    // decision that was not even stored has only this, which the read above
+    // cleared.
+    if (refused && devices.value.find((d) => same(d, device))?.state !== 'adopted') {
+      error.value = refused
+    }
     return info
   }
 

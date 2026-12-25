@@ -19,6 +19,52 @@
     "dismiss": "Cerrar este mensaje",
     "openWindowsSecurity": "Abrir Seguridad de Windows"
   },
+  "welcome": {
+    "label": "Bienvenida",
+    "hello": {
+      "title": "Te damos la bienvenida a Candeo",
+      "lead": "Lo esencial en un minuto: un primer efecto y, luego, una capa encima."
+    },
+    "ready": {
+      "title": "Tu dispositivo está listo | Tus dispositivos están listos",
+      "lead": "Candeo solo ilumina lo que controlas, y puedes liberarlo en cualquier momento."
+    },
+    "untried": {
+      "title": "Tu dispositivo se puede probar | Tus dispositivos se pueden probar",
+      "lead": "Candeo lo reconoce, pero nadie ha verificado aún cómo se ilumina. | Candeo los reconoce, pero nadie ha verificado aún cómo se iluminan."
+    },
+    "unsupported": {
+      "title": "Tu dispositivo aún no es compatible | Tus dispositivos aún no son compatibles",
+      "lead": "Candeo lo ve, pero aún no sabe iluminarlo. | Candeo los ve, pero aún no sabe iluminarlos."
+    },
+    "none": {
+      "title": "Conecta tu teclado",
+      "lead": "Aparece aquí en cuanto Candeo lo reconoce."
+    },
+    "effect": {
+      "title": "Elige un primer efecto",
+      "lead": "Se enciende al momento, y puedes probarlos todos.",
+      "demo": "Haz clic en uno para verlo en el dibujo."
+    },
+    "layer": {
+      "title": "Añade una capa",
+      "lead": "Una capa pone un segundo efecto en una parte del teclado y deja el resto como está. Pruébalo en las teclas de movimiento.",
+      "add": "Añadir una capa en las teclas de movimiento",
+      "remove": "Quitar la capa"
+    },
+    "controlDevice": "Controlar {name}",
+    "itsEffect": "Elegir su efecto",
+    "toDevices": "Probar en Dispositivos",
+    "ask": "Pedir su compatibilidad",
+    "supported": "Ver los dispositivos compatibles",
+    "progress": "Paso {n} de {total}",
+    "start": "Empezar",
+    "later": "Más tarde",
+    "back": "Atrás",
+    "next": "Continuar",
+    "done": "Terminar",
+    "skip": "Omitir la guía"
+  },
   "effects": {
     "columns": {
       "devices": "Dispositivos",
@@ -777,6 +823,10 @@
         "zh": "简体中文",
         "ja": "日本語"
       }
+    },
+    "help": {
+      "title": "Ayuda",
+      "guide": "Volver a ver la guía"
     },
     "startup": {
       "title": "Inicio",

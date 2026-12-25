@@ -270,6 +270,19 @@ const current = ref<number | null>(null)
  */
 const boardFocused = ref(false)
 
+/*
+ * The focus is listened to only while choosing keys: Chromium makes a tab stop
+ * of any SVG element with a focus listener, so a plain drawing held the
+ * keyboard for one press of Tab per key.
+ */
+function onFocusIn(): void {
+  boardFocused.value = true
+}
+
+function onFocusOut(): void {
+  boardFocused.value = false
+}
+
 const ring = computed(() =>
   chosen.value && boardFocused.value
     ? (props.layout.keys.find((k) => k.index === current.value) ?? null)
@@ -367,8 +380,7 @@ function onKeyDown(e: KeyboardEvent, index: number): void {
       preserveAspectRatio="xMidYMid meet"
       :role="chosen ? 'group' : 'img'"
       :aria-label="chosen ? t('layers.select.board') : label"
-      @focusin="boardFocused = true"
-      @focusout="boardFocused = false"
+      v-on="chosen ? { focusin: onFocusIn, focusout: onFocusOut } : {}"
     >
       <!-- What lights nothing: drawn first, faint, and themed like the chassis. -->
       <rect
@@ -398,7 +410,7 @@ function onKeyDown(e: KeyboardEvent, index: number): void {
         @pointerdown="onPointerDown($event, cap.index)"
         @pointerenter="onPointerEnter(cap.index)"
         @keydown="onKeyDown($event, cap.index)"
-        @focus="current = cap.index"
+        v-on="chosen ? { focus: () => (current = cap.index) } : {}"
       >
         <path
           v-if="cap.path"

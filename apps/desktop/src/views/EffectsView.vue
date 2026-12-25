@@ -91,6 +91,8 @@ import {
   forgetEffectSettings,
   missingBuiltins,
   openEffectsDir,
+  openSiteDevices,
+  reportUnsupportedDevice,
   restoreBuiltin,
   engineStatus,
   getDefaultLayout,
@@ -103,6 +105,7 @@ import {
   resumeDevice,
   startEffect,
   stopEffect,
+  unsupportedDevices,
   type Bindings,
   type Dimming,
   type EffectEntry,
@@ -149,7 +152,14 @@ import {
   type SavedLayerRecord,
 } from '../api/layers'
 import { deviceOf, regionOf, targetFor, targetKey, type Target } from '../api/target'
-import type { DeviceInfo, DeviceRef, LayoutInfo, RegionInfo, Rgb } from '../api/types'
+import type {
+  DeviceInfo,
+  DeviceRef,
+  LayoutInfo,
+  RegionInfo,
+  Rgb,
+  UnsupportedDevice,
+} from '../api/types'
 import BrightnessFollow from '../components/BrightnessFollow.vue'
 import DetailCard from '../components/DetailCard.vue'
 import EffectParamsForm from '../components/EffectParamsForm.vue'
@@ -165,6 +175,7 @@ import EffectSwatch from '../components/EffectSwatch.vue'
 import FailureNote from '../components/FailureNote.vue'
 import KeyboardSimulator from '../components/KeyboardSimulator.vue'
 import RegionGlyph from '../components/RegionGlyph.vue'
+import WelcomePanel from '../components/WelcomePanel.vue'
 import {
   applyLabel,
   atLimit,
@@ -220,6 +231,7 @@ import { deviceStatus, statusLabel } from '../composables/deviceStatus'
 import { brightnessSlider } from '../composables/dimming'
 import { goesLive, interruptionLine, showsDeviceFrames } from '../composables/interruption'
 import { deviceEffect } from '../composables/effectSelection'
+import { ids } from '../composables/devicesPage'
 import { presetSettings } from '../composables/presets'
 import { useDevice } from '../composables/useDevice'
 import { useLayouts } from '../composables/layouts'
@@ -237,6 +249,18 @@ import {
   type HardwareEffect,
 } from '../composables/useEffects'
 import { apart, merge, sendLive, useSettings } from '../composables/useSettings'
+import {
+  DRAWN_KEYBOARD,
+  drawnEffect,
+  firstEffects,
+  guideLayer,
+  LAYER_EFFECT,
+  phaseOf,
+  phasesFor,
+  useWelcome,
+  welcomeStep,
+  type Phase,
+} from '../composables/welcome'
 import { refreshLibrary, relistLibrary } from '../editor/library'
 import { joinNames, t } from '../i18n'
 import { localized } from '../i18n/text'
@@ -260,7 +284,7 @@ const shutDevices = shut.devices
 const shutEffects = shut.effects
 
 const router = useRouter()
-const { devices, current, select, selectRegion, regionOn, busy, refresh } = useDevice()
+const { devices, current, select, selectRegion, regionOn, busy, refresh, adopt } = useDevice()
 const { layoutOf, ensure: ensureLayouts } = useLayouts()
 // `apply` does not throw: it stores its failure in `applyError`, which must
 // therefore be shown, or a hardware mode refused by the device would say nothing.
@@ -1241,6 +1265,7 @@ const previewBase = computed<PreviewBase | null>(() => {
  * the single effect's preview of a target without layers, as before them.
  */
 const stackPreview = computed<PreviewedStack | null>(() => {
+  if (welcome.value !== null) return guidePreview.value
   const row = selection.value
   if (row.kind === 'base' && (stack.value.length === 0 || selectedEffect.value?.hardware)) return null
   const layers = previewLayers(stack.value, row, edited.value, solo.value && row.kind !== 'base')
@@ -1252,9 +1277,12 @@ const stackPreview = computed<PreviewedStack | null>(() => {
 /**
  * True when the simulator must show the device's stream: not a rule's, under
  * the applied effect's name. A layer's row as it runs, and the new layer before
- * its effect, show the device's frames: the stack, composed.
+ * its effect, show the device's frames: the stack, composed. The guide shows
+ * the device on the device's own steps, whatever is chosen: an effect that fails
+ * to start leaves the former one lit.
  */
 const showsDevice = computed(() => {
+  if (welcome.value !== null) return !drawnOnly.value && runningHere.value
   const interrupted = Boolean(status.value?.interruption)
   if (selection.value.kind === 'base') {
     return showsDeviceFrames(runningHere.value, applied.value, interrupted)
@@ -1275,17 +1303,146 @@ const deviceLoop = computed<string | null>(() => {
   return `${parts}|${s.interruption?.rule ?? ''}`
 })
 
+/**
+ * The guide, which stands in for the columns (`docs/design/welcome.md`).
+ */
+const {
+  progress: guide,
+  go: goTo,
+  pick: pickDevice,
+  chooseDevice,
+  choose: keepChoice,
+  drawLayer,
+  keepLayer,
+  leave: leaveWelcome,
+} = useWelcome()
+
+/** Read only while it can show: whoever controls a device never needs it here. */
+const unsupported = ref<UnsupportedDevice[]>([])
+
+const step = computed(() => welcomeStep(devices.value, unsupported.value, guide.value))
+
+/** The device the guide lights, once controlled from there. */
+const guideDevice = computed(() =>
+  step.value && 'device' in step.value ? step.value.device : null,
+)
+
+/** The positions of the movement keys on the device controlled from the guide; `null` until read. */
+const movementKeys = ref<number[] | null>(null)
+watch(
+  () => (guideDevice.value ? ids(guideDevice.value) : null),
+  async (device) => {
+    movementKeys.value = null
+    const d = guideDevice.value
+    if (!d) return
+    // Another one may have been selected since, in this screen: the effect and the
+    // layer go to the device the guide shows.
+    if (!selectedDevice.value || ids(selectedDevice.value) !== device) select({ vid: d.vid, pid: d.pid })
+    const lit = await resolveMask({ vid: d.vid, pid: d.pid }, { group: 'wasd' }).catch(() => [])
+    const now = guideDevice.value
+    if (now && ids(now) === device) movementKeys.value = lit
+  },
+  { immediate: true },
+)
+
+/**
+ * The guide shows on the drawing alone, and sends nothing: before a device is
+ * controlled, for someone who has their lighting, and for the layer on a device
+ * without movement keys, one lit by zones.
+ */
+const drawnOnly = computed(() => {
+  const s = step.value
+  if (s === null || s.kind === 'hello') return true
+  if (s.kind === 'effect') return s.device === null
+  if (s.kind === 'layer') return s.device === null || movementKeys.value?.length === 0
+  return false
+})
+
+/**
+ * Checked against the device just opened: until its own drawing is read, the
+ * gallery's list is the default keyboard's.
+ */
+const firstChoices = computed<Choice[]>(() => {
+  const s = step.value
+  if (s === null) return []
+  const lit = !drawnOnly.value && 'device' in s ? s.device : null
+  return firstEffects(library.value.map(fromEntry), lit ?? DRAWN_KEYBOARD)
+})
+
+/** The effect the guide's layer runs; `null` once it was removed from the library. */
+const layerEffect = computed(
+  () =>
+    library.value.find((e) => e.kind === 'builtin' && e.name === LAYER_EFFECT && e.state === 'ready')?.id ??
+    null,
+)
+
+/** Every built-in effect removed: nothing to choose here, and the columns restore them. */
+const welcome = computed(() =>
+  step.value?.kind === 'effect' && libraryRead.value && firstChoices.value.length === 0
+    ? null
+    : step.value,
+)
+
+const guideEffect = computed<string | null>(() => {
+  if (!drawnOnly.value) return runningHere.value ? activeId.value : null
+  // On a device without movement keys, the drawing goes on with what runs there.
+  const running = runningHere.value ? activeId.value : null
+  return drawnEffect(library.value.map(fromEntry), guideDevice.value ? running : guide.value.effect)
+})
+
+const guidePreview = computed<PreviewedStack | null>(() => {
+  const base = guideEffect.value
+  if (!drawnOnly.value || base === null) return null
+  const over = welcome.value?.kind === 'layer' && guide.value.drawnLayer ? layerEffect.value : null
+  return {
+    key: `guide|${base}|${over ?? ''}`,
+    base: { effect: base, params: {}, bindings: {} },
+    layers: over === null ? [] : [{ id: 'guide', ...guideLayer(over) }],
+  }
+})
+
+/** The layer the guide added on this device, while it is still there. */
+const guideLayerId = computed(() => {
+  const id = guideDevice.value ? guide.value.layers[ids(guideDevice.value)] : undefined
+  return stack.value.find((l) => l.id === id)?.id ?? null
+})
+
+/** The guide's layer on the device, or on the drawing. */
+const layered = computed(() => (drawnOnly.value ? guide.value.drawnLayer : guideLayerId.value !== null))
+
+/** Whether the device has movement keys is not known yet: the layer could go to one lit by zones. */
+const readingKeys = computed(() => {
+  const s = step.value
+  return s?.kind === 'layer' && s.device !== null && movementKeys.value === null
+})
+
+const phases = computed(() => phasesFor(devices.value, guide.value, layerEffect.value !== null))
+
+/** Where the guide goes back to; `null` on its first step, and on the devices once one is controlled. */
+const phaseBefore = computed<Phase | null>(() => {
+  const s = welcome.value
+  if (s === null || (guide.value.choosing && phaseOf(s) === 'light')) return null
+  return phases.value[phases.value.indexOf(phaseOf(s)) - 1] ?? null
+})
+const phaseAfter = computed<Phase | null>(() =>
+  welcome.value === null
+    ? null
+    : (phases.value[phases.value.indexOf(phaseOf(welcome.value)) + 1] ?? null),
+)
+
 const { frame, restartPreview } = useSimulatorFeed({
-  layout: () => board.value,
-  device: () => target.value,
+  layout: () => (guidePreview.value && welcome.value ? fallback.value : board.value),
+  // The guide's drawing is a keyboard of its own, whatever device is selected.
+  device: () => (guidePreview.value && welcome.value ? null : target.value),
   showsDevice: () => showsDevice.value,
   // A split device's region: its preview laid over what the device shows.
-  focus: () => selectedRegion.value?.positions ?? null,
+  focus: () => (welcome.value ? null : (selectedRegion.value?.positions ?? null)),
   deviceLoop: () => deviceLoop.value,
   // A hardware effect is run by the firmware and the app never sees its frames:
   // previewing it would mean inventing them.
   previewed: () => {
-    if (stackPreview.value) return null
+    // The guide's own preview is a stack, and it has none while the device shows.
+    if (stackPreview.value || welcome.value) return null
     const c = selectedEffect.value
     // Nor an effect that cannot run: its JavaScript is not there, or does not load.
     return c && !c.hardware && c.state === 'ready' ? c.id : null
@@ -1296,6 +1453,7 @@ const { frame, restartPreview } = useSimulatorFeed({
   // What it *is* drawn as, which is a different promise: a legend of what the
   // effect was seen doing, not the device's frames. The note below says so.
   illustrated: () => {
+    if (welcome.value) return null
     const looks = selectedEffect.value?.hardware?.looks
     return isLook(looks) ? looks : null
   },
@@ -1379,6 +1537,123 @@ async function applyEffect(): Promise<void> {
     // source of truth, which would diverge at the first write failure.
     await reloadSettings()
   }
+}
+
+// ---------------------------------------------------------------- welcome
+
+/** Read again with the list, which a device plugged in or out refreshes. */
+watch(
+  devices,
+  async () => {
+    if (welcome.value === null || 'device' in welcome.value) return
+    unsupported.value = await unsupportedDevices().catch(() => unsupported.value)
+  },
+  { immediate: true },
+)
+
+/** The device's own drawing, open or not, once it is the only one offered. */
+const welcomeDevice = computed(() => {
+  const s = welcome.value
+  if (s && 'device' in s) return s.device
+  return s?.kind === 'ready' && s.devices.length === 1 ? s.devices[0] : null
+})
+watch(
+  welcomeDevice,
+  (d) => {
+    if (d) void ensureLayouts([d])
+  },
+  { immediate: true },
+)
+/** Without a device, a keyboard to plug in. Another one's drawing would name the wrong device. */
+const welcomeLayout = computed(() => {
+  if (drawnOnly.value) return fallback.value
+  if (welcomeDevice.value) return layoutOf(welcomeDevice.value) ?? null
+  return welcome.value?.kind === 'none' ? board.value : null
+})
+
+/**
+ * The device leaves the welcome for the usual screen when it does not open, or
+ * is unplugged: coming back to it once plugged in again would surprise. The
+ * columns then open on what it runs, brought into view, and take the focus of
+ * the button that went away with the welcome.
+ */
+const firstTitle = ref<HTMLElement | null>(null)
+watch(welcome, (now) => {
+  if (now !== null) return
+  leaveWelcome()
+  if (loaded.value) void followDevice()
+  void nextTick(() => {
+    if (document.activeElement === document.body) firstTitle.value?.focus()
+  })
+})
+
+/** Whatever stops the light: nothing else on the welcome would say it. */
+const welcomeFailure = computed<unknown>(
+  () =>
+    problem.value ??
+    (previewError.value ? t('effects.previewError', { error: previewError.value }) : null) ??
+    (effectError.value ? t('effects.effectError', { error: effectError.value }) : null) ??
+    deviceTrouble.value ??
+    listError.value,
+)
+
+async function controlFirst(d: DeviceInfo): Promise<void> {
+  pickDevice(ids(d))
+  select({ vid: d.vid, pid: d.pid })
+  // Controlled a moment ago, from here: opening it again would cut its light.
+  if (d.state === 'adopted' && d.open) return
+  await adopt(d)
+  // It did not open: its card in *Devices* says why, and stays there.
+  const now = devices.value.find((x) => ids(x) === ids(d))
+  // Someone who went to another tab meanwhile is left there.
+  if (alive && now?.state === 'adopted' && !now.open) await router.push('/devices')
+}
+
+async function applyFirst(id: string): Promise<void> {
+  problem.value = null
+  if (drawnOnly.value) {
+    keepChoice(id)
+    return
+  }
+  pickEffect(id)
+  await applyEffect()
+}
+
+/** Adds the guide's layer over the first effect, or takes it out. */
+async function toggleFirstLayer(): Promise<void> {
+  const effect = layerEffect.value
+  if (drawnOnly.value || effect === null) {
+    drawLayer(!guide.value.drawnLayer)
+    return
+  }
+  const where = target.value
+  const device = guideDevice.value
+  if (!where || !device) return
+  const there = guideLayerId.value
+  working.value = true
+  await layerCommand(async () => {
+    if (there !== null) await removeLayer(where, there)
+    keepLayer(ids(device), there === null ? await addLayer(where, guideLayer(effect)) : null)
+  })
+  working.value = false
+}
+
+function backward(): void {
+  if (phaseBefore.value === 'light' && guideDevice.value) chooseDevice()
+  else if (phaseBefore.value) goTo(phaseBefore.value)
+}
+
+function onward(): void {
+  if (phaseAfter.value) goTo(phaseAfter.value)
+  else leaveWelcome()
+}
+
+function reportFirst(d: UnsupportedDevice): void {
+  void reportUnsupportedDevice(d.vid, d.pid).catch((e: unknown) => (problem.value = e))
+}
+
+function seeSupported(): void {
+  void openSiteDevices().catch((e: unknown) => (problem.value = e))
 }
 
 /**
@@ -2899,7 +3174,32 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section class="studio" :class="{ 'shut-1': shutDevices, 'shut-2': shutEffects }">
+  <WelcomePanel
+    v-if="welcome"
+    :step="welcome"
+    :effects="firstChoices"
+    :phases="phases"
+    :applied="guideEffect"
+    :drawn="drawnOnly"
+    :layered="layered"
+    :back="phaseBefore !== null"
+    :choosing="guide.choosing"
+    :live="showsDevice && status?.reachingKeyboard === true"
+    :layout="welcomeLayout"
+    :frame="frame"
+    :busy="busy || working || !loaded || readingKeys"
+    :failure="welcomeFailure"
+    @control="controlFirst"
+    @apply="applyFirst"
+    @report="reportFirst"
+    @supported="seeSupported"
+    @layer="toggleFirstLayer"
+    @back="backward"
+    @next="onward"
+    @leave="leaveWelcome"
+  />
+  <!-- Until the devices are read, which of the two screens to show is not known. -->
+  <section v-else-if="devices.length > 0 || loaded" class="studio" :class="{ 'shut-1': shutDevices, 'shut-2': shutEffects }">
     <!-- --------------------------------------------------------- devices -->
     <section class="col devices" :class="{ shut: shutDevices }" :aria-label="t('effects.columns.devices')">
       <!--
@@ -2908,7 +3208,7 @@ onBeforeUnmount(() => {
         is already named for screen readers by its `aria-label`.
       -->
       <div class="col-head">
-        <p class="col-title">{{ t('effects.columns.devices') }}</p>
+        <p ref="firstTitle" class="col-title" tabindex="-1">{{ t('effects.columns.devices') }}</p>
         <button
           class="collapse"
           type="button"

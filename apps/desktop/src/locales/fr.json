@@ -19,6 +19,52 @@
     "dismiss": "Fermer ce message",
     "openWindowsSecurity": "Ouvrir Sécurité Windows"
   },
+  "welcome": {
+    "label": "Bienvenue",
+    "hello": {
+      "title": "Bienvenue dans Candeo",
+      "lead": "L'essentiel en une minute : un premier effet, puis un calque par-dessus."
+    },
+    "ready": {
+      "title": "Votre appareil est prêt | Vos appareils sont prêts",
+      "lead": "Candeo n'éclaire que ce que vous pilotez, et vous pouvez le libérer à tout moment."
+    },
+    "untried": {
+      "title": "Votre appareil peut être essayé | Vos appareils peuvent être essayés",
+      "lead": "Candeo le reconnaît, mais personne n'a encore vérifié comment il s'allume. | Candeo les reconnaît, mais personne n'a encore vérifié comment ils s'allument."
+    },
+    "unsupported": {
+      "title": "Votre appareil n'est pas encore pris en charge | Vos appareils ne sont pas encore pris en charge",
+      "lead": "Candeo le voit, mais ne sait pas encore l'éclairer. | Candeo les voit, mais ne sait pas encore les éclairer."
+    },
+    "none": {
+      "title": "Branchez votre clavier",
+      "lead": "Il apparaît ici dès que Candeo le reconnaît."
+    },
+    "effect": {
+      "title": "Choisissez un premier effet",
+      "lead": "Il s'allume tout de suite, et vous pouvez tous les essayer.",
+      "demo": "Cliquez pour voir chaque effet sur le dessin."
+    },
+    "layer": {
+      "title": "Superposez un calque",
+      "lead": "Un calque pose un second effet sur une partie du clavier, sans toucher au reste. Essayez sur les touches de déplacement.",
+      "add": "Ajouter un calque sur les touches de déplacement",
+      "remove": "Retirer le calque"
+    },
+    "controlDevice": "Piloter {name}",
+    "itsEffect": "Choisir son effet",
+    "toDevices": "Essayer dans Périphériques",
+    "ask": "Demander sa prise en charge",
+    "supported": "Voir les appareils pris en charge",
+    "progress": "Étape {n} sur {total}",
+    "start": "Commencer",
+    "later": "Plus tard",
+    "back": "Retour",
+    "next": "Continuer",
+    "done": "Terminer",
+    "skip": "Passer le guide"
+  },
   "effects": {
     "columns": {
       "devices": "Appareils",
@@ -777,6 +823,10 @@
         "zh": "简体中文",
         "ja": "日本語"
       }
+    },
+    "help": {
+      "title": "Aide",
+      "guide": "Revoir le guide"
     },
     "startup": {
       "title": "Démarrage",
