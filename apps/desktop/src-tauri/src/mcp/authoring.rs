@@ -694,6 +694,17 @@ mod tests {
         }));
         let departs = departures(&manifest, &same);
         assert_eq!(Value::Object(departs), serde_json::json!({ "pick": "b" }));
+        // What still fits stays, and one channel makes another colour.
+        let fits = map(serde_json::json!({
+            "n": 2, "c": { "r": 1, "g": 2, "b": 9 }, "on": false, "pick": "b",
+        }));
+        let (values, _) = still_fitting(&manifest, Some(&fits), &Bindings::new());
+        assert_eq!(values, fits);
+        let departs = departures(&manifest, &values);
+        assert_eq!(
+            Value::Object(departs),
+            serde_json::json!({ "c": { "r": 1, "g": 2, "b": 9 }, "on": false, "pick": "b" })
+        );
     }
 
     /// The colours come in the order `get_layout` lists the lights: read against

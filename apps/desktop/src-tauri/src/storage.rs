@@ -3965,6 +3965,13 @@ mod tests {
         for region in [None, Some("lid")] {
             assert_eq!(keep(region), (Some(values()), bindings()));
         }
+        // Nothing new writes nothing: a write would fail here.
+        let blocked = tmp.path().join("config").join("settings.json.tmp");
+        fs::create_dir(&blocked).unwrap();
+        for region in [None, Some("lid")] {
+            assert_eq!(keep(region), (Some(values()), bindings()));
+        }
+        fs::remove_dir(&blocked).unwrap();
         fs::remove_file(effects_dir(&tmp).join("Mine.ts")).unwrap();
         store.write_settings(&empty).unwrap();
         for region in [None, Some("lid")] {

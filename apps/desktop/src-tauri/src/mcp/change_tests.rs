@@ -818,6 +818,18 @@ async fn stopping_asks_only_when_something_stops() {
         let dark = Told::Dark(KEYBOARD, None, case == "rule");
         assert!(lights(f).contains(&dark), "{case}");
     }
+    // A region's own effect, whatever its neighbour runs; no rule held the
+    // device, so nothing comes back to the others.
+    let bench = Bench::new().await;
+    split(&bench.f);
+    bench
+        .f
+        .lights(ZONES, Some("keyboard"), Some("user:Neighbour"));
+    let lid = json!({ "device": ZONES, "region": "lid" });
+    let (_calling, request) = bench.ask("stop_effect", lid).await;
+    assert_eq!(request["change"]["effect"], "user:Glow");
+    assert_eq!(request["change"]["forgets"], Value::Null);
+    assert_eq!(request["change"]["othersReturn"], false);
 }
 
 #[tokio::test]
@@ -1404,6 +1416,34 @@ async fn what_is_destroyed_is_what_was_shown() {
         assert_eq!(code(calling).await, "mcpChangedMeanwhile", "{tool}: {what}");
         assert_eq!(bench.state(), before, "{tool}: {what}");
     }
+
+    // A layer in use, then a region's own settings: used where it was, with
+    // other values.
+    let layer: Meanwhile = |f| {
+        let stack = json!([{ "id": "a", "effect": "user:Glow", "values": { "speed": 3 } }]);
+        patch(
+            f,
+            json!({ "layers": [{ "vid": 0x1532, "pid": 0x0292, "stack": stack }] }),
+        );
+    };
+    let region: Meanwhile = |f| {
+        f.change(|s| {
+            let values = json!({ "speed": 3 }).as_object().cloned().unwrap();
+            s.set_region_effect_params(ZONES.vid, ZONES.pid, "lid", "user:Glow", values);
+        });
+    };
+    for meanwhile in [layer, region] {
+        let bench = Bench::new().await;
+        used_everywhere(&bench.f);
+        let (calling, _) = bench.ask("delete_effect", call("delete_effect")).await;
+        let shown = bench.state();
+        meanwhile(&bench.f);
+        let before = bench.state();
+        assert_ne!(before, shown);
+        bench.answer(YES);
+        assert_eq!(code(calling).await, "mcpChangedMeanwhile");
+        assert_eq!(bench.state(), before);
+    }
 }
 
 /// Split, made whole, or drawn otherwise under the same region's name.
@@ -1548,7 +1588,10 @@ async fn a_preset_of_an_effect_that_does_not_render_is_replaced_without_a_drawin
     let trips = GLOW.replace("frame.fill(", "null!.x; frame.fill(");
     bench.f.library().add_effect("Trips", &trips).unwrap();
     bench.f.change(|s| {
-        s.save_preset("user:Trips", "A", Default::default(), Default::default())
+        // One setting the effect no longer declares.
+        let values = json!({ "speed": 60, "old": 4 });
+        let values = values.as_object().cloned().unwrap();
+        s.save_preset("user:Trips", "A", values, Default::default())
             .unwrap();
     });
     let new = json!({
@@ -1558,7 +1601,10 @@ async fn a_preset_of_an_effect_that_does_not_render_is_replaced_without_a_drawin
     let (calling, request) = bench.ask("save_preset", new).await;
     assert_eq!(request["drawing"], Value::Null);
     let changes = request["change"]["changes"].as_array().unwrap();
-    assert_eq!(changes.len(), 2);
+    assert_eq!(changes.len(), 3);
+    assert_eq!(changes[2]["before"]["name"], "old");
+    assert_eq!(changes[2]["before"]["value"], 4);
+    assert_eq!(changes[2]["after"]["value"], Value::Null);
     assert_eq!(changes[0]["before"]["value"], 60);
     assert_eq!(changes[0]["after"]["value"], 2);
     assert_eq!(changes[1]["before"]["follows"], Value::Null);
