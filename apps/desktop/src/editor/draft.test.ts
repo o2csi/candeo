@@ -80,11 +80,12 @@ describe('drafts', () => {
   })
 
   it('leaves no version beside a text it was not written with', async () => {
-    const { store, ...d } = await drafts()
-    d.writeDraft('Rain', 'mine', 'version one')
-    // The storage is full from now on: one more write passes, or none.
-    const write = store.setItem
     for (const passing of [0, 1]) {
+      vi.resetModules()
+      const { store, ...d } = await drafts()
+      d.writeDraft('Rain', 'mine', 'version one')
+      // The storage is full from now on: one more write passes, or none.
+      const write = store.setItem
       let left = passing
       store.setItem = (k, v) => {
         if (left-- <= 0) throw new DOMException('full', 'QuotaExceededError')

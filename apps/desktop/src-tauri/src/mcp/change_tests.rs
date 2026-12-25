@@ -283,7 +283,8 @@ fn six() -> [(&'static str, Value); 6] {
         (
             "save_preset",
             json!({
-                "effect": "user:Glow", "name": "Calm", "values": { "speed": 77 }, "replace": true,
+                "effect": "user:Glow", "name": "Calm", "values": { "speed": 77 },
+                "bindings": { "word": "signal:door" }, "replace": true,
             }),
         ),
         (
@@ -362,6 +363,7 @@ async fn each_change_waits_for_the_window_then_is_made_once() {
             "save_effect" => {
                 assert_eq!(result["id"], "user:Glow");
                 assert_eq!(result["state"], "ready");
+                assert_eq!(result["diagnostics"], json!([]));
                 assert_eq!(f.file("Glow"), Some(glow()));
             }
             "delete_effect" => {
@@ -375,13 +377,20 @@ async fn each_change_waits_for_the_window_then_is_made_once() {
                 assert_eq!(f.settings().active_effect(0x1532, 0x0292), None);
             }
             "save_preset" => {
-                assert_eq!(result["presets"][0]["values"]["speed"], 77);
+                let bindings = json!({ "word": "signal:door" });
+                let said = &result["presets"][0];
+                assert_eq!(said["effect"], "user:Glow");
+                assert_eq!(said["name"], "Calm");
+                assert_eq!(said["values"]["speed"], 77);
+                assert_eq!(said["bindings"], bindings);
                 assert_eq!(f.settings().presets.len(), 1);
                 assert_eq!(f.settings().presets[0].values["speed"], 77);
+                assert_eq!(json!(f.settings().presets[0].bindings), bindings);
             }
             "delete_preset" => {
                 assert_eq!(result["presets"].as_array().unwrap().len(), 1);
                 let left = &result["presets"][0];
+                assert_eq!(left["effect"], "user:Glow");
                 assert_eq!(left["name"], "Loud");
                 assert_eq!(left["values"], json!({ "speed": 90 }));
                 assert_eq!(left["bindings"], json!({ "word": "signal:door" }));
@@ -757,8 +766,11 @@ async fn asking_turned_off_covers_applying_and_stopping_alone() {
             "apply_effect" => {
                 patch(f, json!({ "activeEffects": [] }));
                 f.lights(KEYBOARD, None, None);
+                let bindings = json!({ "word": "signal:door" });
+                let arguments = with(arguments, json!({ "bindings": bindings }));
                 succeeded(&bench.done(tool, arguments).await);
                 assert_eq!(started(f)[0].0["speed"], 5);
+                assert_eq!(kept(f).1, bindings);
                 let applied = f.settings();
                 let applied = applied.active_effect(0x1532, 0x0292);
                 assert_eq!(applied, Some("user:Glow"));

@@ -484,17 +484,17 @@ pub(crate) fn tools() -> Vec<Tool> {
             "stop_effect",
             "Stop an effect",
             "Stops the effect of an open device, or of one of its regions; its layers stay. The \
-             person agrees in Candeo's window first, unless they turned that off or nothing runs \
-             there. Answers with the device, as `list_devices` gives it.",
+             person agrees in Candeo's window first, unless they turned that off or there is \
+             nothing to stop. Answers with the device, as `list_devices` gives it.",
         ))),
         replacing(tool::<SaveEffectInput, SavedEffectView>(
             "save_effect",
             "Save an effect",
             "Adds an effect to the person's library, where it shows at once. A name taken among \
              their effects is refused, unless `replace` is true: the person then agrees in \
-             Candeo's window before their effect is written over. The source it already has changes \
-             nothing, and nobody is asked. Any other source that does not load is refused with \
-             its problems, and so is one that replaces an effect and has any. \
+             Candeo's window before their effect is written over. Replaced with the source it \
+             already has, nothing changes and nobody is asked. Any other source that does not \
+             load is refused with its problems, and so is one that replaces an effect and has any. \
              Saving lights nothing: what runs keeps its code until `apply_effect`.",
         )),
         replacing(tool::<DeleteEffectInput, DeletedView>(
@@ -508,8 +508,8 @@ pub(crate) fn tools() -> Vec<Tool> {
             "Save a preset",
             "Names settings for an effect, for the person to pick in Candeo. A name taken among \
              the effect's presets is refused, unless `replace` is true: the person then agrees \
-             in Candeo's window before it is written over. The settings it already has change \
-             nothing, and nobody is asked. Answers with the effect's presets.",
+             in Candeo's window before it is written over. Replaced with the settings it already \
+             has, nothing changes and nobody is asked. Answers with the effect's presets.",
         )),
         replacing(tool::<DeletePresetInput, PresetsView>(
             "delete_preset",
@@ -2033,6 +2033,20 @@ pub(super) mod tests {
     fn every_tool_says_what_it_does_and_has_both_schemas() {
         let tools = tools();
         assert_eq!(tools.len(), 18);
+        annotated(&tools);
+        for tool in &tools {
+            assert_eq!(tool.input_schema["type"], "object", "{}", tool.name);
+            assert!(tool.output_schema.is_some(), "{}", tool.name);
+            // Names as the specification allows them, and as §4.1 writes them.
+            assert!(tool
+                .name
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c == '_'));
+        }
+    }
+
+    /// What each tool says it does to what the person has.
+    fn annotated(tools: &[Tool]) {
         // Each of the six replaces or erases something, once the person agrees.
         let destructive = [
             "apply_effect",
@@ -2042,7 +2056,7 @@ pub(super) mod tests {
             "save_preset",
             "delete_preset",
         ];
-        for tool in &tools {
+        for tool in tools {
             let destroys = destructive.contains(&&*tool.name);
             let writes = destroys || tool.name == "rename_preset";
             let again = !writes || tool.name == "stop_effect";
@@ -2051,13 +2065,6 @@ pub(super) mod tests {
             assert_eq!(annotations.idempotent_hint, Some(again), "{}", tool.name);
             assert_eq!(annotations.destructive_hint, Some(destroys));
             assert_eq!(annotations.open_world_hint, Some(false));
-            assert_eq!(tool.input_schema["type"], "object", "{}", tool.name);
-            assert!(tool.output_schema.is_some(), "{}", tool.name);
-            // Names as the specification allows them, and as §4.1 writes them.
-            assert!(tool
-                .name
-                .chars()
-                .all(|c| c.is_ascii_lowercase() || c == '_'));
         }
     }
 
@@ -2104,6 +2111,7 @@ pub(super) mod tests {
             let listed = client.list_all_tools().await.unwrap();
             assert_eq!(listed.len(), 18, "{version}");
             // What an assistant receives, annotations included.
+            annotated(&listed);
             assert_eq!(
                 serde_json::to_value(&listed).unwrap(),
                 serde_json::to_value(tools()).unwrap()
