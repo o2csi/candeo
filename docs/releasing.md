@@ -101,8 +101,9 @@ job submits it (#162):
 
 So **a change users will see brings its line**, in each language, in its own
 pull request (`packaging/store/news/README.md`). The release pull request
-carries a comment with the *What's new* as it will be sent, updated at each
-merge; `node packaging/store/listing.mjs X.Y.Z` prints everything that would be.
+carries a comment with the *What's new* as it will be sent, to the languages the
+Store lists, updated at each merge; `node packaging/store/listing.mjs X.Y.Z`
+prints everything that would be.
 
 **The listing ships as the repository has it.** The same comment lists the
 features since the previous release next to whether `listing-*.md` changed, with
@@ -121,12 +122,15 @@ gh workflow run store-listing.yml -f tag=vX.Y.Z -f dry_run=false
 with the release the Store has. `packaging/store/submit-listing.mjs` creates a
 submission from the last published one through Partner Center's API, writes the
 listings of `main` and `packaging/store/screenshots/<locale>/` into it (they
-replace the screenshots it had), keeps that release's *What's new*, and commits
-it for certification. A language the Store does not list yet is added, with its
-screenshots; a release leaves such a language out, so run this after the release
-that brings one. Run it first without `dry_run=false`: it does everything
+replace the screenshots it had), keeps the *What's new* published, and commits
+it for certification. Run it first without `dry_run=false`: it does everything
 but the commit, then deletes its draft. It stops when a submission is already
 pending.
+
+**A new language on the Store** needs its `listing-*.md` and its screenshots: a
+release leaves it out, and `store-listing.yml` adds it once
+`packaging/store/screenshots/<locale>/` holds at least one. Release the version
+that speaks it first, take and commit its screenshots, then run the workflow.
 
 The screenshots are taken from the running app by
 `packaging/store/screenshots/capture.mjs` (its header says how), in each

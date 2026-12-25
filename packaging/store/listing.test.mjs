@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -98,6 +98,19 @@ test('a release’s what’s new starts with its version and ends with a link to
     news.fr,
     'Version 1.2.0\n\n• Un.\n\nTous les changements : https://github.com/o2csi/candeo/releases/tag/v1.2.0',
   )
+  const others = whatsNew(
+    { 'news/a.md': 'es: Uno.\nde: Eins.\npt: Um.\nzh: 一。\nja: いち。' },
+    ['es', 'de', 'pt', 'zh', 'ja'],
+    '1.2.0',
+  )
+  const url = 'https://github.com/o2csi/candeo/releases/tag/v1.2.0'
+  assert.deepEqual(others, {
+    es: `Versión 1.2.0\n\n• Uno.\n\nTodos los cambios: ${url}`,
+    de: `Version 1.2.0\n\n• Eins.\n\nAlle Änderungen: ${url}`,
+    pt: `Versão 1.2.0\n\n• Um.\n\nTodas as mudanças: ${url}`,
+    zh: `版本 1.2.0\n\n• 一。\n\n所有更改：${url}`,
+    ja: `バージョン 1.2.0\n\n• いち。\n\nすべての変更点: ${url}`,
+  })
   assert.throws(() => whatsNew({ 'news/a.md': 'it: Uno.' }, ['it'], '1.2.0'), /no What's new frame for it/)
 })
 
@@ -170,11 +183,22 @@ test('the listings and the fragments in the repository parse', () => {
   // together outgrow what one release sends. A release's own length is checked
   // on its pull request, from the fragments added since the previous one.
   const languages = listings.map(languageOf)
+  let two = 0
   for (const [name, text] of Object.entries(readNews())) {
-    // Released before the Store page had the five others, a fragment has two.
-    const released = !/^(de|es|ja|pt|zh):/m.test(text)
-    whatsNew({ [name]: text }, released ? ['en', 'fr'] : languages, '1.0.0')
+    const inTwo = !/^(de|es|ja|pt|zh):/m.test(text)
+    if (inTwo) two++
+    whatsNew({ [name]: text }, inTwo ? ['en', 'fr'] : languages)
   }
+  // Up to v0.25.0 a fragment had two languages, and released files stay: one
+  // more in two languages is a new one missing the five others.
+  assert.equal(two, 55, 'a new line of news/ is written in each language (news/README.md)')
+})
+
+test('the package declares the languages the listings are written in', () => {
+  const manifest = readFileSync(new URL('../windows/AppxManifest.xml', import.meta.url), 'utf8')
+  const declared = [...manifest.matchAll(/<Resource Language="([^"]+)"/g)].map((match) => match[1])
+  assert.equal(declared[0], 'en-us', 'the default language comes first')
+  assert.deepEqual(declared.sort(), readListings().map((listing) => listing.locale).sort())
 })
 
 test('a release gathers the fragments added since the previous one', (t) => {

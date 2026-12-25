@@ -163,7 +163,7 @@ export function previewComment(since, news, problem, listing) {
       `No line added to \`packaging/store/news/\` since ${since}. Without one, the Store submission waits as a draft.`,
     )
   } else {
-    lines.push(`Gathered from \`packaging/store/news/\` since ${since}, sent with this release.`)
+    lines.push(`Gathered from \`packaging/store/news/\` since ${since}, sent with this release to the languages the Store lists.`)
     for (const [language, notes] of Object.entries(news)) lines.push('', `**${language}**`, '', notes)
   }
   if (listing && listing.features.length > 0) lines.push('', ...listingCheck(since, listing))
@@ -311,13 +311,13 @@ export function listingsOf(version, ref = 'HEAD') {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const [first, second] = process.argv.slice(2)
+  const [first, second, ...others] = process.argv.slice(2)
   const preview = first === '--preview'
   // In a preview, the version the release pull request proposes, when its title
   // was read: the comment then shows exactly what will be sent.
   const version = preview ? second : first
   const isVersion = /^\d+\.\d+\.\d+$/.test(version ?? '')
-  if (preview ? version !== undefined && !isVersion : !isVersion) {
+  if ((preview ? version !== undefined && !isVersion : !isVersion || second) || others.length > 0) {
     console.error('usage: node packaging/store/listing.mjs <version> | --preview [<version>]')
     process.exit(2)
   }

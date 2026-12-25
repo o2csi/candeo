@@ -235,10 +235,13 @@ async function main() {
   const cdp = await connect()
   const en = actions(cdp, LABELS.en)
   // The app's language and Valve's integration, whatever they are, to come back to them.
-  await en.click(LABELS.en.back)
+  for (const { back } of Object.values(LABELS)) await en.click(back, 100)
   await toSettings(cdp)
   const was = await en.language('en')
   if (was === null) throw new Error('the language setting was not found in Settings')
+  // The picture is of the request: without one, the effect would be applied.
+  if (await cdp.run(`window.__TAURI_INTERNALS__.invoke('get_mcp').then((mcp) => mcp.lightingWithoutAsking)`))
+    throw new Error('assistants light without asking: turn the question back on in Settings')
   const valve = await en.valve(true)
   const mcp = await assistants(cdp, true)
   try {

@@ -26,7 +26,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { crc32 } from 'node:zlib'
 
-import { NO_NEWS, applyListings, listingsOf } from './listing.mjs'
+import { NO_NEWS, applyListings, listingsOf, readListings } from './listing.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const SCREENSHOTS = join(HERE, 'screenshots')
@@ -59,7 +59,8 @@ export function readScreenshots(folder = SCREENSHOTS) {
 /**
  * The submission with a listing for each locale of `locales` it lacks, copied
  * from the English one for what is the same everywhere (site, support, licence).
- * Its images are left out: they are another language's.
+ * Its images, its *What's new* and what it says per platform are left out: they
+ * are another language's.
  */
 export function addLocales(submission, locales) {
   const updated = structuredClone(submission)
@@ -71,6 +72,8 @@ export function addLocales(submission, locales) {
     const listing = structuredClone(english)
     const base = listing[keyOf(listing, 'baseListing')]
     base[keyOf(base, 'images') ?? 'images'] = []
+    base[keyOf(base, 'releaseNotes') ?? 'releaseNotes'] = ''
+    listing[keyOf(listing, 'platformOverrides') ?? 'platformOverrides'] = {}
     byLanguage[locale] = listing
   }
   return { submission: updated, added }
@@ -184,6 +187,47 @@ function client(bearer, product) {
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
+/**
+ * The last published submission with the texts and the screenshots of this
+ * folder. A language it lists keeps the *What's new* it has, which may have been
+ * written by hand; one it does not list is added when it has screenshots, with
+ * `notes`, by locale, for its *What's new*. Returns the ZIP's entries too, and
+ * what to say in the log.
+ */
+export function resend(published, listings, screenshots, notes) {
+  const wanted = listings.map(({ locale }) => locale).filter((locale) => screenshots[locale])
+  const locales = addLocales(published, wanted)
+  const texts = applyListings(
+    locales.submission,
+    listings.map((listing) =>
+      locales.added.includes(listing.locale)
+        ? { ...listing, fields: { ...listing.fields, releaseNotes: notes[listing.locale] ?? '' } }
+        : listing,
+    ),
+  )
+  const images = applyScreenshots(texts.submission, screenshots)
+  return {
+    submission: images.submission,
+    entries: images.entries,
+    log: [
+      ...locales.added.map((locale) => `language added: ${locale}`),
+      ...texts.skipped.map((line) => `listing skipped: ${line}`),
+      ...images.skipped.map((locale) => `screenshots skipped: ${locale} is not a language of the listing`),
+    ],
+  }
+}
+
+/** Each locale's *What's new* as `tag` holds it: none when it was written in fewer languages. */
+function notesOf(tag) {
+  try {
+    const { listings } = listingsOf(tag.slice(1), tag)
+    return Object.fromEntries(listings.map(({ locale, fields }) => [locale, fields.releaseNotes]))
+  } catch (error) {
+    console.log(`no What's new for a language added: ${error.message}`)
+    return {}
+  }
+}
+
 /** Writes `version`'s texts into the draft its package was just uploaded to. */
 export async function writeRelease(api, version, { listings, news } = listingsOf(version)) {
   if (!news) return NO_NEWS
@@ -199,10 +243,10 @@ export async function writeRelease(api, version, { listings, news } = listingsOf
 }
 
 async function main() {
-  const [first, second] = process.argv.slice(2)
+  const [first, second, ...others] = process.argv.slice(2)
   const release = first === '--release'
   const tag = release ? `v${second}` : first
-  if (!/^v\d+\.\d+\.\d+$/.test(tag ?? '') || (!release && second && second !== '--dry-run')) {
+  if (!/^v\d+\.\d+\.\d+$/.test(tag ?? '') || (!release && second && second !== '--dry-run') || others.length > 0) {
     console.error('usage: node packaging/store/submit-listing.mjs <vX.Y.Z> [--dry-run] | --release <X.Y.Z>')
     process.exit(2)
   }
@@ -217,8 +261,9 @@ async function main() {
     return
   }
 
-  // What's new as the tag sent it: lines merged since then belong to the next release.
-  const { listings } = listingsOf(tag.slice(1), tag)
+  // Up to the tag: lines merged since then belong to the next release.
+  const notes = notesOf(tag)
+  const listings = readListings()
   const screenshots = readScreenshots()
   const api = client(await token(env), env.PRODUCT_ID)
 
@@ -235,17 +280,13 @@ async function main() {
   console.log(`submission ${id} created from the last published one`)
   let committed = false
   try {
-    const locales = addLocales(created, listings.map(({ locale }) => locale).filter((locale) => screenshots[locale]))
-    for (const locale of locales.added) console.log(`language added: ${locale}`)
-    const texts = applyListings(locales.submission, listings)
-    for (const line of texts.skipped) console.log(`listing skipped: ${line}`)
-    const images = applyScreenshots(texts.submission, screenshots)
-    for (const locale of images.skipped) console.log(`screenshots skipped: ${locale} is not a language of the listing`)
-    await api('PUT', `/submissions/${id}`, images.submission)
-    console.log(`listings written; ${images.entries.length} screenshots pending upload`)
+    const { submission, entries, log } = resend(created, listings, screenshots, notes)
+    for (const line of log) console.log(line)
+    await api('PUT', `/submissions/${id}`, submission)
+    console.log(`listings written; ${entries.length} screenshots pending upload`)
 
-    if (images.entries.length > 0) {
-      const zip = storedZip(images.entries.map(({ name, path }) => ({ name, data: readFileSync(path) })))
+    if (entries.length > 0) {
+      const zip = storedZip(entries.map(({ name, path }) => ({ name, data: readFileSync(path) })))
       const upload = await fetch(created.fileUploadUrl, {
         method: 'PUT',
         headers: { 'x-ms-blob-type': 'BlockBlob', 'Content-Type': 'application/zip' },
@@ -284,7 +325,11 @@ async function main() {
     if (!committed) {
       await api('DELETE', `/submissions/${id}`).then(
         () => console.log(`submission ${id} deleted`),
-        (error) => console.error(`submission ${id} could not be deleted: ${error.message}`),
+        (error) => {
+          // It would stop the next run: a green one must not hide it.
+          process.exitCode = 1
+          console.error(`submission ${id} could not be deleted, delete it in Partner Center: ${error.message}`)
+        },
       )
     }
   }

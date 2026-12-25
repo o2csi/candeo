@@ -2,7 +2,7 @@
 
 For the Microsoft Store submission (#126). The release workflow sends this text
 and its translations, the other `listing-*.md`, to Partner Center at every
-release (#162, `docs/releasing.md`); keep the four sections in this order. *What's new* is not
+release, for the languages the Store lists (#162, `docs/releasing.md`); keep the four sections in this order. *What's new* is not
 here: each change adds its line to `news/` (#220).
 
 ## Short description (shown in search results)

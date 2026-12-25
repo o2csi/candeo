@@ -303,6 +303,10 @@ jobs:
   store:
     needs: [prepare, windows, publish]
     if: vars.STORE_PRODUCT_ID != ''
+    # Shared with store-listing.yml: the Store holds one draft at a time.
+    concurrency:
+      group: candeo-store
+      cancel-in-progress: false
     runs-on: windows-latest
     permissions:
       contents: read
