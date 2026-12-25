@@ -91,6 +91,8 @@ import {
   forgetEffectSettings,
   missingBuiltins,
   openEffectsDir,
+  openSiteDevices,
+  reportUnsupportedDevice,
   restoreBuiltin,
   engineStatus,
   getDefaultLayout,
@@ -103,6 +105,7 @@ import {
   resumeDevice,
   startEffect,
   stopEffect,
+  unsupportedDevices,
   type Bindings,
   type Dimming,
   type EffectEntry,
@@ -149,7 +152,14 @@ import {
   type SavedLayerRecord,
 } from '../api/layers'
 import { deviceOf, regionOf, targetFor, targetKey, type Target } from '../api/target'
-import type { DeviceInfo, DeviceRef, LayoutInfo, RegionInfo, Rgb } from '../api/types'
+import type {
+  DeviceInfo,
+  DeviceRef,
+  LayoutInfo,
+  RegionInfo,
+  Rgb,
+  UnsupportedDevice,
+} from '../api/types'
 import BrightnessFollow from '../components/BrightnessFollow.vue'
 import DetailCard from '../components/DetailCard.vue'
 import EffectParamsForm from '../components/EffectParamsForm.vue'
@@ -165,6 +175,7 @@ import EffectSwatch from '../components/EffectSwatch.vue'
 import FailureNote from '../components/FailureNote.vue'
 import KeyboardSimulator from '../components/KeyboardSimulator.vue'
 import RegionGlyph from '../components/RegionGlyph.vue'
+import WelcomePanel from '../components/WelcomePanel.vue'
 import {
   applyLabel,
   atLimit,
@@ -220,6 +231,7 @@ import { deviceStatus, statusLabel } from '../composables/deviceStatus'
 import { brightnessSlider } from '../composables/dimming'
 import { goesLive, interruptionLine, showsDeviceFrames } from '../composables/interruption'
 import { deviceEffect } from '../composables/effectSelection'
+import { ids } from '../composables/devicesPage'
 import { presetSettings } from '../composables/presets'
 import { useDevice } from '../composables/useDevice'
 import { useLayouts } from '../composables/layouts'
@@ -237,6 +249,7 @@ import {
   type HardwareEffect,
 } from '../composables/useEffects'
 import { apart, merge, sendLive, useSettings } from '../composables/useSettings'
+import { firstEffects, useWelcome, welcomeStep } from '../composables/welcome'
 import { refreshLibrary, relistLibrary } from '../editor/library'
 import { t } from '../i18n'
 import { localized } from '../i18n/text'
@@ -260,7 +273,7 @@ const shutDevices = shut.devices
 const shutEffects = shut.effects
 
 const router = useRouter()
-const { devices, current, select, selectRegion, regionOn, busy, refresh } = useDevice()
+const { devices, current, select, selectRegion, regionOn, busy, refresh, adopt } = useDevice()
 const { layoutOf, ensure: ensureLayouts } = useLayouts()
 // `apply` does not throw: it stores its failure in `applyError`, which must
 // therefore be shown, or a hardware mode refused by the device would say nothing.
@@ -1379,6 +1392,81 @@ async function applyEffect(): Promise<void> {
     // source of truth, which would diverge at the first write failure.
     await reloadSettings()
   }
+}
+
+// ---------------------------------------------------------------- welcome
+
+/**
+ * What stands in for the columns while no device was ever controlled
+ * (`docs/design/welcome.md`).
+ */
+const { picking, skipped, leave: leaveWelcome } = useWelcome()
+
+/** Read only while it can show: whoever controls a device never needs it here. */
+const unsupported = ref<UnsupportedDevice[]>([])
+
+const welcome = computed(() =>
+  welcomeStep(devices.value, unsupported.value, picking.value, skipped.value),
+)
+
+/** Read again with the list, which a device plugged in or out refreshes. */
+watch(
+  devices,
+  async () => {
+    if (welcome.value === null || welcome.value.kind === 'pick') return
+    unsupported.value = await unsupportedDevices().catch(() => unsupported.value)
+  },
+  { immediate: true },
+)
+
+/** The device's own drawing, open or not, once it is the only one offered. */
+const welcomeDevice = computed(() => {
+  const s = welcome.value
+  if (s?.kind === 'pick') return s.device
+  return s?.kind === 'ready' && s.devices.length === 1 ? s.devices[0] : null
+})
+watch(
+  welcomeDevice,
+  (d) => {
+    if (d) void ensureLayouts([d])
+  },
+  { immediate: true },
+)
+const welcomeLayout = computed(
+  () => (welcomeDevice.value && layoutOf(welcomeDevice.value)) ?? board.value,
+)
+
+/**
+ * The device leaves the welcome for the usual screen when it does not open, or
+ * is unplugged: coming back to it once plugged in again would surprise. The
+ * columns then open on what it runs, brought into view.
+ */
+watch(welcome, (now) => {
+  if (now !== null) return
+  picking.value = null
+  if (loaded.value) void followDevice()
+})
+
+async function controlFirst(d: DeviceInfo): Promise<void> {
+  picking.value = ids(d)
+  select({ vid: d.vid, pid: d.pid })
+  await adopt(d)
+  // It did not open: its card in *Devices* says why, and stays there.
+  const now = devices.value.find((x) => ids(x) === ids(d))
+  if (now?.state === 'adopted' && !now.open) await router.push('/devices')
+}
+
+async function applyFirst(id: string): Promise<void> {
+  pickEffect(id)
+  await applyEffect()
+}
+
+function reportFirst(d: UnsupportedDevice): void {
+  void reportUnsupportedDevice(d.vid, d.pid).catch((e: unknown) => (problem.value = e))
+}
+
+function seeSupported(): void {
+  void openSiteDevices().catch((e: unknown) => (problem.value = e))
 }
 
 /**
@@ -2899,7 +2987,23 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section class="studio" :class="{ 'shut-1': shutDevices, 'shut-2': shutEffects }">
+  <WelcomePanel
+    v-if="welcome"
+    :step="welcome"
+    :effects="firstEffects(choices)"
+    :applied="runningHere ? activeId : null"
+    :layout="welcomeLayout"
+    :frame="frame"
+    :busy="busy || working"
+    :failure="problem"
+    @control="controlFirst"
+    @apply="applyFirst"
+    @report="reportFirst"
+    @supported="seeSupported"
+    @leave="leaveWelcome"
+  />
+  <!-- Until the devices are read, which of the two screens to show is not known. -->
+  <section v-else-if="devices.length > 0 || loaded" class="studio" :class="{ 'shut-1': shutDevices, 'shut-2': shutEffects }">
     <!-- --------------------------------------------------------- devices -->
     <section class="col devices" :class="{ shut: shutDevices }" :aria-label="t('effects.columns.devices')">
       <!--

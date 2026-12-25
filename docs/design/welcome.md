@@ -1,0 +1,59 @@
+# A first light in two clicks
+
+What someone sees who opens Candeo without having ever controlled a device
+(#490).
+
+## 1. In place of the empty columns
+
+*Effects*, the first screen, listed the controlled devices: with none, it was
+three columns to understand before anything could light. The welcome takes their
+place, never a dialog over them: #361 asks for no needless step between a device
+and its first effect.
+
+It shows the first case that holds:
+
+| Case | What to do |
+|---|---|
+| A known device is plugged in | *Control*, on each |
+| A device is known by an unverified definition | to *Devices*, where *Try* is |
+| A lighting device is detected, described by no definition | ask for its support, in the browser |
+| None of these | plug one in; the supported devices, in the browser |
+
+Once *Control* has opened the device, four effects are offered, and a click
+applies one: here, choosing is asking for light, where the gallery previews
+first. They stay on screen to be tried in turn. *See all the effects* leaves for
+the usual screen at any point, until the application starts again.
+
+A device that does not open is shown in *Devices*, where its card says why.
+
+## 2. Who sees it
+
+Someone all of whose devices are `detected`. *Release* keeps `ignored` in the
+settings, so a device once controlled never goes back to it: nobody who already
+uses Candeo is welcomed after an update, and there is no "seen" flag to store.
+*Reset* forgets the devices, and welcomes again.
+
+## 3. The four effects
+
+*Diagonal wave*, *Breathing*, *Ripples* and *Starry night*: one that moves, one
+that is calm, one that answers the keys, one that decorates. A device lit by
+zones has neither rows nor keys: built-in effects that light it alone, without
+sound, signals or key presses, make up the four.
+
+## 4. A device plugged in while it shows
+
+The window was told of a device plugged in only when Candeo opened or closed it.
+It is now told of each arrival and departure the system reports, so a keyboard
+plugged in appears here, and in *Devices*, without a refresh.
+
+## 5. How others do it
+
+Read in the comparison of November 2026 (`docs/comparison/rgb-controllers.md`
+§8): SignalRGB asks to sign in or go on as a guest and sets up channels and a
+layout; Artemis opens a wizard that installs plugins from its Workshop. Candeo
+needs neither an account nor a download, which is why two clicks are enough.
+
+## 6. Not here
+
+Tips where a feature becomes useful, once each, and *See the tips again* in
+*Settings*: the next step of #490.

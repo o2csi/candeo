@@ -18,6 +18,34 @@
     "dismiss": "Close this message",
     "openWindowsSecurity": "Open Windows Security"
   },
+  "welcome": {
+    "label": "Welcome",
+    "ready": {
+      "title": "Your device is ready | Your devices are ready",
+      "lead": "Candeo lights only what you control, and you can release it at any time."
+    },
+    "untried": {
+      "title": "Your device can be tried | Your devices can be tried",
+      "lead": "Candeo recognises it, but nobody has checked yet how it lights. | Candeo recognises them, but nobody has checked yet how they light."
+    },
+    "unsupported": {
+      "title": "Your device is not supported yet | Your devices are not supported yet",
+      "lead": "Candeo sees it, but does not know how to light it yet. | Candeo sees them, but does not know how to light them yet."
+    },
+    "none": {
+      "title": "Plug in your keyboard",
+      "lead": "It appears here as soon as Candeo recognises it."
+    },
+    "pick": {
+      "title": "Choose a first effect",
+      "lead": "It lights up at once, and you can try them all."
+    },
+    "controlDevice": "Control {name}",
+    "toDevices": "Try it in Devices",
+    "ask": "Ask for its support",
+    "supported": "See the supported devices",
+    "allEffects": "See all the effects"
+  },
   "effects": {
     "columns": {
       "devices": "Devices",

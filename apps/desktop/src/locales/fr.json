@@ -18,6 +18,34 @@
     "dismiss": "Fermer ce message",
     "openWindowsSecurity": "Ouvrir Sécurité Windows"
   },
+  "welcome": {
+    "label": "Bienvenue",
+    "ready": {
+      "title": "Votre appareil est prêt | Vos appareils sont prêts",
+      "lead": "Candeo n'éclaire que ce que vous pilotez, et vous pouvez le libérer à tout moment."
+    },
+    "untried": {
+      "title": "Votre appareil peut être essayé | Vos appareils peuvent être essayés",
+      "lead": "Candeo le reconnaît, mais personne n'a encore vérifié comment il s'allume. | Candeo les reconnaît, mais personne n'a encore vérifié comment ils s'allument."
+    },
+    "unsupported": {
+      "title": "Votre appareil n'est pas encore pris en charge | Vos appareils ne sont pas encore pris en charge",
+      "lead": "Candeo le voit, mais ne sait pas encore l'éclairer. | Candeo les voit, mais ne sait pas encore les éclairer."
+    },
+    "none": {
+      "title": "Branchez votre clavier",
+      "lead": "Il apparaît ici dès que Candeo le reconnaît."
+    },
+    "pick": {
+      "title": "Choisissez un premier effet",
+      "lead": "Il s'allume tout de suite, et vous pouvez tous les essayer."
+    },
+    "controlDevice": "Piloter {name}",
+    "toDevices": "Essayer dans Périphériques",
+    "ask": "Demander sa prise en charge",
+    "supported": "Voir les appareils pris en charge",
+    "allEffects": "Voir tous les effets"
+  },
   "effects": {
     "columns": {
       "devices": "Appareils",
