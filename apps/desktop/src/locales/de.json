@@ -21,6 +21,10 @@
   },
   "welcome": {
     "label": "Willkommen",
+    "hello": {
+      "title": "Willkommen bei Candeo",
+      "lead": "Das Wichtigste in einer Minute: ein erster Effekt, dann eine Ebene darüber."
+    },
     "ready": {
       "title": "Ihr Gerät ist bereit | Ihre Geräte sind bereit",
       "lead": "Candeo beleuchtet nur, was Sie steuern, und Sie können es jederzeit freigeben."
@@ -37,15 +41,28 @@
       "title": "Schließen Sie Ihre Tastatur an",
       "lead": "Sie erscheint hier, sobald Candeo sie erkennt."
     },
-    "pick": {
+    "effect": {
       "title": "Wählen Sie einen ersten Effekt",
-      "lead": "Er leuchtet sofort, und Sie können alle ausprobieren."
+      "lead": "Er leuchtet sofort, und Sie können alle ausprobieren.",
+      "demo": "Klicken Sie auf einen Effekt, um ihn in der Zeichnung zu sehen."
+    },
+    "layer": {
+      "title": "Fügen Sie eine Ebene hinzu",
+      "lead": "Eine Ebene legt einen zweiten Effekt auf einen Teil der Tastatur und lässt den Rest, wie er ist. Probieren Sie es auf den Bewegungstasten aus.",
+      "add": "Ebene auf den Bewegungstasten hinzufügen",
+      "remove": "Ebene entfernen"
     },
     "controlDevice": "{name} steuern",
     "toDevices": "Unter „Geräte“ ausprobieren",
     "ask": "Unterstützung anfragen",
     "supported": "Unterstützte Geräte ansehen",
-    "allEffects": "Alle Effekte ansehen"
+    "progress": "Schritt {n} von {total}",
+    "start": "Loslegen",
+    "later": "Später",
+    "back": "Zurück",
+    "next": "Weiter",
+    "done": "Fertig",
+    "skip": "Einführung überspringen"
   },
   "effects": {
     "columns": {
@@ -805,6 +822,10 @@
         "zh": "简体中文",
         "ja": "日本語"
       }
+    },
+    "help": {
+      "title": "Hilfe",
+      "guide": "Einführung erneut ansehen"
     },
     "startup": {
       "title": "Start",

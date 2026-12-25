@@ -21,6 +21,10 @@
   },
   "welcome": {
     "label": "欢迎",
+    "hello": {
+      "title": "欢迎使用 Candeo",
+      "lead": "一分钟了解要点：先选一个灯效，再叠加一个图层。"
+    },
     "ready": {
       "title": "你的设备已就绪",
       "lead": "Candeo 只点亮你控制的设备，你可以随时释放。"
@@ -37,15 +41,28 @@
       "title": "请连接键盘",
       "lead": "Candeo 识别后，它会立即显示在这里。"
     },
-    "pick": {
+    "effect": {
       "title": "选择第一个灯效",
-      "lead": "它会立即亮起，你可以逐一试用。"
+      "lead": "它会立即亮起，你可以逐一试用。",
+      "demo": "点击灯效，即可在示意图上查看。"
+    },
+    "layer": {
+      "title": "叠加一个图层",
+      "lead": "图层会在键盘的一部分上显示第二个灯效，其余部分保持不变。在移动键上试试吧。",
+      "add": "在移动键上添加图层",
+      "remove": "移除图层"
     },
     "controlDevice": "控制 {name}",
     "toDevices": "在“设备”中试用",
     "ask": "请求支持",
     "supported": "查看支持的设备",
-    "allEffects": "查看全部灯效"
+    "progress": "第 {n} 步，共 {total} 步",
+    "start": "开始",
+    "later": "稍后",
+    "back": "返回",
+    "next": "继续",
+    "done": "完成",
+    "skip": "跳过指南"
   },
   "effects": {
     "columns": {
@@ -805,6 +822,10 @@
         "zh": "简体中文",
         "ja": "日本語"
       }
+    },
+    "help": {
+      "title": "帮助",
+      "guide": "重新查看指南"
     },
     "startup": {
       "title": "启动",

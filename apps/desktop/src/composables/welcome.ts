@@ -1,7 +1,7 @@
 /**
- * What the effects screen shows someone who has never controlled a device
- * (`docs/design/welcome.md`): the way to a first light, in place of three empty
- * columns.
+ * The guide that stands in for the effects screen (`docs/design/welcome.md`):
+ * a first light and a first layer, for someone who has never controlled a
+ * device, or asked again from *Settings*.
  *
  * Nothing is stored. *Release* keeps its decision in the settings, so a device
  * once controlled never reads `detected` again: whoever already uses Candeo is
@@ -10,11 +10,27 @@
 
 import { ref } from 'vue'
 
+import type { LayerRecord, NewLayer } from '../api/layers'
 import type { DeviceInfo, UnsupportedDevice } from '../api/types'
 import { applies, type Offers, type Wants } from './applies'
 import { ids } from './devicesPage'
 
+/** The guide's four steps, in order. */
+export type Phase = 'hello' | 'light' | 'effect' | 'layer'
+
+/** Where someone stands in the guide. Kept for the session, nothing is stored. */
+export interface Progress {
+  phase: Phase
+  /** The device controlled from the guide, as `ids` writes it. */
+  picking: string | null
+  /** The person asked for the whole screen. */
+  skipped: boolean
+  /** Asked for from *Settings*. */
+  again: boolean
+}
+
 export type WelcomeStep =
+  | { kind: 'hello' }
   /** Plugged in and known: controlling it is one click. */
   | { kind: 'ready'; devices: DeviceInfo[] }
   /** Known by a definition nobody has checked on the device: tried from *Devices*. */
@@ -22,24 +38,38 @@ export type WelcomeStep =
   /** Seen on the computer, described by no definition. */
   | { kind: 'unsupported'; devices: UnsupportedDevice[] }
   | { kind: 'none' }
-  /** Just controlled from here: choosing its first effect. */
-  | { kind: 'pick'; device: DeviceInfo }
+  /**
+   * Choosing an effect, then adding a layer: on the device just controlled from
+   * here, or, with `null`, on the drawing alone.
+   */
+  | { kind: 'effect' | 'layer'; device: DeviceInfo | null }
+
+/** Whoever once controlled a device: *Release* keeps its decision too. */
+function everControlled(devices: readonly DeviceInfo[]): boolean {
+  return devices.some((d) => d.state !== 'detected')
+}
 
 export function welcomeStep(
   devices: readonly DeviceInfo[],
   unsupported: readonly UnsupportedDevice[],
-  /** The device controlled from the welcome, as `ids` writes it. */
-  picking: string | null,
-  /** The person asked for the whole screen. */
-  skipped: boolean,
+  { phase, picking, skipped, again }: Progress,
 ): WelcomeStep | null {
-  if (skipped) return null
+  // No device at all is a list not read yet: the built-in ones are always in it.
+  if (skipped || devices.length === 0) return null
   const chosen = devices.find((d) => d.state === 'adopted' && ids(d) === picking)
   // Controlled but not open, or unplugged since: not a first light any more. A
   // split device is lit region by region, which the columns are made for.
-  if (chosen) return chosen.open && !chosen.split ? { kind: 'pick', device: chosen } : null
-  // No device at all is a list not read yet: the built-in ones are always in it.
-  if (devices.length === 0 || devices.some((d) => d.state !== 'detected')) return null
+  if (chosen) {
+    if (!chosen.open || chosen.split) return null
+    return { kind: phase === 'layer' ? 'layer' : 'effect', device: chosen }
+  }
+  const known = everControlled(devices)
+  if (known && !again) return null
+
+  if (phase === 'hello') return { kind: 'hello' }
+  // Someone who has their lighting sees the guide on the drawing: it would
+  // replace the effect and the layers they chose.
+  if (phase !== 'light' || known) return { kind: phase === 'layer' ? 'layer' : 'effect', device: null }
 
   const plugged = devices.filter((d) => d.present)
   const ready = plugged.filter((d) => d.origin !== 'unverified')
@@ -47,6 +77,23 @@ export function welcomeStep(
   if (plugged.length > 0) return { kind: 'untried', devices: plugged }
   if (unsupported.length > 0) return { kind: 'unsupported', devices: [...unsupported] }
   return { kind: 'none' }
+}
+
+/**
+ * The steps this person goes through, in order. Someone who already controls a
+ * device has none to light; without the effect it adds, there is no layer step.
+ */
+export function phasesFor(devices: readonly DeviceInfo[], picking: string | null, layer: boolean): Phase[] {
+  const phases: Phase[] = ['hello']
+  if (picking !== null || !everControlled(devices)) phases.push('light')
+  phases.push('effect')
+  if (layer) phases.push('layer')
+  return phases
+}
+
+/** The step of the guide a screen of it belongs to. */
+export function phaseOf(step: WelcomeStep): Phase {
+  return step.kind === 'hello' || step.kind === 'effect' || step.kind === 'layer' ? step.kind : 'light'
 }
 
 /** Offered first, in this order: the shipped effects' file names. */
@@ -82,26 +129,57 @@ export function firstEffects<E extends Offered>(library: readonly E[], device: O
   return [...first, ...others].slice(0, FIRST.length)
 }
 
+/** What the drawing alone offers its effects: a keyboard. */
+export const DRAWN_KEYBOARD: Offers = { lights: 'keys', capabilities: ['matrix', 'geometry'] }
+
+/** The effect the guide's layer draws: a shipped effect's file name. */
+export const LAYER_EFFECT = 'Breathing'
+
+/**
+ * The layer the guide adds: a red pulse on the movement keys, which no first
+ * effect can be taken for. It covers what is under it, so that it stays red.
+ */
+export function guideLayer(effect: string): NewLayer {
+  return {
+    effect,
+    values: { color: { r: 255, g: 0, b: 0 }, period: 2 },
+    mask: { group: 'wasd' },
+    blend: 'cover',
+  }
+}
+
+/** The guide's layer in a stack, `null` when it is not there. */
+export function findGuideLayer(stack: readonly LayerRecord[], effect: string): LayerRecord | null {
+  return stack.find((l) => l.effect === effect && l.mask?.group === 'wasd') ?? null
+}
+
 /**
  * Kept for the session, whatever tab is opened meanwhile. A new launch starts
  * over: by then a device is controlled, or there is still something to welcome.
  */
-const picking = ref<string | null>(null)
-const skipped = ref(false)
+const progress = ref<Progress>({ phase: 'hello', picking: null, skipped: false, again: false })
 
 export function useWelcome() {
   return {
-    picking,
-    skipped,
+    progress,
+    go(phase: Phase): void {
+      progress.value = { ...progress.value, phase }
+    },
+    /** *Control* was pressed on this device: its first effect comes next, once it is open. */
+    pick(device: string): void {
+      progress.value = { ...progress.value, picking: device }
+    },
     /** The way out to the whole screen, asked for or reached. */
     leave(): void {
-      picking.value = null
-      skipped.value = true
+      progress.value = { phase: 'hello', picking: null, skipped: true, again: false }
     },
     /** Every device was forgotten: there is a first light to make again. */
     restart(): void {
-      picking.value = null
-      skipped.value = false
+      progress.value = { phase: 'hello', picking: null, skipped: false, again: false }
+    },
+    /** *See the guide again*, in *Settings*. */
+    replay(): void {
+      progress.value = { phase: 'hello', picking: null, skipped: false, again: true }
     },
   }
 }

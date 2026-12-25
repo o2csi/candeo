@@ -1,16 +1,24 @@
-# A first light in two clicks
+# The guide at first launch
 
 What someone sees who opens Candeo without having ever controlled a device
-(#490).
+(#490): four steps that light their keyboard and put a layer over the effect.
 
 ## 1. In place of the empty columns
 
 *Effects*, the first screen, listed the controlled devices: with none, it was
-three columns to understand before anything could light. The welcome takes their
-place, never a dialog over them: #361 asks for no needless step between a device
-and its first effect.
+three columns to understand before anything could light. The guide takes their
+place, never a dialog over them. A first version was a list of the devices and
+*Control*, two clicks from a lit keyboard: tried on a new profile, it read as one
+more settings page and explained nothing.
 
-It shows the first case that holds:
+| Step | What it shows | What to do |
+|---|---|---|
+| 1. *Welcome to Candeo* | an effect on the drawing | *Start* |
+| 2. The device | the first case of the table below | *Control* |
+| 3. *Choose a first effect* | up to four effects, on the device | a click applies one |
+| 4. *Add a layer* | the effect, and a red pulse on the movement keys | *Add a layer on the movement keys* |
+
+The second step shows the first case that holds:
 
 | Case | What to do |
 |---|---|
@@ -19,25 +27,35 @@ It shows the first case that holds:
 | A lighting device is detected, described by no definition | ask for its support, in the browser |
 | None of these | plug one in; the supported devices, in the browser |
 
-Once *Control* has opened the device, up to four effects are offered, and a click
-applies one: here, choosing is asking for light, where the gallery previews
-first. They stay on screen to be tried in turn. *See all the effects* leaves for
-the usual screen at any point, until the application starts again.
+In the third step, choosing is asking for light, where the gallery previews first.
+*Skip the guide* leaves for the usual screen at any point, until the application
+starts again. The layer is an ordinary one: it stays, listed with the others, and
+*Remove the layer* takes it out.
+
+**On the drawing alone.** *Later*, in the second step, goes on without a device:
+the effects and the layer then show on the drawing, by the preview engine, under
+*Preview · nothing is sent*. So does the fourth step on a device without movement
+keys, one lit by zones.
 
 A device that does not open is shown in *Devices*, where its card says why.
 *Live on the device* says the keyboard receives frames, not only that an effect
 runs. A device already split into regions, or a library without built-in effects,
-goes to the usual screen, which has the regions and the restoring.
+goes to the usual screen, which has the regions and the restoring. Without
+*Breathing*, which the layer runs, the guide has no fourth step.
 
 ## 2. Who sees it
 
 Someone all of whose devices are `detected`. *Release* keeps `ignored` in the
 settings, so a device once controlled never goes back to it: an update alone
-welcomes nobody again, and there is no "seen" flag to store. The welcome comes
+welcomes nobody again, and there is no "seen" flag to store. The guide comes
 back when nothing in the list was ever controlled: after *Reset*, once the
 definition file of the only controlled device is removed, or with another unit of
 the same model, when Candeo knows the first one's serial number and can read the
 new one's before opening it: otherwise the new one is taken for the first.
+
+*See the guide again*, in *Settings*, opens it for anyone. Someone who has their
+lighting sees it on the drawing alone, without the second step: on the device, it
+would replace the effect they chose.
 
 ## 3. The first effects
 
@@ -58,9 +76,9 @@ plugged in appears here, and in *Devices*, without a refresh.
 Read in the comparison of November 2026 (`docs/comparison/rgb-controllers.md`
 §8): SignalRGB asks to sign in or go on as a guest and sets up channels and a
 layout; Artemis opens a wizard that installs plugins from its Workshop. Candeo
-needs neither an account nor a download, which is why two clicks are enough.
+needs neither an account nor a download: every step of the guide is about light.
 
 ## 6. Not here
 
-Tips where a feature becomes useful, once each, and *See the tips again* in
-*Settings*: the next step of #490.
+Where things are in the other tabs: a tour of them, offered at the end of the
+guide, is the next step of #490.

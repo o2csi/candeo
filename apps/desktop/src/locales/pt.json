@@ -21,6 +21,10 @@
   },
   "welcome": {
     "label": "Boas-vindas",
+    "hello": {
+      "title": "Boas-vindas ao Candeo",
+      "lead": "O essencial em um minuto: um primeiro efeito e, depois, uma camada por cima."
+    },
     "ready": {
       "title": "Seu dispositivo está pronto | Seus dispositivos estão prontos",
       "lead": "O Candeo só ilumina o que você controla, e você pode liberá-lo a qualquer momento."
@@ -37,15 +41,28 @@
       "title": "Conecte seu teclado",
       "lead": "Ele aparece aqui assim que o Candeo o reconhece."
     },
-    "pick": {
+    "effect": {
       "title": "Escolha um primeiro efeito",
-      "lead": "Ele acende na hora, e você pode testar todos."
+      "lead": "Ele acende na hora, e você pode testar todos.",
+      "demo": "Clique em um para vê-lo no desenho."
+    },
+    "layer": {
+      "title": "Adicione uma camada",
+      "lead": "Uma camada coloca um segundo efeito em parte do teclado e deixa o resto como está. Experimente nas teclas de movimento.",
+      "add": "Adicionar uma camada nas teclas de movimento",
+      "remove": "Remover a camada"
     },
     "controlDevice": "Controlar {name}",
     "toDevices": "Testar em Dispositivos",
     "ask": "Pedir suporte a ele",
     "supported": "Ver os dispositivos com suporte",
-    "allEffects": "Ver todos os efeitos"
+    "progress": "Etapa {n} de {total}",
+    "start": "Começar",
+    "later": "Mais tarde",
+    "back": "Voltar",
+    "next": "Continuar",
+    "done": "Concluir",
+    "skip": "Pular o guia"
   },
   "effects": {
     "columns": {
@@ -805,6 +822,10 @@
         "zh": "简体中文",
         "ja": "日本語"
       }
+    },
+    "help": {
+      "title": "Ajuda",
+      "guide": "Ver o guia novamente"
     },
     "startup": {
       "title": "Inicialização",

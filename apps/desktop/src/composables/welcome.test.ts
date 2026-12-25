@@ -2,7 +2,16 @@ import { describe, expect, it } from 'vitest'
 
 import type { DeviceInfo, UnsupportedDevice } from '../api/types'
 import { ids } from './devicesPage'
-import { firstEffects, useWelcome, welcomeStep, type Offered } from './welcome'
+import {
+  findGuideLayer,
+  firstEffects,
+  guideLayer,
+  phasesFor,
+  useWelcome,
+  welcomeStep,
+  type Offered,
+  type Progress,
+} from './welcome'
 
 function device(name: string, pid: number, part: Partial<DeviceInfo> = {}): DeviceInfo {
   return {
@@ -36,13 +45,18 @@ const plugged = device('Keyboard', 0x0292, { present: true })
 const untried = device('To try', 0x0300, { present: true, origin: 'unverified' })
 const unknown: UnsupportedDevice = { maker: 'Maker', vid: 0x187c, pid: 1, collections: [] }
 
+/** Someone at the step where their device is lit, unless said otherwise. */
+function at(part: Partial<Progress> = {}): Progress {
+  return { phase: 'light', picking: null, skipped: false, again: false, ...part }
+}
+
 describe('what the welcome shows', () => {
   it('waits for the list to be read', () => {
-    expect(welcomeStep([], [], null, false)).toBeNull()
+    expect(welcomeStep([], [], at())).toBeNull()
   })
 
   it('offers the device plugged in, before one to try or one not supported', () => {
-    expect(welcomeStep([away, untried, plugged], [unknown], null, false)).toEqual({
+    expect(welcomeStep([away, untried, plugged], [unknown], at())).toEqual({
       kind: 'ready',
       devices: [plugged],
     })
@@ -50,50 +64,50 @@ describe('what the welcome shows', () => {
 
   it('offers every device plugged in', () => {
     const second = device('Second keyboard', 0x0293, { present: true })
-    expect(welcomeStep([away, plugged, second], [], null, false)).toEqual({
+    expect(welcomeStep([away, plugged, second], [], at())).toEqual({
       kind: 'ready',
       devices: [plugged, second],
     })
   })
 
   it('offers a definition to try, then a device not supported, then to plug one in', () => {
-    expect(welcomeStep([away, untried], [unknown], null, false)).toEqual({
+    expect(welcomeStep([away, untried], [unknown], at())).toEqual({
       kind: 'untried',
       devices: [untried],
     })
-    expect(welcomeStep([away], [unknown], null, false)).toEqual({
+    expect(welcomeStep([away], [unknown], at())).toEqual({
       kind: 'unsupported',
       devices: [unknown],
     })
-    expect(welcomeStep([away], [], null, false)?.kind).toBe('none')
+    expect(welcomeStep([away], [], at())?.kind).toBe('none')
   })
 
   it('never comes back to someone who controlled a device, released or unplugged since', () => {
     for (const state of ['adopted', 'ignored'] as const) {
       const known = device('Once controlled', 0x0002, { state })
-      expect(welcomeStep([known, plugged], [], null, false)).toBeNull()
+      expect(welcomeStep([known, plugged], [], at())).toBeNull()
     }
   })
 
   it('goes on to the first effect once the device controlled from here is open', () => {
     const open: DeviceInfo = { ...plugged, state: 'adopted', open: true }
-    expect(welcomeStep([away, open], [], ids(plugged), false)).toEqual({ kind: 'pick', device: open })
+    expect(welcomeStep([away, open], [], at({ picking: ids(plugged) }))).toEqual({ kind: 'effect', device: open })
     // Being opened: nothing changes until it is.
-    expect(welcomeStep([away, plugged], [], ids(plugged), false)?.kind).toBe('ready')
+    expect(welcomeStep([away, plugged], [], at({ picking: ids(plugged) }))?.kind).toBe('ready')
   })
 
   it('leaves to the usual screens a device that did not open', () => {
     const closed: DeviceInfo = { ...plugged, state: 'adopted' }
-    expect(welcomeStep([away, closed], [], ids(plugged), false)).toBeNull()
+    expect(welcomeStep([away, closed], [], at({ picking: ids(plugged) }))).toBeNull()
   })
 
   it('leaves to the usual screens a device split into regions', () => {
     const split: DeviceInfo = { ...plugged, state: 'adopted', open: true, split: true }
-    expect(welcomeStep([away, split], [], ids(plugged), false)).toBeNull()
+    expect(welcomeStep([away, split], [], at({ picking: ids(plugged) }))).toBeNull()
   })
 
   it('stays away once skipped', () => {
-    expect(welcomeStep([plugged], [], null, true)).toBeNull()
+    expect(welcomeStep([plugged], [], at({ skipped: true }))).toBeNull()
   })
 })
 
@@ -166,15 +180,91 @@ describe('the first effects offered', () => {
 
 describe('once every device is forgotten', () => {
   it('shows again to someone who had left it', () => {
-    const { picking, skipped, leave, restart } = useWelcome()
+    const { progress, go, leave, restart } = useWelcome()
+    go('layer')
     leave()
-    expect(welcomeStep([plugged], [], picking.value, skipped.value)).toBeNull()
+    expect(welcomeStep([plugged], [], progress.value)).toBeNull()
 
     restart()
 
-    expect(welcomeStep([plugged], [], picking.value, skipped.value)).toEqual({
-      kind: 'ready',
-      devices: [plugged],
+    expect(welcomeStep([plugged], [], progress.value)).toEqual({ kind: 'hello' })
+  })
+})
+
+describe('the steps of the guide', () => {
+  const open: DeviceInfo = { ...plugged, state: 'adopted', open: true }
+  const controlled = device('Once controlled', 0x0002, { state: 'ignored' })
+
+  it('starts by saying what Candeo does, whatever is plugged in', () => {
+    expect(welcomeStep([plugged], [], at({ phase: 'hello' }))).toEqual({ kind: 'hello' })
+    expect(welcomeStep([away], [unknown], at({ phase: 'hello' }))).toEqual({ kind: 'hello' })
+  })
+
+  it('goes on without a device, on the drawing alone', () => {
+    expect(welcomeStep([away], [], at({ phase: 'effect' }))).toEqual({ kind: 'effect', device: null })
+    expect(welcomeStep([away], [], at({ phase: 'layer' }))).toEqual({ kind: 'layer', device: null })
+  })
+
+  it('adds the layer on the device controlled from here', () => {
+    expect(welcomeStep([away, open], [], at({ phase: 'layer', picking: ids(plugged) }))).toEqual({
+      kind: 'layer',
+      device: open,
     })
+  })
+
+  it('stays on the device while it is being opened', () => {
+    const { progress, go, pick, restart } = useWelcome()
+    restart()
+    go('light')
+    pick(ids(plugged))
+    expect(welcomeStep([plugged], [], progress.value)?.kind).toBe('ready')
+    expect(welcomeStep([open], [], progress.value)).toEqual({ kind: 'effect', device: open })
+  })
+
+  it('comes back when asked, and never touches the lighting someone has', () => {
+    const { progress, go, replay, leave } = useWelcome()
+    replay()
+    expect(welcomeStep([open, controlled], [], progress.value)).toEqual({ kind: 'hello' })
+    go('effect')
+    expect(welcomeStep([open, controlled], [], progress.value)).toEqual({ kind: 'effect', device: null })
+    go('layer')
+    expect(welcomeStep([open, controlled], [], progress.value)).toEqual({ kind: 'layer', device: null })
+    leave()
+    expect(welcomeStep([open, controlled], [], progress.value)).toBeNull()
+  })
+
+  it('lights the device of someone who asks for it before controlling any', () => {
+    const { progress, go, replay } = useWelcome()
+    replay()
+    go('light')
+    expect(welcomeStep([away, plugged], [], progress.value)?.kind).toBe('ready')
+  })
+
+  it('counts only the steps this person goes through', () => {
+    expect(phasesFor([away, plugged], null, true)).toEqual(['hello', 'light', 'effect', 'layer'])
+    expect(phasesFor([away, open], ids(plugged), true)).toEqual(['hello', 'light', 'effect', 'layer'])
+    expect(phasesFor([open], null, true)).toEqual(['hello', 'effect', 'layer'])
+    expect(phasesFor([controlled], null, false)).toEqual(['hello', 'effect'])
+  })
+})
+
+describe('the layer the guide adds', () => {
+  it('covers the movement keys, and only them', () => {
+    expect(guideLayer('shipped:Breathing')).toEqual({
+      effect: 'shipped:Breathing',
+      values: { color: { r: 255, g: 0, b: 0 }, period: 2 },
+      mask: { group: 'wasd' },
+      blend: 'cover',
+    })
+  })
+
+  it('is told apart from the layers beside it', () => {
+    const mine = { id: 'b', ...guideLayer('shipped:Breathing') }
+    const others = [
+      { id: 'a', effect: 'shipped:Breathing', mask: { group: 'arrows' } },
+      { id: 'c', effect: 'shipped:Rain', mask: { group: 'wasd' } },
+    ]
+    expect(findGuideLayer(others, 'shipped:Breathing')).toBeNull()
+    expect(findGuideLayer([others[0], mine, others[1]], 'shipped:Breathing')).toBe(mine)
   })
 })

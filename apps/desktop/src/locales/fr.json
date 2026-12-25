@@ -21,6 +21,10 @@
   },
   "welcome": {
     "label": "Bienvenue",
+    "hello": {
+      "title": "Bienvenue dans Candeo",
+      "lead": "L'essentiel en une minute : un premier effet, puis un calque par-dessus."
+    },
     "ready": {
       "title": "Votre appareil est prêt | Vos appareils sont prêts",
       "lead": "Candeo n'éclaire que ce que vous pilotez, et vous pouvez le libérer à tout moment."
@@ -37,15 +41,28 @@
       "title": "Branchez votre clavier",
       "lead": "Il apparaît ici dès que Candeo le reconnaît."
     },
-    "pick": {
+    "effect": {
       "title": "Choisissez un premier effet",
-      "lead": "Il s'allume tout de suite, et vous pouvez tous les essayer."
+      "lead": "Il s'allume tout de suite, et vous pouvez tous les essayer.",
+      "demo": "Cliquez pour voir chaque effet sur le dessin."
+    },
+    "layer": {
+      "title": "Superposez un calque",
+      "lead": "Un calque pose un second effet sur une partie du clavier, sans toucher au reste. Essayez sur les touches de déplacement.",
+      "add": "Ajouter un calque sur les touches de déplacement",
+      "remove": "Retirer le calque"
     },
     "controlDevice": "Piloter {name}",
     "toDevices": "Essayer dans Périphériques",
     "ask": "Demander sa prise en charge",
     "supported": "Voir les appareils pris en charge",
-    "allEffects": "Voir tous les effets"
+    "progress": "Étape {n} sur {total}",
+    "start": "Commencer",
+    "later": "Plus tard",
+    "back": "Retour",
+    "next": "Continuer",
+    "done": "Terminer",
+    "skip": "Passer le guide"
   },
   "effects": {
     "columns": {
@@ -805,6 +822,10 @@
         "zh": "简体中文",
         "ja": "日本語"
       }
+    },
+    "help": {
+      "title": "Aide",
+      "guide": "Revoir le guide"
     },
     "startup": {
       "title": "Démarrage",

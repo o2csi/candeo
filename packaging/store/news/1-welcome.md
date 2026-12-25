@@ -1,2 +1,2 @@
-en: First time with Candeo? It shows the keyboard it found: two clicks, and it is lit.
-fr: Première fois avec Candeo ? Il vous montre le clavier trouvé : deux clics, et il s'allume.
+en: First time with Candeo? A short guide lights your keyboard with you, one step at a time. It opens again from Settings.
+fr: Première fois avec Candeo ? Un court guide allume votre clavier avec vous, étape par étape. Il se rouvre depuis les Réglages.

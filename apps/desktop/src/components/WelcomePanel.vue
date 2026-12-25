@@ -1,16 +1,17 @@
 <script setup lang="ts">
 /**
- * The first screen of someone who has never controlled a device
- * (`docs/design/welcome.md`): two clicks from it, their keyboard is lit.
+ * The guide (`docs/design/welcome.md`): the first screen of someone who has never
+ * controlled a device, and what *See the guide again* opens.
  *
  * It decides nothing: `welcomeStep` says what to show, and the effects screen,
- * which it stands in for, controls the device and applies the effect.
+ * which it stands in for, controls the device, applies the effect and adds the
+ * layer.
  */
 import { computed, nextTick, ref, watch } from 'vue'
 
 import type { DeviceInfo, LayoutInfo, Rgb, UnsupportedDevice } from '../api/types'
 import { ids } from '../composables/devicesPage'
-import type { WelcomeStep } from '../composables/welcome'
+import { phaseOf, type Phase, type WelcomeStep } from '../composables/welcome'
 import { t } from '../i18n'
 import EffectSwatch from './EffectSwatch.vue'
 import FailureNote from './FailureNote.vue'
@@ -27,9 +28,17 @@ interface First {
 
 const props = defineProps<{
   step: WelcomeStep
+  /** The steps this person goes through, in order. */
+  phases: readonly Phase[]
   effects: readonly First[]
-  /** The effect the device runs, `null` before the first. */
+  /** The effect shown, by the device or by the drawing; `null` before the first. */
   applied: string | null
+  /** Shown on the drawing alone: nothing goes to a device. */
+  drawn: boolean
+  /** The guide's layer is over the effect. */
+  layered: boolean
+  /** There is a step to go back to. */
+  back: boolean
   /** The device receives its frames: running is not enough, a write can fail. */
   live: boolean
   layout: LayoutInfo | null
@@ -44,16 +53,38 @@ const emit = defineEmits<{
   apply: [effect: string]
   report: [device: UnsupportedDevice]
   supported: []
+  layer: []
+  back: []
+  next: []
   leave: []
 }>()
 
 const count = computed(() => ('devices' in props.step ? props.step.devices.length : 1))
 const title = computed(() => t(`welcome.${props.step.kind}.title`, count.value))
-const lead = computed(() => t(`welcome.${props.step.kind}.lead`, count.value))
+const lead = computed(() =>
+  props.step.kind === 'effect' && props.drawn
+    ? t('welcome.effect.demo')
+    : t(`welcome.${props.step.kind}.lead`, count.value),
+)
 
-/** Dark until the device is lit: a drawing in colours would say it is. */
+const phase = computed(() => phaseOf(props.step))
+const place = computed(() => props.phases.indexOf(phase.value) + 1)
+
+/** The effect is chosen on the device before a layer goes over it. */
+const canGoOn = computed(() => props.step.kind !== 'effect' || props.applied !== null)
+const nextLabel = computed(() => {
+  if (place.value === props.phases.length) return t('welcome.done')
+  if (phase.value === 'hello') return t('welcome.start')
+  return phase.value === 'light' ? t('welcome.later') : t('welcome.next')
+})
+/** The main thing to do here is elsewhere: *Control*, or adding the layer. */
+const nextIsMain = computed(
+  () => phase.value === 'hello' || phase.value === 'effect' || (phase.value === 'layer' && props.layered),
+)
+
+/** Dark until the device is lit, or said to be a preview: colours would say it is. */
 const shown = computed<readonly Rgb[]>(() =>
-  props.live
+  props.live || props.drawn
     ? props.frame
     : Array.from({ length: props.layout?.frameLen ?? 0 }, (): Rgb => [0, 0, 0]),
 )
@@ -63,17 +94,19 @@ const shown = computed<readonly Rgb[]>(() =>
  * its title, or it would fall back to the top of the window.
  */
 const heading = ref<HTMLElement | null>(null)
-watch(
-  () => props.step.kind,
-  (kind) => {
-    if (kind === 'pick') void nextTick(() => heading.value?.focus())
-  },
-)
+watch(phase, () => void nextTick(() => heading.value?.focus()))
 </script>
 
 <template>
   <section class="welcome" :aria-label="t('welcome.label')">
     <div class="inner">
+      <div class="progress">
+        <span class="bars" aria-hidden="true">
+          <span v-for="n in phases.length" :key="n" class="bar" :class="{ on: n <= place }" />
+        </span>
+        <span>{{ t('welcome.progress', { n: place, total: phases.length }) }}</span>
+      </div>
+
       <header>
         <h1 ref="heading" tabindex="-1">{{ title }}</h1>
         <p class="lead">{{ lead }}</p>
@@ -82,7 +115,8 @@ watch(
       <FailureNote v-if="failure" class="failure" :closable="false" :failure="failure" />
 
       <template v-if="layout">
-        <p v-if="live" class="live" role="status">
+        <p v-if="drawn" class="state">{{ t('layers.state.preview') }}</p>
+        <p v-else-if="live" class="state live" role="status">
           <span class="dot" aria-hidden="true" />{{ t('layers.state.live') }}
         </p>
         <KeyboardSimulator class="sim" :layout="layout" :frame="shown" />
@@ -127,7 +161,7 @@ watch(
         </li>
       </ul>
 
-      <ul v-else-if="step.kind === 'pick'" class="effects">
+      <ul v-else-if="step.kind === 'effect'" class="effects">
         <li v-for="e in effects" :key="e.id">
           <button
             type="button"
@@ -144,12 +178,24 @@ watch(
         </li>
       </ul>
 
-      <footer>
-        <button v-if="step.kind === 'none'" type="button" class="ghost" @click="emit('supported')">
-          {{ t('welcome.supported') }}
+      <div v-else-if="step.kind === 'layer'">
+        <button type="button" :class="layered ? 'ghost' : 'solid'" :disabled="busy" @click="emit('layer')">
+          {{ layered ? t('welcome.layer.remove') : t('welcome.layer.add') }}
         </button>
-        <button type="button" :class="applied ? 'solid' : 'ghost'" @click="emit('leave')">
-          {{ t('welcome.allEffects') }}
+      </div>
+
+      <div v-if="step.kind === 'none'">
+        <button type="button" class="ghost" @click="emit('supported')">{{ t('welcome.supported') }}</button>
+      </div>
+
+      <footer>
+        <button v-if="place < phases.length" type="button" class="quiet" @click="emit('leave')">
+          {{ t('welcome.skip') }}
+        </button>
+        <span class="spacer" />
+        <button v-if="back" type="button" class="ghost" @click="emit('back')">{{ t('welcome.back') }}</button>
+        <button v-if="canGoOn" type="button" :class="nextIsMain ? 'solid' : 'ghost'" @click="emit('next')">
+          {{ nextLabel }}
         </button>
       </footer>
     </div>
@@ -202,13 +248,42 @@ h1:focus {
   font-size: 13px;
 }
 
-.live {
+.progress {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-3);
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.bars {
+  display: flex;
+  flex: 1;
+  gap: var(--gap-1);
+}
+
+.bar {
+  flex: 1;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--line-strong);
+}
+
+.bar.on {
+  background: var(--accent);
+}
+
+.state {
   display: flex;
   align-items: center;
   gap: var(--gap-2);
   margin: 0 0 calc(-1 * var(--gap-2));
-  color: var(--ok);
+  color: var(--text-muted);
   font-size: 13px;
+}
+
+.state.live {
+  color: var(--ok);
 }
 
 .dot {
@@ -289,7 +364,8 @@ ul {
 }
 
 .solid,
-.ghost {
+.ghost,
+.quiet {
   min-height: 32px;
   padding: 6px var(--gap-3);
   border-radius: var(--r-md);
@@ -308,6 +384,11 @@ ul {
   color: var(--text-muted);
 }
 
+.quiet {
+  color: var(--text-muted);
+}
+
+.quiet:hover,
 .ghost:hover {
   color: var(--text);
   background: var(--raised-2);
@@ -317,6 +398,12 @@ footer {
   display: flex;
   flex-wrap: wrap;
   gap: var(--gap-2);
+  padding-top: var(--gap-3);
+  border-top: 1px solid var(--line);
+}
+
+.spacer {
+  flex: 1;
 }
 
 /* Four across, or two by two: never three and one left alone. */

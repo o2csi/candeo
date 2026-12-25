@@ -10,6 +10,7 @@
  */
 
 import { onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
 
 import {
   diagnostic,
@@ -49,7 +50,7 @@ import { LANGUAGES, showIn, t } from '../i18n'
 const { busy, refresh } = useDevice()
 const { dropAll } = useSettings()
 const { forgetApplied } = useEffects()
-const { restart: restartWelcome } = useWelcome()
+const { restart: restartWelcome, replay } = useWelcome()
 const { load: loadTheme } = useTheme()
 
 // ---------------------------------------------------------------- language
@@ -70,6 +71,15 @@ async function chooseLanguage(event: Event): Promise<void> {
     languageProblem.value = message(e)
     await readLanguage()
   }
+}
+
+// ---------------------------------------------------------------- help
+
+const router = useRouter()
+
+async function seeGuide(): Promise<void> {
+  replay()
+  await router.push('/')
 }
 
 // ---------------------------------------------------------------- startup
@@ -356,6 +366,11 @@ onMounted(() => {
           </option>
         </select>
       </div>
+    </section>
+
+    <section class="block" aria-labelledby="help-title">
+      <h2 id="help-title">{{ t('settings.help.title') }}</h2>
+      <button type="button" class="ghost" @click="seeGuide">{{ t('settings.help.guide') }}</button>
     </section>
 
     <section v-if="resume !== null" class="block" aria-labelledby="startup-title">
