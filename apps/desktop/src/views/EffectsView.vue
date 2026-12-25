@@ -1329,6 +1329,9 @@ watch(
     movementKeys.value = null
     const d = step.value && 'device' in step.value ? step.value.device : null
     if (!d) return
+    // Another one may have been selected since, in this screen: the effect and the
+    // layer go to the device the guide shows.
+    if (!selectedDevice.value || ids(selectedDevice.value) !== device) select({ vid: d.vid, pid: d.pid })
     const lit = await resolveMask({ vid: d.vid, pid: d.pid }, { group: 'wasd' }).catch(() => [])
     const now = step.value && 'device' in step.value ? step.value.device : null
     if (now && ids(now) === device) movementKeys.value = lit
