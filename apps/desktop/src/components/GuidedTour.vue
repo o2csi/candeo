@@ -53,6 +53,8 @@ let frame = 0
 let shown: Element | null = null
 /** What scrolls or cuts the element: only what they show of it is lit. */
 let cutters: Element[] = []
+/** Where it was last brought into view. */
+let stood: Box | null = null
 /** The window's size when they were read. */
 let width = 0
 let height = 0
@@ -73,13 +75,18 @@ function follow(): void {
   frame = requestAnimationFrame(follow)
   const target = find()
   const room = { width: window.innerWidth, height: window.innerHeight }
-  // A smaller window can push it out of sight, and scroll in other places.
+  // A smaller window scrolls in other places.
   if (target !== shown || room.width !== width || room.height !== height) {
     width = room.width
     height = room.height
     shown = target
     cutters = target ? cuttersOf(target) : []
-    target?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    stood = null
+  }
+  // A screen reads its blocks one by one: those above can push it out of sight.
+  if (target && !same(target.getBoundingClientRect(), stood)) {
+    target.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    stood = target.getBoundingClientRect()
   }
   const next = target ? lit(target.getBoundingClientRect(), room) : null
   if (!same(next, hole.value)) hole.value = next
