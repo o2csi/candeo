@@ -19,6 +19,34 @@
     "dismiss": "このメッセージを閉じる",
     "openWindowsSecurity": "Windows セキュリティを開く"
   },
+  "welcome": {
+    "label": "ようこそ",
+    "ready": {
+      "title": "デバイスの準備ができました",
+      "lead": "Candeo が光らせるのは制御中のデバイスだけです。いつでも解除できます。"
+    },
+    "untried": {
+      "title": "デバイスを試せます",
+      "lead": "Candeo はこのデバイスを認識していますが、光り方はまだ誰も検証していません。"
+    },
+    "unsupported": {
+      "title": "デバイスはまだ対応していません",
+      "lead": "Candeo はこのデバイスを検出していますが、光らせる方法がまだわかりません。"
+    },
+    "none": {
+      "title": "キーボードを接続してください",
+      "lead": "Candeo が認識すると、すぐここに表示されます。"
+    },
+    "pick": {
+      "title": "最初のエフェクトを選んでください",
+      "lead": "すぐに光ります。すべて試せます。"
+    },
+    "controlDevice": "{name} を制御",
+    "toDevices": "「デバイス」で試す",
+    "ask": "対応をリクエスト",
+    "supported": "対応デバイスを見る",
+    "allEffects": "すべてのエフェクトを見る"
+  },
   "effects": {
     "columns": {
       "devices": "デバイス",

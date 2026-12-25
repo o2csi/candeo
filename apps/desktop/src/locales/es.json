@@ -19,6 +19,34 @@
     "dismiss": "Cerrar este mensaje",
     "openWindowsSecurity": "Abrir Seguridad de Windows"
   },
+  "welcome": {
+    "label": "Bienvenida",
+    "ready": {
+      "title": "Tu dispositivo está listo | Tus dispositivos están listos",
+      "lead": "Candeo solo ilumina lo que controlas, y puedes liberarlo en cualquier momento."
+    },
+    "untried": {
+      "title": "Tu dispositivo se puede probar | Tus dispositivos se pueden probar",
+      "lead": "Candeo lo reconoce, pero nadie ha verificado aún cómo se ilumina. | Candeo los reconoce, pero nadie ha verificado aún cómo se iluminan."
+    },
+    "unsupported": {
+      "title": "Tu dispositivo aún no es compatible | Tus dispositivos aún no son compatibles",
+      "lead": "Candeo lo ve, pero aún no sabe iluminarlo. | Candeo los ve, pero aún no sabe iluminarlos."
+    },
+    "none": {
+      "title": "Conecta tu teclado",
+      "lead": "Aparece aquí en cuanto Candeo lo reconoce."
+    },
+    "pick": {
+      "title": "Elige un primer efecto",
+      "lead": "Se enciende al momento, y puedes probarlos todos."
+    },
+    "controlDevice": "Controlar {name}",
+    "toDevices": "Probar en Dispositivos",
+    "ask": "Pedir su compatibilidad",
+    "supported": "Ver los dispositivos compatibles",
+    "allEffects": "Ver todos los efectos"
+  },
   "effects": {
     "columns": {
       "devices": "Dispositivos",

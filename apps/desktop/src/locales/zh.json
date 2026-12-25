@@ -19,6 +19,34 @@
     "dismiss": "关闭此消息",
     "openWindowsSecurity": "打开 Windows 安全中心"
   },
+  "welcome": {
+    "label": "欢迎",
+    "ready": {
+      "title": "你的设备已就绪",
+      "lead": "Candeo 只点亮你控制的设备，你可以随时释放。"
+    },
+    "untried": {
+      "title": "你的设备可以试用",
+      "lead": "Candeo 能识别它，但还没有人验证过它的灯光。"
+    },
+    "unsupported": {
+      "title": "你的设备尚不支持",
+      "lead": "Candeo 能看到它，但还不知道如何点亮它。"
+    },
+    "none": {
+      "title": "请连接键盘",
+      "lead": "Candeo 识别后，它会立即显示在这里。"
+    },
+    "pick": {
+      "title": "选择第一个灯效",
+      "lead": "它会立即亮起，你可以逐一试用。"
+    },
+    "controlDevice": "控制 {name}",
+    "toDevices": "在“设备”中试用",
+    "ask": "请求支持",
+    "supported": "查看支持的设备",
+    "allEffects": "查看全部灯效"
+  },
   "effects": {
     "columns": {
       "devices": "设备",

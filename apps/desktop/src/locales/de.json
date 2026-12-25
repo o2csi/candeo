@@ -19,6 +19,34 @@
     "dismiss": "Diese Meldung schließen",
     "openWindowsSecurity": "Windows-Sicherheit öffnen"
   },
+  "welcome": {
+    "label": "Willkommen",
+    "ready": {
+      "title": "Ihr Gerät ist bereit | Ihre Geräte sind bereit",
+      "lead": "Candeo beleuchtet nur, was Sie steuern, und Sie können es jederzeit freigeben."
+    },
+    "untried": {
+      "title": "Ihr Gerät kann ausprobiert werden | Ihre Geräte können ausprobiert werden",
+      "lead": "Candeo erkennt es, aber noch niemand hat geprüft, wie es leuchtet. | Candeo erkennt sie, aber noch niemand hat geprüft, wie sie leuchten."
+    },
+    "unsupported": {
+      "title": "Ihr Gerät wird noch nicht unterstützt | Ihre Geräte werden noch nicht unterstützt",
+      "lead": "Candeo sieht es, weiß aber noch nicht, wie es zu beleuchten ist. | Candeo sieht sie, weiß aber noch nicht, wie sie zu beleuchten sind."
+    },
+    "none": {
+      "title": "Schließen Sie Ihre Tastatur an",
+      "lead": "Sie erscheint hier, sobald Candeo sie erkennt."
+    },
+    "pick": {
+      "title": "Wählen Sie einen ersten Effekt",
+      "lead": "Er leuchtet sofort, und Sie können alle ausprobieren."
+    },
+    "controlDevice": "{name} steuern",
+    "toDevices": "Unter „Geräte“ ausprobieren",
+    "ask": "Unterstützung anfragen",
+    "supported": "Unterstützte Geräte ansehen",
+    "allEffects": "Alle Effekte ansehen"
+  },
   "effects": {
     "columns": {
       "devices": "Geräte",
