@@ -22,6 +22,7 @@ POINTS FORTS
 • Vos jeux sur votre clavier : votre santé, vos munitions, les flashs et la bombe dans Counter-Strike 2, la vie, le mana et les étourdissements de votre héros dans Dota 2 — par-dessus votre éclairage ou à sa place, puis votre éclairage seul après la partie.
 • Votre ordinateur d'un coup d'œil : la charge du processeur et de la carte graphique, la mémoire et les températures peuvent piloter n'importe quel paramètre ou la luminosité — ou s'afficher en barre le long des touches de fonction, par-dessus votre éclairage.
 • Un éclairage qui suit votre journée : l'heure à chaque heure pile, le clavier éteint la nuit ou quand vous vous absentez — puis votre effet revient tout seul.
+• Qu'est-ce qui a changé mon éclairage ? L'onglet Activité le dit : quand, sur quel appareil, et si c'est vous, une règle ou votre assistant IA.
 • Écrivez les vôtres : un effet est un petit fichier TypeScript, prévisualisé en direct sur un simulateur de clavier avant d'atteindre le matériel. Modifiez-le dans Candeo ou dans l'éditeur dont vous avez l'habitude.
 • Des signaux venus de vos autres outils : un script de compilation ou Home Assistant dit à Candeo ce qui se passe. Une règle change l'éclairage tant que c'est le cas, ou n'importe quel paramètre de l'effet en cours suit la valeur envoyée — une couleur, une vitesse. Désactivé tant que vous ne l'activez pas.
 • Votre assistant IA, invité : Claude, Codex, GitHub Copilot, Cursor ou VS Code écrivent un effet avec vous par MCP : décrivez-le, ils l'essaient sur un dessin de votre clavier, le corrigent, l'ajoutent à vos effets et l'appliquent à votre clavier si vous êtes d'accord — sur cet ordinateur seulement, une fois que vous l'avez activé.
@@ -42,10 +43,11 @@ Open source, sous licence GPL-3.0.
 - Counter-Strike 2 et Dota 2 sur votre clavier
 - La charge et la température du processeur et de la carte graphique pilotent l'éclairage
 - Automatisations : l'heure à chaque heure pile, éteint la nuit ou pendant votre absence
+- Activité : ce qui a changé votre éclairage, quand et pourquoi
 - Écrivez vos propres effets en TypeScript, avec aperçu en direct
 - Continue de tourner fenêtre fermée, depuis la zone de notification
 - Des signaux venus de scripts et de Home Assistant pilotent règles et paramètres
-- Les assistants IA écrivent des effets avec vous par MCP, désactivé par défaut
+- Les assistants IA écrivent des effets et éclairent votre clavier avec votre accord, désactivé par défaut
 - Aucun compte, rien de collecté, aucune requête réseau
 - Français et anglais, thème clair et sombre
 

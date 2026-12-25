@@ -23,6 +23,7 @@ HIGHLIGHTS
 • Your games on your keyboard: your health, ammo, flashes and the bomb in Counter-Strike 2, your hero's health, mana and stuns in Dota 2 — over your own lighting or in its place, and your lighting alone again after the match.
 • Your computer, at a glance: CPU and GPU load, memory and temperatures can drive any setting or the brightness — or show as a bar along the function keys, over your lighting.
 • Lighting that follows your day: the time on the hour, the keyboard dark at night or when you step away — and your effect comes back on its own.
+• What changed my lighting? The Activity tab says it: when, on which device, and whether it was you, a rule or your AI assistant.
 • Write your own: an effect is a small TypeScript file, previewed live on a keyboard simulator before it reaches the hardware. Edit it in Candeo or in the editor you already use.
 • Signals from your other tools: a build script or Home Assistant tells Candeo what happened. A rule switches the lighting while it holds, or any setting of the effect running follows the value sent — a colour, a speed. Off until you turn it on.
 • Your AI assistant, invited in: Claude, Codex, GitHub Copilot, Cursor or VS Code write an effect with you through MCP: describe it, they try it on a drawing of your keyboard, correct it, add it to your effects and light your keyboard with it once you agree — on this computer only, only once you turn it on.
@@ -43,10 +44,11 @@ Open source, under the GPL-3.0.
 - Counter-Strike 2 and Dota 2 on your keyboard
 - CPU and GPU load and temperature drive the lighting
 - Automations: the time on the hour, dark at night or when you step away
+- Activity: what changed your lighting, when, and why
 - Write your own effects in TypeScript, with a live preview
 - Keeps running with the window closed, from the notification area
 - Signals from scripts and Home Assistant drive rules and settings
-- AI assistants write effects with you through MCP, off until you turn it on
+- AI assistants write effects and light your keyboard once you agree, off until you turn it on
 - No account, nothing collected, no network request
 - English and French, light and dark themes
 
