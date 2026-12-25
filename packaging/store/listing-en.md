@@ -29,6 +29,7 @@ HIGHLIGHTS
 • Your AI assistant, invited in: Claude, Codex, GitHub Copilot, Cursor or VS Code write an effect with you through MCP: describe it, they try it on a drawing of your keyboard, correct it, add it to your effects and light your keyboard with it once you agree — on this computer only, only once you turn it on.
 • Always on, never in the way: effects keep running with the window closed, from the notification area.
 • Private by design: no account, nothing collected, nothing sent — this Store version makes no network request at all, and updates come from the Store.
+• Easy to start with: a short guide lights your keyboard with you, one step at a time, then a tour shows what each tab does.
 • Starts with Windows if you want it to. Light and dark themes. In seven languages: English, French, Spanish, German, Brazilian Portuguese, simplified Chinese and Japanese.
 
 Open source, under the GPL-3.0.
@@ -50,6 +51,7 @@ Open source, under the GPL-3.0.
 - Signals from scripts and Home Assistant drive rules and settings
 - AI assistants write effects and light your keyboard once you agree, off until you turn it on
 - No account, nothing collected, no network request
+- A guide at first launch, then a tour of the tabs
 - In seven languages, with light and dark themes
 
 ## Search terms (7 at most, 30 characters each)
