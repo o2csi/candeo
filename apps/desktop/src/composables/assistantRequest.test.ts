@@ -104,6 +104,20 @@ describe('applying an effect', () => {
       action: 'Apply',
       lights: true,
     })
+    showIn('fr')
+    expect(ask(apply)).toEqual({
+      title: 'Appliquer un effet ?',
+      assistant: 'Claude Code',
+      sentences: ['« Rain » démarre sur Razer DeathStalker V2 Pro.'],
+      final: false,
+      uses: [],
+      goes: [],
+      settings: null,
+      changes: [],
+      code: null,
+      action: 'Appliquer',
+      lights: true,
+    })
   })
 
   it('says the region, the effect replaced, the rule ended and the other regions', () => {
@@ -177,13 +191,13 @@ describe('applying an effect', () => {
       title: 'Réglages',
       preset: 'Préréglage « Evening »',
       rows: [
-        { label: 'Vitesse', follows: 'suit Graves' },
-        { follows: 'suit Charge du processeur' },
-        { follows: 'suit le signal « door »' },
-        {},
-        { value: 'Déchaîné' },
-        {},
-        {},
+        { label: 'Vitesse', value: '3', follows: 'suit Graves' },
+        { label: 'Vitesse', value: '3', follows: 'suit Charge du processeur' },
+        { label: 'Vitesse', value: '3', follows: 'suit le signal « door »' },
+        { value: '#ff0800', colour: '#ff0800', follows: null },
+        { value: 'Déchaîné', follows: null },
+        { value: 'activé', follows: null },
+        { value: 'hello', follows: null },
       ],
     })
   })
@@ -199,6 +213,8 @@ describe('stopping an effect', () => {
       action: 'Stop',
       lights: true,
     })
+    showIn('fr')
+    expect(ask(stop).sentences).toEqual(["« Rain » s'arrête sur Alienware m18 R1."])
   })
 
   it('says the region, the rule ended, and the applied effect that will not come back', () => {
@@ -240,6 +256,9 @@ describe('replacing an effect', () => {
       action: 'Replace',
       lights: false,
     })
+    showIn('fr')
+    expect(ask(replaceEffect).uses).toEqual([])
+    showIn('en')
     expect(ask({ ...replaceEffect, uses: [...everyUse] }).uses).toEqual([
       'Applied on Alienware m18 R1 · Ring',
       'In a layer on Alienware m18 R1',
@@ -282,6 +301,12 @@ describe('deleting an effect', () => {
       goes: [],
       action: 'Delete',
       lights: false,
+    })
+    showIn('fr')
+    expect(ask(deleteEffect)).toMatchObject({
+      sentences: ['« Rain » est supprimé.'],
+      uses: [],
+      goes: [],
     })
   })
 
@@ -346,6 +371,15 @@ describe('replacing a preset', () => {
     expect(ask(change)).toMatchObject({
       title: 'Remplacer un préréglage ?',
       sentences: ['Le préréglage « Calm » de « Rain » est remplacé.'],
+      changes: [
+        { label: 'Vitesse', before: { value: '3' }, after: { value: '5' } },
+        { label: 'Vitesse', before: { value: '3' }, after: { value: '5' } },
+        {
+          label: 'Vitesse',
+          before: { value: '3', follows: 'suit Graves' },
+          after: { value: '3', follows: 'suit le signal « door »' },
+        },
+      ],
       action: 'Remplacer',
     })
   })

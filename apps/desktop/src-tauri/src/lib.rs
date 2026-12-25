@@ -2699,7 +2699,9 @@ mod tests {
 
     /// *First* controlled for the whole model, opened from that reading, its
     /// serial read; `meanwhile` is what someone changes before it is kept.
-    fn opened_while(meanwhile: impl FnOnce(&storage::Store)) -> (storage::Store, usize, u32) {
+    fn opened_while(
+        meanwhile: impl FnOnce(&storage::Store),
+    ) -> (tempfile::TempDir, storage::Store, usize, u32) {
         let folder = tempfile::tempdir().unwrap();
         let at = |part: &str| folder.path().join(part);
         let store = storage::Store::new(&at("data"), &at("effects"), &at("config"), &at("cache"));
@@ -2713,16 +2715,15 @@ mod tests {
         meanwhile(&store);
         let (_, kept) = still_adopted(&store, vec![opening]).unwrap();
         let (kept_open, let_go) = (kept.len(), closed.get());
-        // The folder outlives the readings the test makes.
-        std::mem::forget(folder);
-        (store, kept_open, let_go)
+        // The folder goes once the test has read it.
+        (folder, store, kept_open, let_go)
     }
 
     /// #484: what was decided while a device was opening stands, and the serial
     /// read over the protocol is still learned.
     #[test]
     fn a_choice_made_while_a_device_opens_is_kept() {
-        let (store, open, closed) = opened_while(|store| {
+        let (_folder, store, open, closed) = opened_while(|store| {
             let mut settings = store.read_settings().unwrap();
             settings.mcp.enabled = true;
             store.write_settings(&settings).unwrap();
@@ -2743,7 +2744,7 @@ mod tests {
     /// is let go, and no decision comes back for it.
     #[test]
     fn a_device_no_longer_controlled_when_it_has_opened_is_let_go() {
-        let (store, open, closed) = opened_while(|store| {
+        let (_folder, store, open, closed) = opened_while(|store| {
             let mut settings = store.read_settings().unwrap();
             settings.set_device_state(FIRST.vid, FIRST.pid, None, DeviceState::Ignored);
             store.write_settings(&settings).unwrap();
@@ -2755,7 +2756,7 @@ mod tests {
         };
         assert_eq!(state(&store), DeviceState::Ignored);
 
-        let (store, open, closed) =
+        let (_folder, store, open, closed) =
             opened_while(|store| store.write_settings(&Settings::default()).unwrap());
         assert_eq!((open, closed), (0, 1));
         assert_eq!(store.read_settings().unwrap(), Settings::default());
