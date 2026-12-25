@@ -8,8 +8,9 @@ name: store-listing
 # packaging/store/submit-listing.mjs does it through Partner Center's API: a
 # submission created from the last published one, the texts and screenshots
 # written into it, committed for certification. What's new stays the one the
-# Store shows; a language added gets the release's. A dry run does everything but the commit, then deletes its
-# draft. docs/releasing.md says when to use it.
+# Store shows; a language added gets the release's, if
+# written. A dry run does everything but the commit, then deletes its draft.
+# docs/releasing.md says when to use it.
 run-name: store-listing ${{ inputs.tag }}${{ inputs.dry_run && ' (dry run)' || '' }}
 
 on:
@@ -61,5 +62,5 @@ jobs:
             node packaging/store/submit-listing.mjs "$TAG" --dry-run
           else
             node packaging/store/submit-listing.mjs "$TAG"
-            echo "The listings and screenshots of main were submitted to the Store, What's new kept as the Store shows it." >> "$GITHUB_STEP_SUMMARY"
+            echo "The listings and screenshots of $GITHUB_REF_NAME were submitted to the Store. What's new stays as the Store shows it; a language added has the one of $TAG, if written in it." >> "$GITHUB_STEP_SUMMARY"
           fi

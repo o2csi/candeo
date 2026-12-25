@@ -121,16 +121,19 @@ gh workflow run store-listing.yml -f tag=vX.Y.Z -f dry_run=false
 
 with the release the Store has. `packaging/store/submit-listing.mjs` creates a
 submission from the last published one through Partner Center's API, writes the
-listings of `main` and `packaging/store/screenshots/<locale>/` into it (they
-replace the screenshots it had), keeps the *What's new* published, and commits
-it for certification. Run it first without `dry_run=false`: it does everything
+listings and `packaging/store/screenshots/<locale>/` into it (they replace the
+screenshots it had), from `main` unless the workflow is run from another branch,
+keeps the *What's new* published, and commits it for certification, whose result
+is in Partner Center. Run it first without `dry_run=false`: it does everything
 but the commit, then deletes its draft. It stops when a submission is already
 pending.
 
 **A new language on the Store** needs its `listing-*.md` and its screenshots: a
 release leaves it out, and `store-listing.yml` adds it once
 `packaging/store/screenshots/<locale>/` holds at least one. Release the version
-that speaks it first, take and commit its screenshots, then run the workflow.
+that speaks it first, take and commit its screenshots, then run the workflow. Its *What's new* is that
+release's, or empty when one of the release's lines was not written in every
+language.
 
 The screenshots are taken from the running app by
 `packaging/store/screenshots/capture.mjs` (its header says how), in each

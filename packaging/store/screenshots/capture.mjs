@@ -9,7 +9,8 @@
 // --gallery). `<candeo.exe>` is the executable running: an assistant is played
 // through its `--mcp`, for the request it makes, which is then refused. What it
 // shows is what this computer has: the devices plugged in and their effects, and
-// in *Activity* what changed since the app started: change something first. The language the app had is restored; so are assistants, on or off, the split of a
+// in *Activity* what changed since the app started: change something first. The
+// language the app had is restored; so are assistants, on or off, the split of a
 // device and the folding of *Yours*, which is folded so that no personal effect
 // shows. Look at every image before committing it: no serial number, path or
 // name may appear.
@@ -233,13 +234,13 @@ async function main() {
   const exe = process.argv.slice(2).find((argument) => !argument.startsWith('--'))
   if (!exe) throw new Error('usage: capture.mjs <candeo.exe> [--gallery]')
   const cdp = await connect()
-  const en = actions(cdp, LABELS.en)
-  // The app's language and Valve's integration, whatever they are, to come back to them.
-  for (const { back } of Object.values(LABELS)) await en.click(back, 100)
   // The picture is of the request: without one, the effect would be applied.
   // Read before anything is changed; an unreadable setting stops it too.
   if ((await cdp.run(`window.__TAURI_INTERNALS__.invoke('get_mcp').then((mcp) => mcp.lightingWithoutAsking)`)) !== false)
-    throw new Error('assistants may light without asking: turn the question back on in Settings')
+    throw new Error('assistants light without asking, or the setting could not be read: see Assistants in Settings')
+  const en = actions(cdp, LABELS.en)
+  // The app's language and Valve's integration, whatever they are, to come back to them.
+  for (const { back } of Object.values(LABELS)) await en.click(back, 100)
   await toSettings(cdp)
   const was = await en.language('en')
   if (was === null) throw new Error('the language setting was not found in Settings')

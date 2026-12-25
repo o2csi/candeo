@@ -13,10 +13,11 @@
 //
 // With a tag, the texts and the screenshots go between releases, without a
 // package (store-listing.yml): v0.22.0 shipped with a listing that did not name
-// its features. A language the Store does not list yet is added. A submission is created from the last published one, the listings
-// and the screenshots written into it, the images sent as one ZIP to the
-// submission's upload URL, then the submission is committed and followed until
-// certification starts. With --dry-run, everything but the commit, then the
+// its features. A language the Store does not list yet is added. A submission is
+// created from the last published one, the listings and the screenshots written
+// into it, the images sent as one ZIP to the submission's upload URL, then the
+// submission is committed and followed until Partner Center takes it: what
+// comes next, up to certification, is read there. With --dry-run, everything but the commit, then the
 // draft is deleted. A submission this script created and could not commit is
 // deleted too, so that none is left half done.
 //
@@ -219,8 +220,8 @@ export function resend(published, listings, screenshots, notes) {
 
 /**
  * Each locale's *What's new* for `tag`: the lines added up to it, as they read
- * now, a translation corrected since included. None when they were written in
- * fewer languages.
+ * now, a translation corrected since included. None at all as soon as one of
+ * the lines misses a language.
  */
 function notesOf(tag) {
   try {
