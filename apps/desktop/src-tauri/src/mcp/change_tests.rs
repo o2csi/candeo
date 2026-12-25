@@ -54,6 +54,15 @@ struct Bench {
 
 type Calling = JoinHandle<Option<CallToolResult>>;
 
+/// Waits until a request shows, on the real clock: a test may hold the other.
+async fn asked(f: &Fixture) {
+    let since = std::time::Instant::now();
+    while f.asking.shown().is_none() {
+        assert!(since.elapsed() < Duration::from_secs(20), "nothing asked");
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+}
+
 impl Bench {
     /// The person has the effect *Glow* and its preset *Calm*; it runs on the
     /// keyboard, with a speed of 30 there.
@@ -508,9 +517,7 @@ async fn a_cancelled_call_withdraws_its_request() {
         .send_cancellable_request(request, options)
         .await
         .unwrap();
-    while bench.f.asking.shown().is_none() {
-        tokio::time::sleep(Duration::from_millis(1)).await;
-    }
+    asked(&bench.f).await;
     let id = shown_id(&bench.f);
     handle.cancel(None).await.unwrap();
     while bench.f.asking.shown().is_some() {
@@ -686,9 +693,7 @@ async fn asking_turned_on_again_before_the_change_asks() {
     bench.f.arrived(2).await;
     bench.f.change(|s| s.mcp.lighting_without_asking = false);
     bench.f.let_through(100);
-    while bench.f.asking.shown().is_none() {
-        tokio::time::sleep(Duration::from_millis(1)).await;
-    }
+    asked(&bench.f).await;
     assert_eq!(started(&bench.f), []);
     bench.answer(YES);
     succeeded(&ended(calling).await);
@@ -925,12 +930,12 @@ async fn received(token: Option<&str>, f: &Arc<Fixture>, answered_at: u64) -> Ve
             .await
             .unwrap();
     }
-    while f.asking.shown().is_none() {
-        tokio::time::sleep(Duration::from_millis(1)).await;
-    }
+    asked(f).await;
     let since = tokio::time::Instant::now();
     let answer = tokio::time::sleep(Duration::from_secs(answered_at));
-    tokio::pin!(answer);
+    // A minute after the answer, whatever still comes.
+    let over = tokio::time::sleep(Duration::from_secs(answered_at + 60));
+    tokio::pin!(answer, over);
     let (mut messages, mut answered) = (Vec::new(), false);
     loop {
         tokio::select! {
@@ -942,7 +947,7 @@ async fn received(token: Option<&str>, f: &Arc<Fixture>, answered_at: u64) -> Ve
                 let message: Value = serde_json::from_str(&line.unwrap().unwrap()).unwrap();
                 messages.push((since.elapsed().as_secs_f64().round() as u64, message));
             }
-            () = tokio::time::sleep(Duration::from_secs(60)) => return messages,
+            () = &mut over => return messages,
         }
     }
 }
@@ -961,7 +966,7 @@ async fn a_call_that_waits_says_so_every_five_seconds() {
     for (_, params) in &progress {
         assert_eq!(params["progressToken"], "a token");
     }
-    // The result came last, a minute of silence after it.
+    // The result came last: nothing in the minute after it.
     let (at, last) = messages.last().unwrap();
     assert_eq!((*at, &last["id"]), (12, &json!(2)));
 
@@ -1647,6 +1652,15 @@ async fn an_effect_that_does_not_start_says_nothing_of_its_text() {
             );
         }
     }
+
+    // A rule's effect stops before the other loads, whatever the engine still
+    // says of the rule.
+    let bench = Bench::new().await;
+    rule(&bench.f, "shipped:Clock");
+    let (calling, _) = bench.ask("apply_effect", apply(json!({}))).await;
+    *bench.f.fails.lock().unwrap() = Some(Fails::Before);
+    bench.answer(YES);
+    assert_eq!(code(calling).await, "mcpPartlyDone");
 }
 
 // ---------------------------------------------------------------- hostile arguments
@@ -1819,6 +1833,12 @@ async fn the_log_says_how_each_change_was_allowed_and_quotes_nothing() {
     bench.answer(YES);
     code(calling).await;
     write(f, "Glow", GLOW);
+    // A rule begins while the dialog names Glow: its effect is what stops.
+    let keyboard = || json!({ "device": KEYBOARD });
+    let (calling, _) = bench.ask("stop_effect", keyboard()).await;
+    rule(f, "shipped:Clock");
+    bench.answer(YES);
+    succeeded(&ended(calling).await);
     without_asking(f);
     succeeded(&bench.done("apply_effect", given()).await);
     f.lights(KEYBOARD, None, None);
@@ -1856,6 +1876,7 @@ async fn the_log_says_how_each_change_was_allowed_and_quotes_nothing() {
         ("no", "mcpDeclined", true, true),
         ("window", "done", true, true),
         ("window", "mcpChangedMeanwhile", true, true),
+        ("window", "done", false, true),
         ("not asked", "done", true, true),
         ("not needed", "done", false, true),
         ("not needed", "mcpInvalidArguments", false, false),

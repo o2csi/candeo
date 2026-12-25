@@ -969,7 +969,10 @@ impl Plan {
         if d.start(device, target.part, start.clone()).is_err() {
             // Not why: an effect's own text may hold what it read.
             tracing::warn!(device = %device, "an assistant's effect did not start");
-            return Err(if Runs::of(d, device) == before {
+            // A rule's effect is replaced whole: it stops before this one loads,
+            // while the automations still say it interrupts the device.
+            let untouched = before.rule.is_none() && Runs::of(d, device) == before;
+            return Err(if untouched {
                 Failure::new("mcpEffectNotStarted").with("name", &key.name)
             } else {
                 partly_done()
@@ -1011,6 +1014,8 @@ impl Plan {
         let remembered = remember(&store, target, || None);
         let dark = d.go_dark(device, target.part, runs.rule.is_some());
         if let Some((region, effect)) = stopped {
+            // What stopped, which may no longer be what the dialog named.
+            self.caller.effect(&effect);
             let change = Happened::Stopped { effect };
             d.record(device, region, change, self.caller.cause());
         }

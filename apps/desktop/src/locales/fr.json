@@ -848,7 +848,7 @@
     "assistants": {
       "title": "Assistants",
       "allow": "Permettre aux assistants d'utiliser Candeo",
-      "allowDetail": "Les assistants de cet ordinateur qui parlent MCP, comme Claude ou Cursor, lisent les périphériques, les dispositions, les effets, les préréglages et les règles, et ajoutent des effets et des préréglages. Candeo vous demande avant que l'un d'eux applique, arrête, remplace ou supprime quoi que ce soit.",
+      "allowDetail": "Les assistants de cet ordinateur qui parlent MCP, comme Claude ou Cursor, lisent les périphériques, les dispositions, les effets, les préréglages et les règles, et ajoutent des effets et des préréglages. Candeo vous demande votre accord avant que l'un d'eux remplace ou supprime quoi que ce soit et, sauf si vous désactivez cette demande, avant qu'il applique ou arrête un effet.",
       "ask": "Demander avant qu'un assistant applique ou arrête un effet",
       "none": "Aucun assistant connecté.",
       "connected": "Connectés en ce moment",

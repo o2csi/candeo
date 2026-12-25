@@ -848,7 +848,7 @@
     "assistants": {
       "title": "Assistants",
       "allow": "Let assistants use Candeo",
-      "allowDetail": "Assistants on this computer that speak MCP, such as Claude or Cursor, read the devices, layouts, effects, presets and rules, and add effects and presets. Candeo asks you before one applies, stops, replaces or deletes anything.",
+      "allowDetail": "Assistants on this computer that speak MCP, such as Claude or Cursor, read the devices, layouts, effects, presets and rules, and add effects and presets. Candeo asks you before one replaces or deletes anything and, unless you turn that off, before one applies or stops an effect.",
       "ask": "Ask before an assistant applies or stops an effect",
       "none": "No assistant connected.",
       "connected": "Connected now",
