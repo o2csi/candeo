@@ -1310,6 +1310,7 @@ const {
   progress: guide,
   go: goTo,
   pick: pickDevice,
+  chooseDevice,
   choose: keepChoice,
   drawLayer,
   keepLayer,
@@ -1321,19 +1322,24 @@ const unsupported = ref<UnsupportedDevice[]>([])
 
 const step = computed(() => welcomeStep(devices.value, unsupported.value, guide.value))
 
+/** The device the guide lights, once controlled from there. */
+const guideDevice = computed(() =>
+  step.value && 'device' in step.value ? step.value.device : null,
+)
+
 /** The positions of the movement keys on the device controlled from the guide; `null` until read. */
 const movementKeys = ref<number[] | null>(null)
 watch(
-  () => (step.value && 'device' in step.value && step.value.device ? ids(step.value.device) : null),
+  () => (guideDevice.value ? ids(guideDevice.value) : null),
   async (device) => {
     movementKeys.value = null
-    const d = step.value && 'device' in step.value ? step.value.device : null
+    const d = guideDevice.value
     if (!d) return
     // Another one may have been selected since, in this screen: the effect and the
     // layer go to the device the guide shows.
     if (!selectedDevice.value || ids(selectedDevice.value) !== device) select({ vid: d.vid, pid: d.pid })
     const lit = await resolveMask({ vid: d.vid, pid: d.pid }, { group: 'wasd' }).catch(() => [])
-    const now = step.value && 'device' in step.value ? step.value.device : null
+    const now = guideDevice.value
     if (now && ids(now) === device) movementKeys.value = lit
   },
   { immediate: true },
@@ -1379,7 +1385,9 @@ const welcome = computed(() =>
 
 const guideEffect = computed<string | null>(() => {
   if (!drawnOnly.value) return runningHere.value ? activeId.value : null
-  return drawnEffect(library.value.map(fromEntry), guide.value.effect)
+  // On a device without movement keys, the drawing goes on with what runs there.
+  const running = runningHere.value ? activeId.value : null
+  return drawnEffect(library.value.map(fromEntry), guideDevice.value ? running : guide.value.effect)
 })
 
 const guidePreview = computed<PreviewedStack | null>(() => {
@@ -1393,12 +1401,14 @@ const guidePreview = computed<PreviewedStack | null>(() => {
   }
 })
 
+/** The layer the guide added on this device, while it is still there. */
+const guideLayerId = computed(() => {
+  const id = guideDevice.value ? guide.value.layers[ids(guideDevice.value)] : undefined
+  return stack.value.find((l) => l.id === id)?.id ?? null
+})
+
 /** The guide's layer on the device, or on the drawing. */
-const layered = computed(() =>
-  drawnOnly.value
-    ? guide.value.drawnLayer
-    : guide.value.layer !== null && stack.value.some((l) => l.id === guide.value.layer),
-)
+const layered = computed(() => (drawnOnly.value ? guide.value.drawnLayer : guideLayerId.value !== null))
 
 /** Whether the device has movement keys is not known yet: the layer could go to one lit by zones. */
 const readingKeys = computed(() => {
@@ -1406,12 +1416,12 @@ const readingKeys = computed(() => {
   return s?.kind === 'layer' && s.device !== null && movementKeys.value === null
 })
 
-const phases = computed(() => phasesFor(devices.value, guide.value.picking, layerEffect.value !== null))
+const phases = computed(() => phasesFor(devices.value, guide.value, layerEffect.value !== null))
 
-/** Where the guide goes back to; `null` on its first step, and once a device was controlled. */
+/** Where the guide goes back to; `null` on its first step, and on the devices once one is controlled. */
 const phaseBefore = computed<Phase | null>(() => {
   const s = welcome.value
-  if (s === null || (s.kind === 'effect' && s.device !== null)) return null
+  if (s === null || (guide.value.choosing && phaseOf(s) === 'light')) return null
   return phases.value[phases.value.indexOf(phaseOf(s)) - 1] ?? null
 })
 const phaseAfter = computed<Phase | null>(() =>
@@ -1590,6 +1600,8 @@ const welcomeFailure = computed<unknown>(
 async function controlFirst(d: DeviceInfo): Promise<void> {
   pickDevice(ids(d))
   select({ vid: d.vid, pid: d.pid })
+  // Controlled a moment ago, from here: opening it again would cut its light.
+  if (d.state === 'adopted' && d.open) return
   await adopt(d)
   // It did not open: its card in *Devices* says why, and stays there.
   const now = devices.value.find((x) => ids(x) === ids(d))
@@ -1599,8 +1611,10 @@ async function controlFirst(d: DeviceInfo): Promise<void> {
 
 async function applyFirst(id: string): Promise<void> {
   problem.value = null
-  keepChoice(id)
-  if (drawnOnly.value) return
+  if (drawnOnly.value) {
+    keepChoice(id)
+    return
+  }
   pickEffect(id)
   await applyEffect()
 }
@@ -1613,14 +1627,20 @@ async function toggleFirstLayer(): Promise<void> {
     return
   }
   const where = target.value
-  if (!where) return
-  const there = layered.value ? guide.value.layer : null
+  const device = guideDevice.value
+  if (!where || !device) return
+  const there = guideLayerId.value
   working.value = true
   await layerCommand(async () => {
     if (there !== null) await removeLayer(where, there)
-    keepLayer(there === null ? await addLayer(where, guideLayer(effect)) : null)
+    keepLayer(ids(device), there === null ? await addLayer(where, guideLayer(effect)) : null)
   })
   working.value = false
+}
+
+function backward(): void {
+  if (phaseBefore.value === 'light' && guideDevice.value) chooseDevice()
+  else if (phaseBefore.value) goTo(phaseBefore.value)
 }
 
 function onward(): void {
@@ -3163,6 +3183,7 @@ onBeforeUnmount(() => {
     :drawn="drawnOnly"
     :layered="layered"
     :back="phaseBefore !== null"
+    :choosing="guide.choosing"
     :live="showsDevice && status?.reachingKeyboard === true"
     :layout="welcomeLayout"
     :frame="frame"
@@ -3173,7 +3194,7 @@ onBeforeUnmount(() => {
     @report="reportFirst"
     @supported="seeSupported"
     @layer="toggleFirstLayer"
-    @back="phaseBefore && goTo(phaseBefore)"
+    @back="backward"
     @next="onward"
     @leave="leaveWelcome"
   />

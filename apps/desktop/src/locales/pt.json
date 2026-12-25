@@ -53,6 +53,7 @@
       "remove": "Remover a camada"
     },
     "controlDevice": "Controlar {name}",
+    "itsEffect": "Escolher seu efeito",
     "toDevices": "Testar em Dispositivos",
     "ask": "Pedir suporte a ele",
     "supported": "Ver os dispositivos com suporte",

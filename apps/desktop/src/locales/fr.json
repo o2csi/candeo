@@ -53,6 +53,7 @@
       "remove": "Retirer le calque"
     },
     "controlDevice": "Piloter {name}",
+    "itsEffect": "Choisir son effet",
     "toDevices": "Essayer dans Périphériques",
     "ask": "Demander sa prise en charge",
     "supported": "Voir les appareils pris en charge",

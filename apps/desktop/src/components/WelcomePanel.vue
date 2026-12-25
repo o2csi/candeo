@@ -37,6 +37,8 @@ const props = defineProps<{
   drawn: boolean
   /** The guide's layer is over the effect. */
   layered: boolean
+  /** Back at the devices from the effects: *Later* would be the drawing alone. */
+  choosing: boolean
   /** There is a step to go back to. */
   back: boolean
   /** The device receives its frames: running is not enough, a write can fail. */
@@ -71,7 +73,10 @@ const phase = computed(() => phaseOf(props.step))
 const place = computed(() => props.phases.indexOf(phase.value) + 1)
 
 /** The effect is chosen on the device before a layer goes over it. */
-const canGoOn = computed(() => props.step.kind !== 'effect' || props.applied !== null)
+const canGoOn = computed(() => {
+  if (phase.value === 'light') return !props.choosing
+  return props.step.kind !== 'effect' || props.applied !== null
+})
 const nextLabel = computed(() => {
   if (place.value === props.phases.length) return t('welcome.done')
   if (phase.value === 'hello') return t('welcome.start')
@@ -124,8 +129,19 @@ watch(phase, () => void nextTick(() => heading.value?.focus()))
 
       <ul v-if="step.kind === 'ready'" class="rows">
         <li v-for="d in step.devices" :key="`${d.vid}:${d.pid}`">
-          <span class="name">{{ d.name }}</span>
+          <span :id="`welcome-${ids(d)}`" class="name">{{ d.name }}</span>
           <button
+            v-if="d.state === 'adopted'"
+            type="button"
+            class="ghost"
+            :disabled="busy"
+            :aria-describedby="`welcome-${ids(d)}`"
+            @click="emit('control', d)"
+          >
+            {{ t('welcome.itsEffect') }}
+          </button>
+          <button
+            v-else
             type="button"
             class="solid"
             :disabled="busy"

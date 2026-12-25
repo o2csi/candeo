@@ -53,6 +53,7 @@
       "remove": "レイヤーを取り除く"
     },
     "controlDevice": "{name} を制御",
+    "itsEffect": "エフェクトを選ぶ",
     "toDevices": "「デバイス」で試す",
     "ask": "対応をリクエスト",
     "supported": "対応デバイスを見る",
