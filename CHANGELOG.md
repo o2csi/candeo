@@ -1,5 +1,50 @@
 # Changelog
 
+## [0.25.0](https://github.com/o2csi/candeo/compare/v0.24.0...v0.25.0) (2026-12-25)
+
+
+### Features
+
+* **activity:** the recent changes have a tab of their own ([996c5ea](https://github.com/o2csi/candeo/commit/996c5ea88654c524ec2b99c23c9adcd8b700db78))
+* **automations:** list the recent changes and their cause ([52b3c7a](https://github.com/o2csi/candeo/commit/52b3c7a91e969f626a44bcf7f01e8ea5fb22219c))
+* **mcp:** assistants change lighting and effects once you agree ([2a44114](https://github.com/o2csi/candeo/commit/2a441140d20e42f1dcb0a73d86e875130627f34a))
+
+
+### Bug Fixes
+
+* **app:** a character and its number never read the same ([e154ccc](https://github.com/o2csi/candeo/commit/e154cccc1c3e9cf907dbae9018c9be66749a2dad))
+* **app:** count the second again when the window gets focus ([a764195](https://github.com/o2csi/candeo/commit/a764195e72231af1f96df9d31558f069f0564f95))
+* **app:** every tab fits in the narrowest window ([e287876](https://github.com/o2csi/candeo/commit/e2878768814338086632fbd97e9d9339f2748d6e))
+* **app:** two texts of a preset never look alike ([bf1592c](https://github.com/o2csi/candeo/commit/bf1592c90d74bcb0d596db6e61995e14c4091261))
+* **automations:** a renamed layer loads again ([3ee5cfa](https://github.com/o2csi/candeo/commit/3ee5cfac9fa8dfa41d9f221e3407bb693a846fd2))
+* **automations:** a rule nobody named follows its effect's new name ([1e0dc01](https://github.com/o2csi/candeo/commit/1e0dc01fba60158bf68b22b093fda97a1a7284e6))
+* **automations:** the end of a rule says it ended, not who did it ([d059baf](https://github.com/o2csi/candeo/commit/d059bafdaad0a5348a6844a7baa4369452758052))
+* **automations:** the recent changes name who really did it ([cd11d3c](https://github.com/o2csi/candeo/commit/cd11d3c122802544529ef8737796c9c4683aa81b))
+* **devices:** opening a device keeps choices made meanwhile ([7f6db91](https://github.com/o2csi/candeo/commit/7f6db9192db81fce28119c98ea6f3df3c181c0bb))
+* **editor:** a draft asks before it replaces a newer file ([d96afe1](https://github.com/o2csi/candeo/commit/d96afe102405d16d236c3f5128752d17ec622af6))
+* **editor:** a full storage pairs no draft with another version ([6784b3f](https://github.com/o2csi/candeo/commit/6784b3f02ef40ad5065fd73246a66928b0f7767b))
+* **editor:** ask when a draft's version is unknown ([4698775](https://github.com/o2csi/candeo/commit/46987750470ed7a808c2c97a175237d31386d0f5))
+* **editor:** no preview is promised for a deleted effect ([c8dcf9e](https://github.com/o2csi/candeo/commit/c8dcf9eadc1f8db557969497914b2a5f01e0b07b))
+* **library:** renaming an effect reaches the rules that show it ([69a69ad](https://github.com/o2csi/candeo/commit/69a69ad37d460e2b45b89874b45ac93bbb45efa9))
+* **mcp:** a call cancelled while drawn shows nothing ([0d4880f](https://github.com/o2csi/candeo/commit/0d4880f9fe11aeb80989aa1e5644ca0564473228))
+* **mcp:** a call cancelled while its request is taken acts on nothing ([5b875d9](https://github.com/o2csi/candeo/commit/5b875d92eefa83829ba86713a9141ade28775984))
+* **mcp:** what stopped is said as it is ([2a5d9db](https://github.com/o2csi/candeo/commit/2a5d9db8eaf6583cadd2a7d9276c462ec664089c))
+
+
+### Documentation
+
+* **automations:** the recent changes stay in memory ([509c3b5](https://github.com/o2csi/candeo/commit/509c3b5666b5e5952ebc7aad93820a80928b3f7d))
+* **mcp:** changes an assistant asks for, and who agrees ([4eb3c5d](https://github.com/o2csi/candeo/commit/4eb3c5d679c4e62284518a8df85c52b3117ee845))
+* **mcp:** say when nothing is asked ([008e53b](https://github.com/o2csi/candeo/commit/008e53b64ef32c8d68ee8447804583647bf1a95e))
+* **mcp:** tools say exactly when nobody is asked ([1b85abe](https://github.com/o2csi/candeo/commit/1b85abe8dbdcfef60f572fa5a7750e2d41b6c75e))
+* **store:** retake the screenshots for 0.25.0 ([a118743](https://github.com/o2csi/candeo/commit/a11874345673c4b591d24e5e08b8605e78cb19ce))
+* **store:** the listings name Activity and assistants' changes ([fb0841b](https://github.com/o2csi/candeo/commit/fb0841b524dff59f3a1c6494c01e0be6cf141321))
+
+
+### CI/CD
+
+* **winget:** submit with wingetcreate 1.28.1 ([100fb5d](https://github.com/o2csi/candeo/commit/100fb5d5eb35426ecdb18077967c40162298e394))
+
 ## [0.24.0](https://github.com/o2csi/candeo/compare/v0.23.1...v0.24.0) (2026-12-24)
 
 
