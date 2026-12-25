@@ -53,6 +53,7 @@
       "remove": "Quitar la capa"
     },
     "controlDevice": "Controlar {name}",
+    "itsEffect": "Elegir su efecto",
     "toDevices": "Probar en Dispositivos",
     "ask": "Pedir su compatibilidad",
     "supported": "Ver los dispositivos compatibles",

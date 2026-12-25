@@ -27,6 +27,9 @@ The second step shows the first case that holds:
 | A lighting device is detected, described by no definition | ask for its support, in the browser |
 | None of these | plug one in; the supported devices, in the browser |
 
+*Back*, in the third step, shows the devices again, to light another one: the one
+already controlled stays lit, and *Choose its effect* returns to it.
+
 In the third step, choosing is asking for light, where the gallery previews first.
 *Skip the guide* leaves for the usual screen, until the application starts again;
 on the last step, *Finish* does. The layer is an ordinary one: it stays, listed

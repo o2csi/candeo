@@ -47,7 +47,7 @@ const unknown: UnsupportedDevice = { maker: 'Maker', vid: 0x187c, pid: 1, collec
 
 /** Someone at the step where their device is lit, unless said otherwise. */
 function at(part: Partial<Progress> = {}): Parameters<typeof welcomeStep>[2] {
-  return { phase: 'light', picking: null, skipped: false, again: false, ...part }
+  return { phase: 'light', picking: null, choosing: false, skipped: false, again: false, ...part }
 }
 
 // Kept for the session: a test that fails midway must not decide the next one.
@@ -259,11 +259,28 @@ describe('the steps of the guide', () => {
     expect(welcomeStep([away, plugged], [], progress.value)?.kind).toBe('ready')
   })
 
+  it('goes back to the devices to light another one', () => {
+    const second = device('Second', 0x0077, { present: true })
+    const { progress, go, pick, chooseDevice } = useWelcome()
+    pick(ids(plugged))
+    chooseDevice()
+    expect(welcomeStep([open, second], [], progress.value)).toEqual({ kind: 'ready', devices: [open, second] })
+
+    pick(ids(second))
+    expect(welcomeStep([open, second], [], progress.value)?.kind).toBe('ready')
+    const lit: DeviceInfo = { ...second, state: 'adopted', open: true }
+    expect(welcomeStep([open, lit], [], progress.value)).toEqual({ kind: 'effect', device: lit })
+
+    go('layer')
+    expect(welcomeStep([open, { ...lit, state: 'ignored', open: false }], [], progress.value)).toBeNull()
+  })
+
   it('counts only the steps this person goes through', () => {
-    expect(phasesFor([away, plugged], null, true)).toEqual(['hello', 'light', 'effect', 'layer'])
-    expect(phasesFor([away, open], ids(plugged), true)).toEqual(['hello', 'light', 'effect', 'layer'])
-    expect(phasesFor([open], null, true)).toEqual(['hello', 'effect', 'layer'])
-    expect(phasesFor([controlled], null, false)).toEqual(['hello', 'effect'])
+    expect(phasesFor([away, plugged], at(), true)).toEqual(['hello', 'light', 'effect', 'layer'])
+    expect(phasesFor([away, open], at({ picking: ids(plugged) }), true)).toEqual(['hello', 'light', 'effect', 'layer'])
+    expect(phasesFor([open], at(), true)).toEqual(['hello', 'effect', 'layer'])
+    expect(phasesFor([open], at({ choosing: true }), true)).toEqual(['hello', 'light', 'effect', 'layer'])
+    expect(phasesFor([controlled], at(), false)).toEqual(['hello', 'effect'])
   })
 })
 
@@ -283,14 +300,16 @@ describe('what was chosen in the guide', () => {
     const { choose, drawLayer, keepLayer, leave, replay } = useWelcome()
     choose('shipped:Ripples')
     drawLayer(true)
-    keepLayer('layer-1')
+    keepLayer('a', 'l1')
+    keepLayer('b', 'l1')
+    keepLayer('b', null)
 
     const later = useWelcome().progress
-    expect(later.value).toMatchObject({ effect: 'shipped:Ripples', drawnLayer: true, layer: 'layer-1' })
+    expect(later.value).toMatchObject({ effect: 'shipped:Ripples', drawnLayer: true, layers: { a: 'l1' } })
 
     leave()
-    expect(later.value).toMatchObject({ effect: null, drawnLayer: false, layer: null })
+    expect(later.value).toMatchObject({ effect: null, drawnLayer: false, layers: {} })
     replay()
-    expect(later.value).toMatchObject({ effect: null, drawnLayer: false, layer: null })
+    expect(later.value).toMatchObject({ effect: null, drawnLayer: false, layers: {} })
   })
 })

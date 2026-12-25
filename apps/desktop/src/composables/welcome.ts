@@ -23,26 +23,29 @@ export interface Progress {
   phase: Phase
   /** The device controlled from the guide, as `ids` writes it. */
   picking: string | null
+  /** Back at the list of devices, with one controlled from here already. */
+  choosing: boolean
   /** The person asked for the whole screen. */
   skipped: boolean
   /** Asked for from *Settings*. */
   again: boolean
-  /** The effect last chosen here, on the device or on the drawing. */
+  /** The effect last chosen on the drawing. */
   effect: string | null
   /** The layer is over the effect on the drawing. */
   drawnLayer: boolean
-  /** The id of the layer added on the device: one like it may be someone's own. */
-  layer: string | null
+  /** The id of the layer added on each device: one like it may be someone's own. */
+  layers: Readonly<Record<string, string>>
 }
 
 const START: Progress = {
   phase: 'hello',
   picking: null,
+  choosing: false,
   skipped: false,
   again: false,
   effect: null,
   drawnLayer: false,
-  layer: null,
+  layers: {},
 }
 
 export type WelcomeStep =
@@ -68,7 +71,7 @@ function everControlled(devices: readonly DeviceInfo[]): boolean {
 export function welcomeStep(
   devices: readonly DeviceInfo[],
   unsupported: readonly UnsupportedDevice[],
-  { phase, picking, skipped, again }: Pick<Progress, 'phase' | 'picking' | 'skipped' | 'again'>,
+  { phase, picking, choosing, skipped, again }: Omit<Progress, 'effect' | 'drawnLayer' | 'layers'>,
 ): WelcomeStep | null {
   // No device at all is a list not read yet: the built-in ones are always in it.
   if (skipped || devices.length === 0) return null
@@ -80,12 +83,12 @@ export function welcomeStep(
     return { kind: phase === 'layer' ? 'layer' : 'effect', device: chosen }
   }
   const known = everControlled(devices)
-  if (known && !again) return null
+  if (known && !again && !choosing) return null
 
   if (phase === 'hello') return { kind: 'hello' }
   // Someone who has their lighting sees the guide on the drawing: it would
   // replace the effect and the layers they chose.
-  if (phase !== 'light' || known) return { kind: phase === 'layer' ? 'layer' : 'effect', device: null }
+  if (phase !== 'light' || (known && !choosing)) return { kind: phase === 'layer' ? 'layer' : 'effect', device: null }
 
   const plugged = devices.filter((d) => d.present)
   const ready = plugged.filter((d) => d.origin !== 'unverified')
@@ -99,9 +102,13 @@ export function welcomeStep(
  * The steps this person goes through, in order. Someone who already controls a
  * device has none to light; without the effect it adds, there is no layer step.
  */
-export function phasesFor(devices: readonly DeviceInfo[], picking: string | null, layer: boolean): Phase[] {
+export function phasesFor(
+  devices: readonly DeviceInfo[],
+  { picking, choosing }: Pick<Progress, 'picking' | 'choosing'>,
+  layer: boolean,
+): Phase[] {
   const phases: Phase[] = ['hello']
-  if (picking !== null || !everControlled(devices)) phases.push('light')
+  if (picking !== null || choosing || !everControlled(devices)) phases.push('light')
   phases.push('effect')
   if (layer) phases.push('layer')
   return phases
@@ -165,8 +172,8 @@ export function guideLayer(effect: string): NewLayer {
 }
 
 /**
- * The effect the drawing shows: the one last chosen, even on a device lit by
- * zones whose list is not the drawing's, else the first of the list.
+ * The effect the drawing shows: the one chosen, even on a device lit by zones
+ * whose list is not the drawing's, else the first of the list.
  */
 export function drawnEffect<E extends Offered & { id: string }>(
   library: readonly E[],
@@ -186,11 +193,15 @@ export function useWelcome() {
   return {
     progress,
     go(phase: Phase): void {
-      progress.value = { ...progress.value, phase }
+      progress.value = { ...progress.value, phase, choosing: false }
     },
     /** *Control* was pressed on this device: its first effect comes next, once it is open. */
     pick(device: string): void {
       progress.value = { ...progress.value, picking: device }
+    },
+    /** Back to the devices, to light another one: the first stays as it is. */
+    chooseDevice(): void {
+      progress.value = { ...progress.value, phase: 'light', picking: null, choosing: true }
     },
     choose(effect: string): void {
       progress.value = { ...progress.value, effect }
@@ -198,9 +209,10 @@ export function useWelcome() {
     drawLayer(drawnLayer: boolean): void {
       progress.value = { ...progress.value, drawnLayer }
     },
-    /** The layer added on the device, `null` once taken out. */
-    keepLayer(layer: string | null): void {
-      progress.value = { ...progress.value, layer }
+    /** The layer added on this device, `null` once taken out. */
+    keepLayer(device: string, layer: string | null): void {
+      const { [device]: _, ...others } = progress.value.layers
+      progress.value = { ...progress.value, layers: layer === null ? others : { ...others, [device]: layer } }
     },
     /** The way out to the whole screen, asked for or reached. */
     leave(): void {

@@ -53,6 +53,7 @@
       "remove": "Remove the layer"
     },
     "controlDevice": "Control {name}",
+    "itsEffect": "Choose its effect",
     "toDevices": "Try it in Devices",
     "ask": "Ask for its support",
     "supported": "See the supported devices",

@@ -53,6 +53,7 @@
       "remove": "移除图层"
     },
     "controlDevice": "控制 {name}",
+    "itsEffect": "选择灯效",
     "toDevices": "在“设备”中试用",
     "ask": "请求支持",
     "supported": "查看支持的设备",
