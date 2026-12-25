@@ -137,10 +137,10 @@ impl Caller {
         self.trace.lock().unwrap().effect = Some(id.to_owned());
     }
 
-    fn on(&self, target: &Target) {
+    fn on(&self, device: DeviceRef, region: Option<&str>) {
         let mut trace = self.trace.lock().unwrap();
-        trace.device = Some(target.device);
-        trace.region = target.region().map(str::to_owned);
+        trace.device = Some(device);
+        trace.region = region.map(str::to_owned);
     }
 
     fn cause(&self) -> Cause {
@@ -304,14 +304,17 @@ struct Target {
 }
 
 impl Target {
-    /// The device a call names, open, and the part of it.
+    /// The device a call names, open, and the part of it. `caller` notes each as
+    /// it is recognised: a refusal says them too.
     fn find(
         d: &impl Candeo,
+        caller: &Caller,
         settings: &Settings,
         device: DeviceRef,
         region: Option<&str>,
     ) -> Result<Self, Failure> {
         known(device)?;
+        caller.on(device, None);
         let layout = d
             .opened(device)
             .ok_or_else(|| Failure::new("deviceNotOpen").with("device", device))?;
@@ -337,6 +340,7 @@ impl Target {
                 ))
             })?),
         };
+        caller.on(device, part.region());
         Ok(Self {
             device,
             layout,
@@ -501,7 +505,8 @@ impl Lost {
             .map(|(device, region)| place("runs", *device, region.as_deref()));
         let mut views: Vec<Value> = Vec::new();
         for view in kept.chain(runs) {
-            if !views.contains(&view) {
+            // Two rules may have one name.
+            if view["device"].is_null() || !views.contains(&view) {
                 views.push(view);
             }
         }
@@ -510,8 +515,14 @@ impl Lost {
 }
 
 /// An effect of the library that can run, with the source its code comes from.
-fn ready(store: &Store, id: &str) -> Result<(EffectEntry, EffectKey, String), Failure> {
+/// `caller` notes it once found, ready or not.
+fn ready(
+    store: &Store,
+    caller: &Caller,
+    id: &str,
+) -> Result<(EffectEntry, EffectKey, String), Failure> {
     let found = entry(store, id)?;
+    caller.effect(&found.id);
     let key = EffectKey::parse(id)?;
     if found.state != EffectState::Ready {
         return Err(Failure::new("mcpEffectNotReady").with("name", &key.name));
@@ -538,10 +549,8 @@ pub(crate) fn prepare_apply(
     }
     let store = d.store()?;
     let settings = store.read_settings()?;
-    let target = Target::find(d, &settings, input.device, input.region.as_deref())?;
-    caller.on(&target);
-    let (found, key, source) = ready(&store, &input.effect)?;
-    caller.effect(&found.id);
+    let target = Target::find(d, &caller, &settings, input.device, input.region.as_deref())?;
+    let (found, key, source) = ready(&store, &caller, &input.effect)?;
     let manifest = &found.manifest;
     let (vid, pid) = (target.device.vid, target.device.pid);
     let (values, bindings) = if let Some(name) = &input.preset {
@@ -628,8 +637,7 @@ pub(crate) fn prepare_stop<D: Domain>(
     caller: Caller,
 ) -> Result<Prepared, Failure> {
     let settings = d.store()?.read_settings()?;
-    let target = Target::find(d, &settings, input.device, input.region.as_deref())?;
-    caller.on(&target);
+    let target = Target::find(d, &caller, &settings, input.device, input.region.as_deref())?;
     let runs = Runs::of(d, target.device);
     let running = runs.on(target.region());
     let applied = target.applied(&settings);
@@ -747,8 +755,8 @@ pub(crate) fn prepare_replace_preset(
     let Some(was) = settings.preset(effect, name) else {
         return Ok(Prepared::Free);
     };
-    let (found, key, source) = ready(&store, effect)?;
-    caller.effect(&found.id);
+    caller.effect(&was.effect);
+    let (found, key, source) = ready(&store, &caller, effect)?;
     let bindings = crate::runtime::checked_bindings(bindings)?;
     let manifest = &found.manifest;
     let values = authoring::settings_of(manifest, values, &bindings)?;

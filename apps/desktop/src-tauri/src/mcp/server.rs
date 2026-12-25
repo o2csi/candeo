@@ -716,6 +716,10 @@ impl<H: Host> Server<H> {
         // refused after its work.
         let mut place = asks.then(|| self.reserve(called)).transpose()?;
         let drawing = self.draw(called, &plan).await?;
+        // Cut short, a drawing is no failure: nothing shows for a call that ended.
+        if called.cancelled.is_cancelled() {
+            return Err(ended().into());
+        }
         if place.is_none() {
             let plan = Arc::clone(&plan);
             match self.write(called, move |d| plan.make_unasked(d)).await? {
@@ -2097,6 +2101,11 @@ pub(super) mod tests {
             let (client, connections) = connect(version.clone()).await;
             let listed = client.list_all_tools().await.unwrap();
             assert_eq!(listed.len(), 18, "{version}");
+            // What an assistant receives, annotations included.
+            assert_eq!(
+                serde_json::to_value(&listed).unwrap(),
+                serde_json::to_value(tools()).unwrap()
+            );
 
             let devices = client
                 .call_tool(call("list_devices", serde_json::json!({})))
@@ -2374,7 +2383,7 @@ pub(super) mod tests {
         client
             .call_tool(call(
                 "save_preset",
-                serde_json::json!({ "effect": "user:Ebb", "name": "Ebb slow", "values": { "speed": 41.5 } }),
+                serde_json::json!({ "effect": "user:Ebb", "name": "Ebb slow", "values": { "speed": 0.0415 } }),
             ))
             .await
             .unwrap();
@@ -2429,7 +2438,8 @@ pub(super) mod tests {
             "Starry",
             "a secret source",
             "hsv(",
-            "41.5",
+            // Nothing a line's time could hold.
+            "0.0415",
         ] {
             assert!(!log.contains(secret), "{secret} logged:\n{log}");
         }

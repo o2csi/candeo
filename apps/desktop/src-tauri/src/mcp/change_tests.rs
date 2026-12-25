@@ -241,8 +241,15 @@ fn ship(f: &Fixture, name: &str) -> std::path::PathBuf {
 
 fn rule(f: &Fixture, effect: &str) {
     f.runs(KEYBOARD, |status| {
+        status.effect_id = Some(effect.to_owned())
+    });
+    rule_on(f, KEYBOARD, effect);
+}
+
+/// A rule shows its effect on the whole of a device.
+fn rule_on(f: &Fixture, device: DeviceRef, effect: &str) {
+    f.runs(device, |status| {
         status.running = true;
-        status.effect_id = Some(effect.to_owned());
         status.interruption = Some(InterruptionStatus {
             rule: "r1".into(),
             name: "Noon".into(),
@@ -312,6 +319,13 @@ fn without_asking(f: &Fixture) {
 async fn each_change_waits_for_the_window_then_is_made_once() {
     for (tool, arguments) in six() {
         let bench = Bench::new().await;
+        if tool == "delete_preset" {
+            // Another one, which stays.
+            bench.f.change(|s| {
+                s.save_preset("user:Glow", "Loud", Default::default(), Default::default())
+                    .unwrap();
+            });
+        }
         let before = bench.state();
         let (calling, request) = bench.ask(tool, arguments).await;
         assert_eq!(request["assistant"], "test-assistant", "{tool}");
@@ -324,11 +338,13 @@ async fn each_change_waits_for_the_window_then_is_made_once() {
         match tool {
             "apply_effect" => {
                 assert_eq!(result["device"], json!(KEYBOARD));
+                assert_eq!(result["name"], "DeathStalker V2 Pro");
                 assert_eq!(started(f).len(), 1);
                 assert_eq!(started(f)[0].0, json!({ "speed": 5, "word": "calm" }));
             }
             "stop_effect" => {
                 assert_eq!(result["device"], json!(KEYBOARD));
+                assert_eq!(result["name"], "DeathStalker V2 Pro");
                 let dark = Told::Dark(KEYBOARD, None, false);
                 assert_eq!(lights(f).iter().filter(|t| **t == dark).count(), 1);
                 assert_eq!(f.settings().active_effect(0x1532, 0x0292), None);
@@ -354,11 +370,17 @@ async fn each_change_waits_for_the_window_then_is_made_once() {
                 assert_eq!(f.settings().presets[0].values["speed"], 77);
             }
             "delete_preset" => {
-                assert_eq!(result, json!({ "presets": [] }));
-                assert_eq!(f.settings().presets, []);
+                assert_eq!(result["presets"].as_array().unwrap().len(), 1);
+                assert_eq!(result["presets"][0]["name"], "Loud");
+                assert_eq!(f.settings().presets.len(), 1);
+                assert_eq!(f.settings().presets[0].name, "Loud");
             }
             other => panic!("{other}"),
         }
+        // The window hears of it once.
+        let heard = lights(f);
+        let heard = heard.iter().filter(|t| matches!(t, Told::Changed(_)));
+        assert_eq!(heard.count(), 1, "{tool}");
         assert_eq!(f.asking.shown(), None, "{tool}");
     }
 }
@@ -503,22 +525,81 @@ async fn a_drawing_that_fails_frees_the_place() {
 
 // ---------------------------------------------------------------- withdrawn
 
-#[tokio::test]
-async fn a_cancelled_call_withdraws_its_request() {
+/// A call its client can cancel.
+async fn cancellable(
+    bench: &Bench,
+    tool: &'static str,
+    arguments: Value,
+) -> rmcp::service::RequestHandle<RoleClient> {
     use rmcp::model::{CallToolRequest, ClientRequest};
     use rmcp::service::PeerRequestOptions;
+    let request = ClientRequest::CallToolRequest(CallToolRequest::new(call(tool, arguments)));
+    let options = PeerRequestOptions::no_options();
+    let sent = bench.client.send_cancellable_request(request, options);
+    sent.await.unwrap()
+}
+
+/// Agreed to, or needing no agreement, and cancelled before its closure runs.
+#[tokio::test]
+async fn a_call_cancelled_before_its_change_is_made_changes_nothing() {
+    for asks in [true, false] {
+        let bench = Bench::new().await;
+        let f = &bench.f;
+        let stop = json!({ "device": KEYBOARD });
+        if !asks {
+            without_asking(f);
+            f.let_through(1);
+        }
+        let before = bench.state();
+        let handle = cancellable(&bench, "stop_effect", stop).await;
+        if asks {
+            asked(f).await;
+            f.arrived(2).await;
+            f.let_through(0);
+            bench.answer(YES);
+            f.arrived(3).await;
+        } else {
+            f.arrived(2).await;
+        }
+        handle.cancel(None).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        f.let_through(100);
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert_eq!(bench.state(), before, "asks: {asks}");
+    }
+}
+
+/// Cancelled while its effect is drawn: the window is told of nothing.
+#[tokio::test]
+async fn a_call_cancelled_while_it_is_drawn_shows_nothing() {
+    let bench = Bench::new().await;
+    let f = &bench.f;
+    let slow = "export default { render() { for (let i = 0; i < 2e5; i++); } }";
+    f.library().add_effect("Slow", slow).unwrap();
+    let told = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let tell = Arc::clone(&told);
+    f.asking.on_change(move || {
+        tell.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    });
+    let slow = json!({ "device": KEYBOARD, "effect": "user:Slow" });
+    let handle = cancellable(&bench, "apply_effect", slow).await;
+    // Its place is taken before the drawing begins.
+    while f.asking.reserve().is_ok() {
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+    handle.cancel(None).await.unwrap();
+    while f.asking.reserve().is_err() {
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+    assert_eq!(told.load(std::sync::atomic::Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn a_cancelled_call_withdraws_its_request() {
     let bench = Bench::new().await;
     let before = bench.state();
-    let request = ClientRequest::CallToolRequest(CallToolRequest::new(call(
-        "delete_effect",
-        json!({ "id": "user:Glow" }),
-    )));
-    let options = PeerRequestOptions::no_options();
-    let handle = bench
-        .client
-        .send_cancellable_request(request, options)
-        .await
-        .unwrap();
+    let glow = json!({ "id": "user:Glow" });
+    let handle = cancellable(&bench, "delete_effect", glow).await;
     asked(&bench.f).await;
     let id = shown_id(&bench.f);
     handle.cancel(None).await.unwrap();
@@ -583,8 +664,13 @@ async fn turning_mcp_off_withdraws_the_request() {
     }
 }
 
-/// The closure that acts is queued, and MCP goes off before it runs, back on or
-/// not: nothing is done. For what asks, what does not, and what adds.
+/// MCP turned off, then on again: what came before stays ended.
+fn off_then_on(f: &Fixture) {
+    std::mem::take(&mut *f.activation.lock().unwrap()).cancel();
+}
+
+/// The closure that acts is queued, and MCP goes off, and on again, before it
+/// runs: nothing is done. For what asks, what does not, and what adds.
 #[tokio::test]
 async fn a_change_queued_when_mcp_goes_off_is_not_made() {
     let mut calls: Vec<_> = six().map(|(t, a)| (t, a, true, true)).into();
@@ -614,7 +700,7 @@ async fn a_change_queued_when_mcp_goes_off_is_not_made() {
             bench.start(tool, arguments);
             f.arrived(1 + usize::from(prepared)).await;
         }
-        f.activation.lock().unwrap().cancel();
+        off_then_on(f);
         f.let_through(100);
         tokio::time::sleep(Duration::from_millis(50)).await;
         assert_eq!(bench.state(), before, "{tool}, asked: {asked}");
@@ -631,7 +717,7 @@ async fn a_change_being_prepared_when_mcp_goes_off_asks_nothing() {
         bench.f.let_through(0);
         bench.start(tool, arguments);
         bench.f.arrived(1).await;
-        bench.f.activation.lock().unwrap().cancel();
+        off_then_on(&bench.f);
         bench.f.let_through(100);
         tokio::time::sleep(Duration::from_millis(100)).await;
         assert_eq!(bench.f.asking.shown(), None, "{tool}");
@@ -658,6 +744,7 @@ async fn asking_turned_off_covers_applying_and_stopping_alone() {
             "stop_effect" => {
                 succeeded(&bench.done(tool, arguments).await);
                 assert_eq!(f.settings().active_effect(0x1532, 0x0292), None);
+                assert!(lights(f).contains(&Told::Dark(KEYBOARD, None, false)));
             }
             _ => {
                 let before = bench.state();
@@ -665,7 +752,10 @@ async fn asking_turned_off_covers_applying_and_stopping_alone() {
                 assert_eq!(bench.state(), before, "{tool}");
             }
         }
-        assert!(!lights(f).contains(&Told::Revealed));
+        // The window comes forward to ask, and for nothing else.
+        let came = f.told.lock().unwrap().contains(&Told::Revealed);
+        let lights_only = ["apply_effect", "stop_effect"].contains(&tool);
+        assert_eq!(came, !lights_only, "{tool}");
     }
 }
 
@@ -743,6 +833,16 @@ async fn the_box_is_kept_once_the_change_it_came_with_is_made() {
     assert_eq!(code(calling).await, "mcpPartlyDone");
     assert_eq!(started(&bench.f).len(), 1);
     assert!(asks_first(&bench.f));
+    // Lit with what is applied already, so that the box alone is to be written,
+    // and cannot be: the change is made, and Candeo goes on asking.
+    let bench = Bench::new().await;
+    let (calling, _) = bench.ask("apply_effect", apply(json!({}))).await;
+    unwritable(&bench.f);
+    bench.answer(ALWAYS);
+    succeeded(&ended(calling).await);
+    assert_eq!(started(&bench.f).len(), 1);
+    assert!(asks_first(&bench.f));
+    assert!(!lights(&bench.f).contains(&Told::Changed("Asking".into())));
 }
 
 // ---------------------------------------------------------------- nothing to do
@@ -767,6 +867,8 @@ async fn stopping_asks_only_when_something_stops() {
             }
         });
         let before = bench.state();
+        // A write, of the same content even, would fail.
+        unwritable(&bench.f);
         succeeded(
             &bench
                 .done("stop_effect", json!({ "device": KEYBOARD }))
@@ -841,6 +943,11 @@ async fn replacing_with_the_same_content_asks_nothing() {
     let trips = "export default { render() { null!.x } }";
     write(&bench.f, "Trips", trips);
     let before = bench.state();
+    // A write, of the same content even, would fail.
+    unwritable(&bench.f);
+    for name in ["Glow.ts.tmp", "Trips.ts.tmp"] {
+        std::fs::create_dir(bench.f.folder.path().join("effects").join(name)).unwrap();
+    }
     let same = json!({ "name": "glow", "source": GLOW, "replace": true });
     let saved = succeeded(&bench.done("save_effect", same).await);
     assert_eq!(saved["id"], "user:Glow");
@@ -867,6 +974,8 @@ async fn replacing_what_nothing_holds_adds_as_without_replace() {
     let preset = json!({ "effect": "user:Glow", "name": "Loud", "replace": true });
     let presets = succeeded(&bench.done("save_preset", preset).await);
     assert_eq!(presets["presets"].as_array().unwrap().len(), 2);
+    assert_eq!(f.file("New").as_deref(), Some(GLOW));
+    assert!(f.settings().preset("user:Glow", "Loud").is_some());
 
     // A shipped effect's name is free for one of theirs, and its file stays.
     let file = ship(f, "Rain");
@@ -876,6 +985,7 @@ async fn replacing_what_nothing_holds_adds_as_without_replace() {
         "user:Rain"
     );
     assert_eq!(std::fs::read_to_string(&file).unwrap(), GLOW);
+    assert_eq!(f.file("Rain"), Some(glow()));
 
     // A name no file has and that something still lights with: refused, as when
     // adding.
@@ -918,6 +1028,7 @@ async fn another_case_names_what_exists() {
     assert_eq!(presets.as_array().unwrap().len(), 1);
     assert_eq!(presets[0]["name"], "Calm");
     assert_eq!(presets[0]["values"]["speed"], 1);
+    assert_eq!(bench.f.settings().presets[0].name, "Calm");
 }
 
 // ---------------------------------------------------------------- progress
@@ -987,6 +1098,9 @@ async fn a_call_that_waits_says_so_every_five_seconds() {
     let bench = Bench::new().await;
     let messages = received(None, &bench.f, 12).await;
     assert!(messages.iter().all(|(_, m)| m["method"].is_null()));
+    let (at, last) = messages.last().unwrap();
+    assert_eq!((*at, &last["id"]), (12, &json!(2)));
+    assert_eq!(last["result"]["isError"], false, "{last}");
 }
 
 // ---------------------------------------------------------------- the settings applied
@@ -1085,7 +1199,19 @@ async fn what_no_longer_fits_gives_way_to_the_default() {
         let (values, bound) = started(&bench.f).remove(0);
         assert_eq!(values, json!({ "speed": 300, "word": "calm" }));
         assert_eq!(json!(bound), json!({ "speed": "sound:beat" }));
+        let remembered = (json!({ "speed": 300 }), json!({ "speed": "sound:beat" }));
+        assert_eq!(kept(&bench.f), remembered);
     }
+    // Drawn as it will start: as bright as a light can be, not at the default.
+    let bench = Bench::new().await;
+    patch(
+        &bench.f,
+        json!({ "effectParams": [{
+            "vid": 0x1532, "pid": 0x0292, "effect": "user:Glow", "values": { "speed": 300 },
+        }] }),
+    );
+    let (_calling, request) = bench.ask("apply_effect", apply(json!({}))).await;
+    assert_eq!(request["drawing"]["frames"][0][0], 255);
 }
 
 /// Applied on the defaults, an effect follows the ones its author changes.
@@ -1241,11 +1367,15 @@ fn used_everywhere(f: &Fixture) {
     patch(
         f,
         json!({
-            "layers": [with(keyboard, json!({ "stack": [{ "id": "a", "effect": "user:Glow" }] }))],
+            "layers": [with(keyboard, json!({ "stack": [
+                { "id": "a", "effect": "user:Glow" }, { "id": "b", "effect": "user:Glow" },
+            ] }))],
             "savedLayers": [{ "name": "Halo", "effect": "user:Glow" }],
             "rules": [
                 { "id": "r1", "name": "Noon", "show": { "effect": "user:Glow" } },
                 { "id": "r2", "name": "Dusk", "layer": { "effect": "user:Glow" } },
+                // Another rule of the same name.
+                { "id": "r3", "name": "Noon", "show": { "effect": "user:Glow" } },
             ],
             // Kept for a device it is not applied to.
             "effectParams": [{
@@ -1276,6 +1406,7 @@ async fn a_deletion_says_where_the_effect_is_used_and_what_goes_with_it() {
             place("layer", keyboard, Value::Null),
             { "kind": "rule", "name": "Noon" },
             { "kind": "ruleLayer", "name": "Dusk" },
+            { "kind": "rule", "name": "Noon" },
             place("runs", zones().name, region("base")),
         ])
     );
@@ -1286,7 +1417,7 @@ async fn a_deletion_says_where_the_effect_is_used_and_what_goes_with_it() {
     succeeded(&ended(calling).await);
     // The rules keep the name, and nothing else does.
     let left = std::fs::read_to_string(settings_file(&bench.f)).unwrap();
-    assert_eq!(left.matches("user:Glow").count(), 2, "{left}");
+    assert_eq!(left.matches("user:Glow").count(), 3, "{left}");
 
     // Used nowhere: nothing said.
     let bench = Bench::new().await;
@@ -1506,9 +1637,22 @@ async fn an_agreement_to_light_holds_when_the_lighting_changed() {
     };
     let begins: Meanwhile = |f| rule(f, "shipped:Clock");
     let settings: Meanwhile = |f| {
-        patch(f, json!({ "effectParams": [], "presets": [] }));
+        let (values, bindings) = (json!({ "speed": 1 }), json!({ "word": "signal:door" }));
+        patch(
+            f,
+            json!({
+                "effectParams": [{
+                    "vid": 0x1532, "pid": 0x0292, "effect": "user:Glow",
+                    "values": values, "bindings": bindings,
+                }],
+                "presets": [{
+                    "effect": "user:Glow", "name": "Calm",
+                    "values": values, "bindings": bindings,
+                }],
+            }),
+        );
     };
-    for meanwhile in [other, begins, settings] {
+    for (meanwhile, ruled) in [(other, false), (begins, true), (settings, false)] {
         for arguments in [json!({}), json!({ "preset": "Calm" })] {
             let bench = Bench::new().await;
             let speed = if arguments["preset"].is_null() {
@@ -1520,9 +1664,11 @@ async fn an_agreement_to_light_holds_when_the_lighting_changed() {
             meanwhile(&bench.f);
             bench.answer(YES);
             succeeded(&ended(calling).await);
-            assert_eq!(started(&bench.f)[0].0["speed"], speed);
+            let (values, bindings) = started(&bench.f).remove(0);
+            assert_eq!(values["speed"], speed);
+            assert_eq!(json!(bindings), json!({}));
             assert!(lights(&bench.f).contains(&Told::RulesEnded(KEYBOARD)));
-            assert_eq!(kept(&bench.f).0, json!({ "speed": speed }));
+            assert_eq!(kept(&bench.f), (json!({ "speed": speed }), json!({})));
         }
         let bench = Bench::new().await;
         let (calling, _) = bench
@@ -1532,6 +1678,8 @@ async fn an_agreement_to_light_holds_when_the_lighting_changed() {
         bench.answer(YES);
         succeeded(&ended(calling).await);
         assert_eq!(bench.f.settings().active_effect(0x1532, 0x0292), None);
+        assert!(lights(&bench.f).contains(&Told::Dark(KEYBOARD, None, ruled)));
+        assert!(bench.f.engine()[0].status.interruption.is_none());
     }
 }
 
@@ -1638,13 +1786,30 @@ async fn a_change_that_stops_halfway_says_so() {
     assert_eq!(code(calling).await, "mcpPartlyDone");
     assert!(lights(&bench.f).contains(&Told::Dark(KEYBOARD, None, false)));
 
-    let bench = Bench::new().await;
-    split(&bench.f);
-    let lid = json!({ "device": ZONES, "region": "lid" });
-    let (calling, _) = bench.ask("stop_effect", lid).await;
-    unwritable(&bench.f);
-    bench.answer(YES);
-    assert_eq!(code(calling).await, "mcpPartlyDone");
+    // On one region of a device a rule held.
+    for tool in ["stop_effect", "apply_effect"] {
+        let bench = Bench::new().await;
+        let f = &bench.f;
+        split(f);
+        rule_on(f, ZONES, "shipped:Clock");
+        let mut lid = json!({ "device": ZONES, "region": "lid" });
+        if tool == "apply_effect" {
+            lid["effect"] = "user:Glow".into();
+            lid["params"] = json!({ "speed": 9 });
+        }
+        let (calling, _) = bench.ask(tool, lid).await;
+        unwritable(f);
+        bench.answer(YES);
+        assert_eq!(code(calling).await, "mcpPartlyDone", "{tool}");
+        let acted = lights(f).iter().any(|told| match told {
+            Told::Dark(ZONES, region, true) => region.as_deref() == Some("lid"),
+            Told::Started { device, region, .. } => {
+                tool == "apply_effect" && *device == ZONES && region.as_deref() == Some("lid")
+            }
+            _ => false,
+        });
+        assert!(acted, "{tool}: {:?}", lights(f));
+    }
 }
 
 #[tokio::test]
@@ -1899,11 +2064,16 @@ async fn the_log_says_how_each_change_was_allowed_and_quotes_nothing() {
             .done("stop_effect", json!({ "device": KEYBOARD }))
             .await,
     );
-    // Paths given for a region, an effect, a preset's title and a preset's effect.
+    // Paths given for a device, a region, an effect, a preset's title and a preset's effect.
     let path = "C:/Users/someone/secret";
     split(f);
     for (tool, arguments) in [
+        ("stop_effect", json!({ "device": path })),
         ("stop_effect", json!({ "device": ZONES, "region": path })),
+        (
+            "apply_effect",
+            json!({ "device": ZONES, "region": "lid", "effect": path }),
+        ),
         ("apply_effect", apply(json!({ "effect": path }))),
         ("delete_effect", json!({ "id": format!("user:{path}") })),
         (
@@ -1917,6 +2087,12 @@ async fn the_log_says_how_each_change_was_allowed_and_quotes_nothing() {
     ] {
         refused(&bench.done(tool, arguments).await);
     }
+    // Recognised, and refused for what it is: an effect not compiled, a device
+    // that is not open.
+    write(f, "Glow", "// theirs");
+    refused(&bench.done("apply_effect", given()).await);
+    f.open.lock().unwrap().clear();
+    refused(&bench.done("stop_effect", keyboard()).await);
 
     let log = capture.text();
     let lines: Vec<&str> = log
@@ -1931,10 +2107,14 @@ async fn the_log_says_how_each_change_was_allowed_and_quotes_nothing() {
         ("not asked", "done", true, true),
         ("not needed", "done", false, true),
         ("not needed", "mcpInvalidArguments", false, false),
+        ("not needed", "mcpInvalidArguments", false, false),
+        ("not needed", "effectNotFound", false, false),
         ("not needed", "effectNotFound", false, true),
         ("not needed", "nameForbiddenCharacter", false, false),
         ("not needed", "presetNotFound", false, false),
         ("not needed", "presetNotFound", false, false),
+        ("not needed", "mcpEffectNotReady", true, true),
+        ("not needed", "deviceNotOpen", false, true),
     ];
     assert_eq!(lines.len(), says.len(), "{lines:#?}");
     for (line, (confirmed, outcome, effect, keyboard)) in lines.iter().zip(says) {
@@ -1946,6 +2126,13 @@ async fn the_log_says_how_each_change_was_allowed_and_quotes_nothing() {
         assert_eq!(line.contains("effect=\"user:Glow\""), effect, "{line}");
         assert_eq!(line.contains("0x1532:0x0292"), keyboard, "{line}");
     }
+    // A region is said once it is recognised, on its device.
+    assert!(!lines[7].contains("region="), "{}", lines[7]);
+    assert!(
+        lines[8].contains("0x187c:0x0550 region=\"lid\""),
+        "{}",
+        lines[8]
+    );
     for secret in ["a secret word", "marked text", "someone"] {
         assert!(!log.contains(secret), "{secret} logged");
     }
