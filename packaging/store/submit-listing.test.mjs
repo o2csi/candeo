@@ -53,7 +53,7 @@ test('the ZIP holds each file under its name, as a ZIP reader finds it', () => {
 
 test('the screenshots in the repository are within what the Store takes', () => {
   const byLocale = readScreenshots()
-  assert.deepEqual(Object.keys(byLocale).sort(), ['en-us', 'fr-fr'])
+  assert.deepEqual(Object.keys(byLocale).sort(), ['de-de', 'en-us', 'es-es', 'fr-fr', 'ja-jp', 'pt-br', 'zh-cn'])
   for (const [locale, files] of Object.entries(byLocale)) {
     assert.ok(files.length >= 1 && files.length <= 10, `${locale}: ${files.length} screenshots`)
   }
