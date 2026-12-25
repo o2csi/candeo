@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.26.1](https://github.com/o2csi/candeo/compare/v0.26.0...v0.26.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **store:** press only the button named Back when taking screenshots ([e3c6788](https://github.com/o2csi/candeo/commit/e3c6788df65f0da0393453db86d9a7eba0a22f9f))
+
+
+### Documentation
+
+* **store:** screenshots in the seven languages ([8ea8095](https://github.com/o2csi/candeo/commit/8ea8095a42e3c39d3655421fb4c45421457fc6a3))
+
 ## [0.26.0](https://github.com/o2csi/candeo/compare/v0.25.0...v0.26.0) (2026-12-25)
 
 
