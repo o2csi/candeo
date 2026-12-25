@@ -17,6 +17,19 @@ export function apartName(name: string): string {
   return `\u2068${name.replace(DIRECTIONS, '').replace(/\s+/g, ' ')}\u2069`
 }
 
+/**
+ * A text to compare with another: what draws nothing is written by its number,
+ * a space aside when it stands alone between two words.
+ */
+export function exactText(text: string): string {
+  const said = text.replace(UNSEEN, (c, at: number) => {
+    const before = text[at - 1]
+    const alone = before !== undefined && before !== ' ' && at < text.length - 1
+    return c === ' ' && alone ? c : byNumber(c)
+  })
+  return `\u2068${said}\u2069`
+}
+
 /** Whether a name shows something. */
 export function showsSomething(name: string): boolean {
   return name.replace(UNSEEN, '') !== ''
@@ -27,8 +40,10 @@ export function showsSomething(name: string): boolean {
  * is on is written by its number instead.
  */
 export function codeToRead(source: string): string {
-  return source.replace(
-    DIRECTIONS,
-    (c) => `⟨U+${c.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}⟩`,
-  )
+  return source.replace(DIRECTIONS, byNumber)
+}
+
+function byNumber(character: string): string {
+  const number = character.codePointAt(0) ?? 0
+  return `⟨U+${number.toString(16).toUpperCase().padStart(4, '0')}⟩`
 }

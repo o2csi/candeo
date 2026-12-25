@@ -152,6 +152,25 @@ describe('applying an effect', () => {
     expect(ask({ ...apply, rule }).sentences[1]).toBe('What a rule shows there ends: Rule “Flash”.')
   })
 
+  it('tells two texts apart, whatever draws nothing in them', () => {
+    const value = (text: string) =>
+      ask({ ...apply, settings: [set({ name: 'words', spec: null, value: text })] }).settings?.rows[0]
+        .value
+    expect(
+      ['A B', 'A  B', ' A', 'A ', 'A\u00a0B', 'A\u200bB', 'A\nB', 'A\u202eB', ''].map(value),
+    ).toEqual([
+      'A B',
+      'A ⟨U+0020⟩B',
+      '⟨U+0020⟩A',
+      'A⟨U+0020⟩',
+      'A⟨U+00A0⟩B',
+      'A⟨U+200B⟩B',
+      'A⟨U+000A⟩B',
+      'A⟨U+202E⟩B',
+      '',
+    ])
+  })
+
   it('says the preset and each setting that departs: its value and what it follows', () => {
     const colour: ParamSpec = { kind: 'color', label: 'Colour', default: { r: 0, g: 0, b: 0 } }
     const mode: ParamSpec = {

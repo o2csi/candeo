@@ -13,7 +13,7 @@ import type { AskedSetting, AskedUse, McpRequest } from '../api/candeo'
 import { t } from '../i18n'
 import { localized } from '../i18n/text'
 import { boundSignal, boundSound, boundSystem, SOUND_LABELS } from './bindings'
-import { apartName, codeToRead, showsSomething } from './shownNames'
+import { apartName, codeToRead, exactText, showsSomething } from './shownNames'
 import { SYSTEM_LABELS } from './systemSources'
 
 /** A setting's value, its colour to draw beside it, and what it follows. */
@@ -117,7 +117,7 @@ function valueOf(spec: ParamSpec | null, value: ParamValue | null): SaidValue {
     const label = typeof option === 'object' ? localized(option.label) : String(value)
     return said(apartName(label))
   }
-  return said(typeof value === 'string' ? apartName(value) : String(value))
+  return said(typeof value === 'string' ? exactText(value) : String(value))
 }
 
 function settingOf(setting: AskedSetting): SaidValue {
