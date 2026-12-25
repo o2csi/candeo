@@ -1307,9 +1307,10 @@ mod tests {
         fn check(at: &str, value: &serde_json::Value, found: &mut usize) {
             match value {
                 serde_json::Value::Object(fields) => {
-                    if fields.contains_key("en") {
+                    const LANGUAGES: [&str; 7] = ["en", "fr", "es", "de", "pt", "zh", "ja"];
+                    if LANGUAGES.iter().any(|l| fields.contains_key(*l)) {
                         *found += 1;
-                        for language in ["en", "fr", "es", "de", "pt", "zh", "ja"] {
+                        for language in LANGUAGES {
                             assert!(
                                 fields
                                     .get(language)

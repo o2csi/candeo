@@ -101,15 +101,15 @@ describe('catalogs', () => {
   it('are those of the languages offered, each named in itself', () => {
     expect(LANGUAGES).toEqual(['en', 'fr', 'es', 'de', 'pt', 'zh', 'ja'])
     for (const language of LANGUAGES)
-      expect(Object.values(catalogs[language].settings.language.names)).toEqual([
-        'English',
-        'Français',
-        'Español',
-        'Deutsch',
-        'Português (Brasil)',
-        '简体中文',
-        '日本語',
-      ])
+      expect(catalogs[language].settings.language.names).toEqual({
+        en: 'English',
+        fr: 'Français',
+        es: 'Español',
+        de: 'Deutsch',
+        pt: 'Português (Brasil)',
+        zh: '简体中文',
+        ja: '日本語',
+      })
   })
 
   /** `vue-tsc` checks each against the English shape; this also catches extra keys. */
