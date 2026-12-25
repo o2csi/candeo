@@ -492,6 +492,8 @@ async fn a_drawing_that_fails_frees_the_place() {
     let refusal = refused(&bench.done("apply_effect", trips).await);
     assert_eq!(refusal["code"], "mcpEffectFails");
     assert_eq!(refusal["diagnostics"][0]["step"], "render");
+    // Every frame trips the same way: said once.
+    assert_eq!(refusal["diagnostics"].as_array().unwrap().len(), 1);
     let (calling, _) = bench
         .ask("stop_effect", json!({ "device": KEYBOARD }))
         .await;

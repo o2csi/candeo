@@ -333,6 +333,36 @@ mod tests {
         assert!(!asking.answer("main", late.id, YES).unwrap());
     }
 
+    /// The window reads the request when it is told to: when it shows, and once
+    /// when it ends, however it does. One that never showed ends in silence.
+    #[test]
+    fn the_window_is_told_when_a_request_shows_and_when_it_ends() {
+        let asking = Arc::<Asking>::default();
+        let told = Arc::new(Mutex::new(Vec::<bool>::new()));
+        let (tell, reader) = (Arc::clone(&told), Arc::downgrade(&asking));
+        asking.on_change(move || {
+            let waiting = reader.upgrade().unwrap().shown().is_some();
+            tell.lock().unwrap().push(waiting);
+        });
+        let heard = || std::mem::take(&mut *told.lock().unwrap());
+
+        drop(asking.reserve().unwrap());
+        assert!(heard().is_empty());
+
+        drop(shown(&asking));
+        assert_eq!(heard(), [true, false], "withdrawn");
+
+        let answered = shown(&asking);
+        assert!(asking.answer("main", answered.id, YES).unwrap());
+        drop(answered);
+        assert_eq!(heard(), [true, false], "answered");
+
+        let late = shown(&asking);
+        assert!(!asking.expire(late.id));
+        drop(late);
+        assert_eq!(heard(), [true, false], "late");
+    }
+
     /// The call went while its change was queued, before anything said it was
     /// cancelled.
     #[test]
