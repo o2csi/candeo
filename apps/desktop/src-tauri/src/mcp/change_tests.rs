@@ -1778,7 +1778,10 @@ async fn a_hostile_argument_is_refused_before_anyone_is_asked() {
     for (i, (tool, arguments, says)) in cases.into_iter().enumerate() {
         // Twenty calls a second for one connection.
         let (client, _) = connect_to(Arc::clone(f), ProtocolVersion::V_2025_11_25).await;
-        let result = client.call_tool(call(tool, arguments.clone())).await;
+        // One taken would wait for the window's answer.
+        let calling = client.call_tool(call(tool, arguments.clone()));
+        let result = tokio::time::timeout(Duration::from_secs(20), calling).await;
+        let result = result.unwrap_or_else(|_| panic!("{i}: asks for {arguments}"));
         assert_eq!(refused(&result.unwrap())["code"], says, "{i}: {arguments}");
         assert_eq!(f.asking.shown(), None);
     }
