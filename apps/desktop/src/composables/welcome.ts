@@ -11,6 +11,7 @@
 import { ref } from 'vue'
 
 import type { DeviceInfo, UnsupportedDevice } from '../api/types'
+import { applies, type Offers, type Wants } from './applies'
 import { ids } from './devicesPage'
 
 export type WelcomeStep =
@@ -34,8 +35,9 @@ export function welcomeStep(
 ): WelcomeStep | null {
   if (skipped) return null
   const chosen = devices.find((d) => d.state === 'adopted' && ids(d) === picking)
-  // Controlled but not open, or unplugged since: not a first light any more.
-  if (chosen) return chosen.open ? { kind: 'pick', device: chosen } : null
+  // Controlled but not open, or unplugged since: not a first light any more. A
+  // split device is lit region by region, which the columns are made for.
+  if (chosen) return chosen.open && !chosen.split ? { kind: 'pick', device: chosen } : null
   // No device at all is a list not read yet: the built-in ones are always in it.
   if (devices.length === 0 || devices.some((d) => d.state !== 'detected')) return null
 
@@ -51,12 +53,11 @@ export function welcomeStep(
 const FIRST = ['Diagonal wave', 'Breathing', 'Ripples', 'Starry night']
 
 /** What the choice of the first effects reads of one. */
-export interface Offered {
+export interface Offered extends Wants {
   name: string
   nature: string
   state: string
   game: string | null
-  readsKeys: boolean
   readsClock: boolean
   readsSignals: boolean
   readsAudio: boolean
@@ -68,8 +69,10 @@ export interface Offered {
  * has neither rows nor keys: what is missing from the list is made up with
  * built-in effects that light it alone, without sound, signals or key presses.
  */
-export function firstEffects<E extends Offered>(offered: readonly E[]): E[] {
-  const ready = offered.filter((e) => e.nature === 'builtin' && e.state === 'ready' && e.game === null)
+export function firstEffects<E extends Offered>(library: readonly E[], device: Offers): E[] {
+  const ready = library.filter(
+    (e) => e.nature === 'builtin' && e.state === 'ready' && e.game === null && applies(e, device),
+  )
   const first = FIRST.flatMap((name) => ready.filter((e) => e.name === name))
   const others = ready.filter(
     (e) =>

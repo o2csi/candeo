@@ -9,6 +9,7 @@
 import { computed, nextTick, ref, watch } from 'vue'
 
 import type { DeviceInfo, LayoutInfo, Rgb, UnsupportedDevice } from '../api/types'
+import { ids } from '../composables/devicesPage'
 import type { WelcomeStep } from '../composables/welcome'
 import { t } from '../i18n'
 import EffectSwatch from './EffectSwatch.vue'
@@ -111,8 +112,16 @@ watch(
 
       <ul v-else-if="step.kind === 'unsupported'" class="rows">
         <li v-for="u in step.devices" :key="`${u.vid}:${u.pid}`">
-          <span class="name">{{ u.maker ?? t('devices.unknownMaker') }}</span>
-          <button type="button" class="solid" :title="t('devices.reportTitle')" @click="emit('report', u)">
+          <span :id="`welcome-${ids(u)}`" class="name">
+            {{ u.maker ?? t('devices.unknownMaker') }} <span class="mono">{{ ids(u) }}</span>
+          </span>
+          <button
+            type="button"
+            class="solid"
+            :title="t('devices.reportTitle')"
+            :aria-describedby="`welcome-${ids(u)}`"
+            @click="emit('report', u)"
+          >
             {{ t('welcome.ask') }}
           </button>
         </li>
@@ -177,6 +186,12 @@ h1:focus {
 .what {
   margin: 0;
   color: var(--text-muted);
+}
+
+.mono {
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 12px;
 }
 
 .failure {

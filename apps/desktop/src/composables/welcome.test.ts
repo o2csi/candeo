@@ -48,9 +48,23 @@ describe('what the welcome shows', () => {
     })
   })
 
+  it('offers every device plugged in', () => {
+    const second = device('Second keyboard', 0x0293, { present: true })
+    expect(welcomeStep([away, plugged, second], [], null, false)).toEqual({
+      kind: 'ready',
+      devices: [plugged, second],
+    })
+  })
+
   it('offers a definition to try, then a device not supported, then to plug one in', () => {
-    expect(welcomeStep([away, untried], [unknown], null, false)?.kind).toBe('untried')
-    expect(welcomeStep([away], [unknown], null, false)?.kind).toBe('unsupported')
+    expect(welcomeStep([away, untried], [unknown], null, false)).toEqual({
+      kind: 'untried',
+      devices: [untried],
+    })
+    expect(welcomeStep([away], [unknown], null, false)).toEqual({
+      kind: 'unsupported',
+      devices: [unknown],
+    })
     expect(welcomeStep([away], [], null, false)?.kind).toBe('none')
   })
 
@@ -73,6 +87,11 @@ describe('what the welcome shows', () => {
     expect(welcomeStep([away, closed], [], ids(plugged), false)).toBeNull()
   })
 
+  it('leaves to the usual screens a device split into regions', () => {
+    const split: DeviceInfo = { ...plugged, state: 'adopted', open: true, split: true }
+    expect(welcomeStep([away, split], [], ids(plugged), false)).toBeNull()
+  })
+
   it('stays away once skipped', () => {
     expect(welcomeStep([plugged], [], null, true)).toBeNull()
   })
@@ -90,9 +109,13 @@ describe('the first effects offered', () => {
       readsSignals: false,
       readsAudio: false,
       readsSystem: false,
+      kinds: ['all'],
+      requires: [],
       ...part,
     }
   }
+  const keys = { lights: 'keys' as const, capabilities: ['matrix', 'geometry'] }
+  const zones = { lights: 'zones' as const, capabilities: ['geometry'] }
   const names = (list: Offered[]) => list.map((e) => e.name)
 
   it('are the four chosen ones, in their order, on a keyboard', () => {
@@ -103,7 +126,7 @@ describe('the first effects offered', () => {
       effect('Ripples', { readsKeys: true }),
       effect('Starry night'),
     ]
-    expect(names(firstEffects(offered))).toEqual([
+    expect(names(firstEffects(offered, keys))).toEqual([
       'Diagonal wave',
       'Breathing',
       'Ripples',
@@ -117,20 +140,27 @@ describe('the first effects offered', () => {
       effect('Beat pulse', { readsAudio: true }),
       effect('Breathing'),
       effect('Clock', { readsClock: true }),
+      effect('Diagonal wave', { requires: ['matrix'] }),
       effect('Dota 2', { game: 'dota2' }),
       effect('Gauge', { readsSignals: true }),
       effect('Mine', { nature: 'user' }),
+      effect('Ripples', { readsKeys: true }),
       effect('Starry night'),
       effect('Sweep'),
       effect('Temperature', { readsSystem: true }),
       effect('Waterfall'),
     ]
-    expect(names(firstEffects(offered))).toEqual(['Breathing', 'Starry night', 'Aurora', 'Sweep'])
+    expect(names(firstEffects(offered, zones))).toEqual([
+      'Breathing',
+      'Starry night',
+      'Aurora',
+      'Sweep',
+    ])
   })
 
   it('leave out one that cannot run', () => {
     const offered = [effect('Diagonal wave', { state: 'broken' }), effect('Breathing')]
-    expect(names(firstEffects(offered))).toEqual(['Breathing'])
+    expect(names(firstEffects(offered, keys))).toEqual(['Breathing'])
   })
 })
 

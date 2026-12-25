@@ -1297,8 +1297,23 @@ const { picking, skipped, leave: leaveWelcome } = useWelcome()
 /** Read only while it can show: whoever controls a device never needs it here. */
 const unsupported = ref<UnsupportedDevice[]>([])
 
-const welcome = computed(() =>
+const step = computed(() =>
   welcomeStep(devices.value, unsupported.value, picking.value, skipped.value),
+)
+
+/**
+ * Checked against the device just opened: until its own drawing is read, the
+ * gallery's list is the default keyboard's.
+ */
+const firstChoices = computed<Choice[]>(() =>
+  step.value?.kind === 'pick' ? firstEffects(library.value.map(fromEntry), step.value.device) : [],
+)
+
+/** Every built-in effect removed: nothing to choose here, and the columns restore them. */
+const welcome = computed(() =>
+  step.value?.kind === 'pick' && libraryRead.value && firstChoices.value.length === 0
+    ? null
+    : step.value,
 )
 
 const { frame, restartPreview } = useSimulatorFeed({
@@ -1433,9 +1448,11 @@ watch(
   },
   { immediate: true },
 )
-const welcomeLayout = computed(
-  () => (welcomeDevice.value && layoutOf(welcomeDevice.value)) ?? board.value,
-)
+/** Without a device, a keyboard to plug in. Another one's drawing would name the wrong device. */
+const welcomeLayout = computed(() => {
+  if (welcomeDevice.value) return layoutOf(welcomeDevice.value) ?? null
+  return welcome.value?.kind === 'none' ? board.value : null
+})
 
 /**
  * The device leaves the welcome for the usual screen when it does not open, or
@@ -1448,23 +1465,13 @@ watch(welcome, (now) => {
   if (loaded.value) void followDevice()
 })
 
-/**
- * Checked against the device just opened: until its own drawing is read, the
- * gallery's list is the default keyboard's.
- */
-const firstChoices = computed<Choice[]>(() => {
-  const s = welcome.value
-  if (s?.kind !== 'pick') return []
-  return firstEffects(library.value.map(fromEntry).filter((e) => applies(e, s.device)))
-})
-
 /** Whatever stops the light: nothing else on the welcome would say it. */
 const welcomeFailure = computed<unknown>(
   () =>
     problem.value ??
-    listError.value ??
     (effectError.value ? t('effects.effectError', { error: effectError.value }) : null) ??
-    deviceTrouble.value,
+    deviceTrouble.value ??
+    listError.value,
 )
 
 async function controlFirst(d: DeviceInfo): Promise<void> {
@@ -3013,7 +3020,7 @@ onBeforeUnmount(() => {
     :step="welcome"
     :effects="firstChoices"
     :applied="runningHere ? activeId : null"
-    :live="runningHere && status?.reachingKeyboard === true"
+    :live="showsDevice && status?.reachingKeyboard === true"
     :layout="welcomeLayout"
     :frame="frame"
     :busy="busy || working || !loaded"

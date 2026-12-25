@@ -95,7 +95,7 @@ const fileError = ref<unknown>(null)
  */
 async function reread(): Promise<void> {
   problems.value = await reloadDeviceDefinitions().catch(() => problems.value)
-  await Promise.all([refresh(), refreshFirmwareEffects()])
+  await Promise.all([refresh(), refreshFirmwareEffects(), detect()])
 }
 
 /** What is not supported yet is read again with the rest; a failure keeps what was read. */

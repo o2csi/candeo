@@ -24,16 +24,19 @@ applies one: here, choosing is asking for light, where the gallery previews
 first. They stay on screen to be tried in turn. *See all the effects* leaves for
 the usual screen at any point, until the application starts again.
 
-A device that does not open is shown in *Devices*, where its card says why. An
-effect is said to be live once the keyboard receives it, not once it runs.
+A device that does not open is shown in *Devices*, where its card says why.
+*Live on the device* says the keyboard receives frames, not only that an effect
+runs. A device already split into regions, or a library without built-in effects,
+goes to the usual screen, which has the regions and the restoring.
 
 ## 2. Who sees it
 
 Someone all of whose devices are `detected`. *Release* keeps `ignored` in the
-settings, so a device once controlled never goes back to it: an update welcomes
-nobody who already uses Candeo, and there is no "seen" flag to store. *Reset*
-forgets the devices, and welcomes again. So does removing the definition file of
-the only device ever controlled: nothing left in the list was.
+settings, so a device once controlled never goes back to it: an update alone
+welcomes nobody again, and there is no "seen" flag to store. The welcome comes
+back when nothing in the list was ever controlled: after *Reset*, once the
+definition file of the only controlled device is removed, or with another unit of
+the same model, which has to be controlled in its turn.
 
 ## 3. The four effects
 
