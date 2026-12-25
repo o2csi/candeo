@@ -1265,9 +1265,11 @@ const stackPreview = computed<PreviewedStack | null>(() => {
 /**
  * True when the simulator must show the device's stream: not a rule's, under
  * the applied effect's name. A layer's row as it runs, and the new layer before
- * its effect, show the device's frames: the stack, composed.
+ * its effect, show the device's frames: the stack, composed. The welcome
+ * previews nothing: an effect that fails to start leaves the former one lit.
  */
 const showsDevice = computed(() => {
+  if (welcome.value !== null) return runningHere.value
   const interrupted = Boolean(status.value?.interruption)
   if (selection.value.kind === 'base') {
     return showsDeviceFrames(runningHere.value, applied.value, interrupted)
@@ -1457,12 +1459,17 @@ const welcomeLayout = computed(() => {
 /**
  * The device leaves the welcome for the usual screen when it does not open, or
  * is unplugged: coming back to it once plugged in again would surprise. The
- * columns then open on what it runs, brought into view.
+ * columns then open on what it runs, brought into view, and take the focus of
+ * the button that went away with the welcome.
  */
+const firstTitle = ref<HTMLElement | null>(null)
 watch(welcome, (now) => {
   if (now !== null) return
   picking.value = null
   if (loaded.value) void followDevice()
+  void nextTick(() => {
+    if (document.activeElement === document.body) firstTitle.value?.focus()
+  })
 })
 
 /** Whatever stops the light: nothing else on the welcome would say it. */
@@ -3041,7 +3048,7 @@ onBeforeUnmount(() => {
         is already named for screen readers by its `aria-label`.
       -->
       <div class="col-head">
-        <p class="col-title">{{ t('effects.columns.devices') }}</p>
+        <p ref="firstTitle" class="col-title" tabindex="-1">{{ t('effects.columns.devices') }}</p>
         <button
           class="collapse"
           type="button"

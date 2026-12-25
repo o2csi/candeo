@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thank you. Candeo filled in what the system lists of this device, without opening it, and sent nothing. Please never paste a serial number, your computer's name or a path with your user name in it.
+        Thank you. Candeo filled in what the system lists of this device, without opening it. Nothing is published until you submit this form. Please never paste a serial number, your computer's name or a path with your user name in it.
   - type: input
     id: device
     attributes:

@@ -19,7 +19,7 @@ It shows the first case that holds:
 | A lighting device is detected, described by no definition | ask for its support, in the browser |
 | None of these | plug one in; the supported devices, in the browser |
 
-Once *Control* has opened the device, four effects are offered, and a click
+Once *Control* has opened the device, up to four effects are offered, and a click
 applies one: here, choosing is asking for light, where the gallery previews
 first. They stay on screen to be tried in turn. *See all the effects* leaves for
 the usual screen at any point, until the application starts again.
@@ -36,14 +36,16 @@ settings, so a device once controlled never goes back to it: an update alone
 welcomes nobody again, and there is no "seen" flag to store. The welcome comes
 back when nothing in the list was ever controlled: after *Reset*, once the
 definition file of the only controlled device is removed, or with another unit of
-the same model, which has to be controlled in its turn.
+the same model, when Candeo knows the first one's serial number and can read the
+new one's before opening it: otherwise the new one is taken for the first.
 
-## 3. The four effects
+## 3. The first effects
 
 *Diagonal wave*, *Breathing*, *Ripples* and *Starry night*: one that moves, one
 that is calm, one that answers the keys, one that decorates. A device lit by
 zones has neither rows nor keys: built-in effects that light it alone, without
-sound, signals or key presses, make up the four.
+sound, signals or key presses, make up the four, or fewer when the library has no
+more.
 
 ## 4. A device plugged in while it shows
 

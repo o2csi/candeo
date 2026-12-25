@@ -127,10 +127,15 @@ written to be read before it is sent, and paths in it are shortened so the
 account name does not appear. Nothing sends it: you decide where it goes.
 
 **Report**, in Devices, and *Ask for its support*, on the first screen, open a
-GitHub issue form in your browser, filled in with what Candeo knows of a device: its vendor and product ids, its maker, how
-the system lists it, the definition tried and the firmware read, with the
-computer's model, Candeo's version and the system. No serial number and no
-path. Your browser gives these details to GitHub when it opens the form, in the
+GitHub issue form in your browser, filled in with what Candeo knows of a device:
+
+- for one Candeo does not support yet, its vendor and product ids, its maker, how
+  the system lists it and the computer's model;
+- for one lit by a definition you tried, its name, that definition's file and the
+  firmware read.
+
+Both carry Candeo's version and the system. No serial number and no path. Your
+browser gives these details to GitHub when it opens the form, in the
 page's address; they are published only if you submit the form yourself.
 
 ## Children
