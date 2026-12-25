@@ -230,9 +230,10 @@ pub(crate) struct Claim {
 
 impl Claim {
     /// Takes the request away: from here on, nothing stops the change. Refused
-    /// when it was withdrawn first, or when its call or MCP ended.
+    /// when it was withdrawn first, or when its call or MCP ended, read last: an
+    /// end that came while the request was being taken counts.
     pub(crate) fn take(self) -> Result<(), Failure> {
-        if !self.cancelled.is_cancelled() && self.asking.end(self.id) {
+        if self.asking.end(self.id) && !self.cancelled.is_cancelled() {
             Ok(())
         } else {
             Err(ended())
