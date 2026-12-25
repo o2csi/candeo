@@ -35,7 +35,7 @@ impl LanguageSetting {
 
     /// The setting as `settings.json` holds it: a language this version does not
     /// know, chosen in a newer one, reads as `system` instead of making the
-    /// whole file unreadable. What the window asks for is not read this way.
+    /// whole file unreadable. `set_language` does not read its argument this way.
     pub fn from_file<'de, D: Deserializer<'de>>(value: D) -> Result<Self, D::Error> {
         let said = String::deserialize(value)?;
         Ok(serde_json::from_value(said.into()).unwrap_or_default())
@@ -108,8 +108,12 @@ fn from_tag(tag: &str) -> Option<Language> {
         "pt" => Some(Language::Pt),
         "ja" => Some(Language::Ja),
         "zh" if rest.contains(&"hans") => Some(Language::Zh),
-        // In a tag, the writing comes before the region: `zh-Hant-CN` stops here.
-        "zh" if matches!(rest.first(), None | Some(&"cn" | &"sg")) => Some(Language::Zh),
+        "zh" if rest.contains(&"hant") => None,
+        // A region has two letters, any other writing four.
+        "zh" => match rest.iter().find(|part| part.len() == 2) {
+            None | Some(&"cn" | &"sg") => Some(Language::Zh),
+            Some(_) => None,
+        },
         _ => None,
     }
 }
@@ -238,6 +242,9 @@ mod tests {
             ("zh_MO", None),
             ("zh-Hant", None),
             ("zh-Hant-CN", None),
+            ("zh-Latn", Some(Language::Zh)),
+            ("zh-Latn-CN", Some(Language::Zh)),
+            ("zh-Latn-TW", None),
             ("it_IT", None),
             ("", None),
         ] {

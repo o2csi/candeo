@@ -13,9 +13,8 @@
 //! output.
 //!
 //! A shipped effect changed since then fails the test until TypeScript compiles
-//! it again, never Oxc, which would compare with itself; those of `CHANGED`
-//! never had a reference. These cases are what an upgrade of Oxc compares
-//! again.
+//! it again, never Oxc, which would compare with itself; those of `CHANGED` are
+//! not compared. These cases are what an upgrade of Oxc compares again.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -242,6 +241,7 @@ fn every_case_renders_the_same_frames_compiled_by_oxc_as_by_typescript() {
     // Written out: an effect set aside in `CHANGED` is one compared no more.
     assert_eq!(cases.len(), 24 + 6);
     let mut stale = Vec::new();
+    let mut compared = 0;
     for case in &cases {
         if compiled_from(&case.typescript) != sha256(&case.source) {
             stale.push(case.name.clone());
@@ -269,6 +269,7 @@ fn every_case_renders_the_same_frames_compiled_by_oxc_as_by_typescript() {
                 }
                 _ => assert_eq!(before, after, "{at}"),
             }
+            compared += 1;
         }
     }
     assert!(
@@ -276,5 +277,9 @@ fn every_case_renders_the_same_frames_compiled_by_oxc_as_by_typescript() {
         "changed since TypeScript compiled them: compile them again with \
          TypeScript's transpileModule for ES2020, never with Oxc, into \
          fixtures/typescript/: {stale:?}"
+    );
+    assert_eq!(
+        compared,
+        (24 + 6) * candeo_device::definition::builtin().len()
     );
 }

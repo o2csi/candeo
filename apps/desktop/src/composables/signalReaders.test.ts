@@ -387,6 +387,10 @@ describe('readerText', () => {
     expect(readerText(rule)).toContain('设备：DeathStalker V2 Pro、Alienware m18，')
     showIn('de')
     expect(readerText(rule)).toContain('auf DeathStalker V2 Pro, Alienware m18, wenn')
+    for (const language of ['fr', 'es', 'pt'] as const) {
+      showIn(language)
+      expect(readerText(rule)).toContain(' DeathStalker V2 Pro, Alienware m18, ')
+    }
   })
 
   it('says it in French', () => {

@@ -157,7 +157,7 @@ describe('catalogs', () => {
    */
   it('have the plural forms of the English text, or a single one', () => {
     const addsNone = 'devices.summary.unreachable'
-    const differing = others.flatMap((language) =>
+    const differing = LANGUAGES.flatMap((language) =>
       texts(catalogs[language])
         .filter(([key, text]) => {
           const count = forms(text).length
@@ -174,7 +174,7 @@ describe('catalogs', () => {
    * vue-i18n's other syntax, `@` first, would be read by the window and shown
    * as it is by the tray.
    */
-  it('read the same in the window and in the tray', () => {
+  it('read in the window with no syntax but names and forms', () => {
     const differing: string[] = []
     for (const language of LANGUAGES) {
       showIn(language)

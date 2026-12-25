@@ -2383,6 +2383,62 @@ mod tests {
             let other = warning_text(language, &differs);
             assert!(other.contains(brightness), "{other}");
         }
+
+        // The other sentences, from their first word.
+        let surveyed = candeo_protocol::Firmware { major: 1, minor: 5 };
+        let read = candeo_protocol::Firmware { major: 1, minor: 6 };
+        let firmware = Warning::FirmwareDiffers { read, surveyed };
+        let not_read = Warning::FirmwareNotRead {
+            reason: "timeout".into(),
+            surveyed,
+        };
+        for (language, differ, unread, reads_back) in [
+            (
+                Language::Fr,
+                "Micrologiciel v1.6, alors que",
+                "Version du micrologiciel non lue (timeout)",
+                "Commande « luminosité »",
+            ),
+            (
+                Language::Es,
+                "Firmware v1.6, mientras que",
+                "Versión del firmware no leída (timeout)",
+                "El comando «brillo»",
+            ),
+            (
+                Language::De,
+                "Firmware v1.6, dieses Layout",
+                "Firmware-Version nicht gelesen (timeout)",
+                "Der Befehl „Helligkeit“",
+            ),
+            (
+                Language::Pt,
+                "Firmware v1.6, mas este layout",
+                "Versão do firmware não lida (timeout)",
+                "O comando “brilho”",
+            ),
+            (
+                Language::Zh,
+                "固件为 v1.6，而此布局",
+                "未能读取固件版本（timeout）",
+                "“亮度”命令",
+            ),
+            (
+                Language::Ja,
+                "ファームウェアは v1.6 ですが",
+                "ファームウェアのバージョンを取得できませんでした（timeout）",
+                "「明るさ」コマンド",
+            ),
+        ] {
+            for (warning, begins) in [
+                (&firmware, differ),
+                (&not_read, unread),
+                (&differs, reads_back),
+            ] {
+                let said = warning_text(language, warning);
+                assert!(said.starts_with(begins), "{said}");
+            }
+        }
     }
 
     /// A stored level goes back to a device that has a brightness command, and

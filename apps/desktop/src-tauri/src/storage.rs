@@ -5941,9 +5941,9 @@ mod tests {
                 "{code}"
             );
             store.write_settings(&settings).unwrap();
-            assert!(fs::read_to_string(&file)
-                .unwrap()
-                .contains(&format!(r#""language": "{code}""#)));
+            let written: serde_json::Value =
+                serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+            assert_eq!(written["preferences"]["language"], code);
         }
     }
 

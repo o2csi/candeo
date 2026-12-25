@@ -461,11 +461,12 @@ whose file changed since is left stale for the next Refresh.
 **The comparison, kept.** `runtime::equivalence` loads, through the engine's
 own `prepare_with` and `render_with`, on the four built-in layouts, what the
 window's TypeScript gave before the move (`apps/desktop/src-tauri/fixtures/typescript/`)
-and what Oxc gives: the 26 shipped effects, the typed fixtures and the template of §1, and both
+and what Oxc gives: 24 shipped effects, the typed fixtures and the template of §1, and both
 class-field cases of §3.1, 95 frames a layout, plus the manifest. All identical.
 Without the class-field cases, it did not notice `set_public_class_fields`
-turned off. It is what an upgrade of Oxc reruns. A shipped effect changed since
-fails it until TypeScript compiles it again: 24 of them were in December 2026,
+turned off. It is what an upgrade of Oxc reruns. Three shipped effects are not
+compared (`CHANGED`); another one, changed since, fails it until TypeScript
+compiles it again: 24 of them were in December 2026,
 when their texts were translated (#488), with TypeScript 6.0.3, which gives
 5.9.3's output byte for byte on the sources of before.
 

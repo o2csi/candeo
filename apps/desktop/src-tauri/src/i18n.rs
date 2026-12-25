@@ -142,6 +142,18 @@ mod tests {
     /// catalog.
     #[test]
     fn the_languages_are_those_the_catalogs_name() {
+        assert_eq!(
+            Language::ALL.map(|l| (l, l.code())),
+            [
+                (Language::En, "en"),
+                (Language::Fr, "fr"),
+                (Language::Es, "es"),
+                (Language::De, "de"),
+                (Language::Pt, "pt"),
+                (Language::Zh, "zh"),
+                (Language::Ja, "ja"),
+            ]
+        );
         for language in Language::ALL {
             let mut names: Vec<&str> = catalog(language)["settings"]["language"]["names"]
                 .as_object()

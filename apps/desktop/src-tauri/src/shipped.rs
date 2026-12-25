@@ -228,6 +228,12 @@ mod tests {
                 );
                 for (id, spec) in declared["params"].as_object().unwrap() {
                     assert!(
+                        spec["kind"] != "choice"
+                            || spec["options"].as_array().is_some_and(|o| !o.is_empty()),
+                        "\"{}\": \"{id}\" has nothing to choose",
+                        s.name
+                    );
+                    assert!(
                         spec["label"][language]
                             .as_str()
                             .is_some_and(|l| !l.is_empty()),

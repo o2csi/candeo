@@ -89,8 +89,9 @@ catalogs; new interface text goes there too.
   `description` and parameter `label`s accept a string or a map of languages
   (`docs/design/effects-library.md` §2); they do not go through the catalogs.
 - **Guards:** `vue-tsc` checks each catalog against the shape of `en.json`, a test
-  checks that they have the same keys, placeholders and plural forms, with no
-  vue-i18n syntax that Rust does not read, and a Rust test reads the sources
+  checks that they have the same keys and placeholders, as many plural forms as
+  English or a single one (`devices.summary.unreachable` may add *none*), with
+  no vue-i18n syntax that Rust does not read, and a Rust test reads the sources
   for every key and `Failure` code used from Rust.
 
 ## Interface text
