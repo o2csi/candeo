@@ -5940,6 +5940,8 @@ mod tests {
                 LanguageSetting::Chosen(language),
                 "{code}"
             );
+            // Without the language: only the write can put it back.
+            fs::write(&file, "{}").unwrap();
             store.write_settings(&settings).unwrap();
             let written: serde_json::Value =
                 serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();

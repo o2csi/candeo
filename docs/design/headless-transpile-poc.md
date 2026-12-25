@@ -465,8 +465,8 @@ and what Oxc gives: 24 shipped effects, the typed fixtures and the template of ย
 class-field cases of ยง3.1, 95 frames a layout, plus the manifest. All identical.
 Without the class-field cases, it did not notice `set_public_class_fields`
 turned off. It is what an upgrade of Oxc reruns. Three shipped effects are not
-compared (`CHANGED`); another one, changed since, fails it until TypeScript
-compiles it again: 24 of them were in December 2026,
+compared (`CHANGED`); if one of the 24 others changes, it fails until TypeScript
+compiles that one again. All 24 were compiled again in December 2026,
 when their texts were translated (#488), with TypeScript 6.0.3, which gives
 5.9.3's output byte for byte on the sources of before.
 

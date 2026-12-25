@@ -109,11 +109,15 @@ fn from_tag(tag: &str) -> Option<Language> {
         "ja" => Some(Language::Ja),
         "zh" if rest.contains(&"hans") => Some(Language::Zh),
         "zh" if rest.contains(&"hant") => None,
-        // A region has two letters, any other writing four.
-        "zh" => match rest.iter().find(|part| part.len() == 2) {
-            None | Some(&"cn" | &"sg") => Some(Language::Zh),
-            Some(_) => None,
-        },
+        "zh" => {
+            // A region has two letters or three digits, any other writing four
+            // letters. A single letter starts an extension, which has none.
+            let mut parts = rest.iter().take_while(|part| part.len() > 1);
+            match parts.find(|part| part.len() == 2 || part.parse::<u16>().is_ok()) {
+                None | Some(&"cn" | &"sg") => Some(Language::Zh),
+                Some(_) => None,
+            }
+        }
         _ => None,
     }
 }
@@ -245,6 +249,8 @@ mod tests {
             ("zh-Latn", Some(Language::Zh)),
             ("zh-Latn-CN", Some(Language::Zh)),
             ("zh-Latn-TW", None),
+            ("zh-Latn-419", None),
+            ("zh-u-ca-chinese", Some(Language::Zh)),
             ("it_IT", None),
             ("", None),
         ] {
