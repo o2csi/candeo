@@ -233,6 +233,7 @@ import { goesLive, interruptionLine, showsDeviceFrames } from '../composables/in
 import { deviceEffect } from '../composables/effectSelection'
 import { ids } from '../composables/devicesPage'
 import { presetSettings } from '../composables/presets'
+import { useTour } from '../composables/tour'
 import { useDevice } from '../composables/useDevice'
 import { useLayouts } from '../composables/layouts'
 import { isSplit, regionStatus } from '../composables/regions'
@@ -1609,9 +1610,12 @@ async function toggleFirstLayer(): Promise<void> {
   working.value = false
 }
 
+const { offer: offerTour } = useTour()
+
 function onward(): void {
-  if (phaseAfter.value) goTo(phaseAfter.value)
-  else leaveWelcome()
+  if (phaseAfter.value) return goTo(phaseAfter.value)
+  leaveWelcome()
+  offerTour()
 }
 
 function reportFirst(d: UnsupportedDevice): void {
@@ -3166,7 +3170,7 @@ onBeforeUnmount(() => {
   <!-- Until the devices are read, which of the two screens to show is not known. -->
   <section v-else-if="devices.length > 0 || loaded" class="studio" :class="{ 'shut-1': shutDevices, 'shut-2': shutEffects }">
     <!-- --------------------------------------------------------- devices -->
-    <section class="col devices" :class="{ shut: shutDevices }" :aria-label="t('effects.columns.devices')">
+    <section class="col devices" data-tour="controlled" :class="{ shut: shutDevices }" :aria-label="t('effects.columns.devices')">
       <!--
         A caption, not a heading: the screen's only `h1` is the name of the
         effect being configured, and it comes later in the document. Each column
@@ -3297,6 +3301,7 @@ onBeforeUnmount(() => {
                 <!-- Each region carries its own stack when selected; the header none (§4.7). -->
                 <LayerStack
                   v-if="regionSelected(d, r) && loaded"
+                  data-tour="layers"
                   :target="`${d.name} · ${localized(r.name)}`"
                   :layout="board"
                   :rows="stackRows"
@@ -3425,6 +3430,7 @@ onBeforeUnmount(() => {
             -->
             <LayerStack
               v-if="deviceKey === key(d) && loaded"
+              data-tour="layers"
               :target="d.name"
               :layout="board"
               :rows="stackRows"
@@ -3454,7 +3460,7 @@ onBeforeUnmount(() => {
     </section>
 
     <!-- --------------------------------------------------------- effects -->
-    <section class="col effects" :class="{ shut: shutEffects }" :aria-label="t('effects.columns.effects')">
+    <section class="col effects" data-tour="effects" :class="{ shut: shutEffects }" :aria-label="t('effects.columns.effects')">
       <div class="col-head">
         <p class="col-title">{{ t('effects.columns.effects') }}</p>
         <button
@@ -3687,7 +3693,7 @@ onBeforeUnmount(() => {
     </section>
 
     <!-- --------------------------------------------------------- settings -->
-    <section class="col detail" :aria-label="t('effects.columns.settings')">
+    <section class="col detail" data-tour="detail" :aria-label="t('effects.columns.settings')">
       <FailureNote
         v-if="listError"
         class="failure"

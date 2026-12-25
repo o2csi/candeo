@@ -415,6 +415,7 @@ function onDrop(to: number): void {
         v-for="(raw, index) in rules"
         :key="editable(raw) ? raw.id : index"
         class="rule"
+        data-tour="rule"
         :class="{ off: editable(raw) && !switchedOn(raw) }"
         @dragover.prevent
         @drop="onDrop(index)"
@@ -632,7 +633,7 @@ function onDrop(to: number): void {
       </li>
     </ol>
 
-    <div v-else-if="loaded" class="empty">
+    <div v-else-if="loaded" class="empty" data-tour="rule">
       <p>{{ t('automations.empty') }}</p>
       <button type="button" class="solid" @click="addExamples">
         {{ t('automations.addExamples') }}
@@ -640,7 +641,7 @@ function onDrop(to: number): void {
     </div>
 
     <footer class="foot">
-      <button type="button" class="ghost" @click="addRule">{{ t('automations.newRule') }}</button>
+      <button type="button" class="ghost" data-tour="newRule" @click="addRule">{{ t('automations.newRule') }}</button>
       <p v-if="rules.length > 1" class="note">{{ t('automations.priority') }}</p>
     </footer>
   </section>

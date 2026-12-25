@@ -64,6 +64,55 @@
     "done": "Finish",
     "skip": "Skip the guide"
   },
+  "tour": {
+    "offer": {
+      "title": "Take a tour of Candeo?",
+      "text": "{n} stops to see where everything is.",
+      "start": "Take the tour",
+      "later": "Later"
+    },
+    "effects": {
+      "title": "All your effects",
+      "text": "Click one to preview it, then Apply to send it to your device."
+    },
+    "layers": {
+      "title": "Your layers",
+      "text": "Add another effect here, on the keys you choose."
+    },
+    "follow": {
+      "title": "Settings that move",
+      "text": "A setting can follow the sound, or what your computer is doing."
+    },
+    "automations": {
+      "title": "At the right moment",
+      "text": "A rule shows an effect when you say so, then gives your lighting back."
+    },
+    "devices": {
+      "title": "Your devices",
+      "text": "Control or release a device whenever you like."
+    },
+    "games": {
+      "title": "Your games",
+      "text": "Connect a game: what happens in it shows on your keys."
+    },
+    "gamesOff": {
+      "title": "Do you play?",
+      "text": "Tick this to show the Games tab: what happens in your game then shows on your keys."
+    },
+    "activity": {
+      "title": "What changed it?",
+      "text": "Your lighting changed by itself? The reason is here."
+    },
+    "help": {
+      "title": "Over to you",
+      "text": "The guide and the tour start again from here."
+    },
+    "progress": "{n} of {total}",
+    "quit": "Quit",
+    "back": "Back",
+    "next": "Next",
+    "done": "Finish"
+  },
   "effects": {
     "columns": {
       "devices": "Devices",
@@ -825,7 +874,8 @@
     },
     "help": {
       "title": "Help",
-      "guide": "See the guide again"
+      "guide": "See the guide again",
+      "tour": "Take the tour"
     },
     "startup": {
       "title": "Startup",

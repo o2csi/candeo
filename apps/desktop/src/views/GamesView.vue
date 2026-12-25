@@ -260,7 +260,7 @@ onBeforeUnmount(() => unlisten?.())
       <p class="lead">{{ t('games.lead') }}</p>
     </header>
 
-    <article v-for="game in games" :key="game.id" class="card">
+    <article v-for="game in games" :key="game.id" class="card" data-tour="game">
       <div class="top">
         <h2>{{ game.name }}</h2>
         <span class="state" :class="[game.state, { live: playing(held, game.id) }]">

@@ -570,6 +570,7 @@ function onReset() {
             <span
               v-if="bindable"
               class="source"
+              data-tour="follow"
               role="group"
               :aria-label="t('effects.params.source', { name: f.label })"
             >

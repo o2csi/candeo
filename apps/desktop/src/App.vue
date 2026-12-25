@@ -15,6 +15,7 @@ import { refreshLibrary } from './editor/library'
 import { refreshFirmwareEffects } from './composables/useEffects'
 import { refreshGames, valveGames } from './composables/games'
 import AssistantRequest from './components/AssistantRequest.vue'
+import GuidedTour from './components/GuidedTour.vue'
 import { t } from './i18n'
 
 const route = useRoute()
@@ -163,6 +164,7 @@ onMounted(() => {
     </main>
 
     <AssistantRequest />
+    <GuidedTour />
   </div>
 </template>
 

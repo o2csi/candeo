@@ -233,7 +233,7 @@ onMounted(reread)
 
 <template>
   <section class="page">
-    <header class="head">
+    <header class="head" data-tour="devices">
       <h1>{{ t('devices.title') }}</h1>
       <span class="seg-group" role="group" :aria-label="t('devices.shown')">
         <button
@@ -362,10 +362,10 @@ onMounted(reread)
             {{ t('devices.try') }}
           </button>
           <template v-else-if="d.present && d.origin !== 'unverified'">
-            <button v-if="d.state === 'adopted'" class="ghost" :disabled="busy" @click="ignore(d)">
+            <button v-if="d.state === 'adopted'" class="ghost" data-tour="release" :disabled="busy" @click="ignore(d)">
               {{ t('devices.release') }}
             </button>
-            <button v-else class="solid" :disabled="busy" @click="adopt(d)">
+            <button v-else class="solid" data-tour="control" :disabled="busy" @click="adopt(d)">
               {{ t('devices.control') }}
             </button>
             <button
