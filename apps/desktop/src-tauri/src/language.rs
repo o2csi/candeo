@@ -108,7 +108,7 @@ fn from_tag(tag: &str) -> Option<Language> {
         "pt" => Some(Language::Pt),
         "ja" => Some(Language::Ja),
         "zh" if rest.contains(&"hans") => Some(Language::Zh),
-        "zh" if rest.contains(&"hant") => None,
+        // In a tag, the writing comes before the region: `zh-Hant-CN` stops here.
         "zh" if matches!(rest.first(), None | Some(&"cn" | &"sg")) => Some(Language::Zh),
         _ => None,
     }
