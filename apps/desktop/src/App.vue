@@ -14,11 +14,12 @@ import type { ThemeSetting } from './api/candeo'
 import { refreshLibrary } from './editor/library'
 import { refreshFirmwareEffects } from './composables/useEffects'
 import { refreshGames, valveGames } from './composables/games'
+import AssistantRequest from './components/AssistantRequest.vue'
 import { t } from './i18n'
 
 const route = useRoute()
 const { devices, error, restore } = useDevice()
-const { reload } = useSettings()
+const { reload, dropEffect } = useSettings()
 const { theme, choose: chooseTheme } = useTheme()
 const { start: startUpdateCheck } = useUpdateCheck()
 
@@ -87,11 +88,16 @@ onMounted(() => {
       warn('App', `no resynchronisation after changes made outside the window: ${message(e, 'en')}`, e)
     })
 
-  // Presets live in the settings every screen shares; the effects are read
-  // again by the gallery, which alone lists them.
+  // What an assistant changed. Presets, the applied effects and their settings
+  // live in the settings every screen shares; the effects are read again by the
+  // gallery, which alone lists them.
   void api
-    .onLibraryChanged((part) => {
-      if (part === 'presets') void reload()
+    .onLibraryChanged((change) => {
+      if (change.part === 'effects') return
+      // As after a deletion made here: an effect created again under that name
+      // starts from its defaults.
+      if (change.part === 'deleted') dropEffect(change.effect)
+      void reload()
     })
     .catch(() => null)
 })
@@ -155,6 +161,8 @@ onMounted(() => {
       <p v-if="error" class="error" role="alert">{{ error }}</p>
       <RouterView />
     </main>
+
+    <AssistantRequest />
   </div>
 </template>
 

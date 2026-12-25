@@ -3705,15 +3705,17 @@ pub fn start_effect(
     id: String,
     params: serde_json::Value,
     bindings: Option<Bindings>,
+    expected: Option<String>,
 ) -> CmdResult<()> {
     let bindings = checked_bindings(bindings.unwrap_or_default())?;
     let part = crate::part_of(&app, device, region.as_deref(), false)?;
-    match part {
-        Scope::Whole => apply(&app, device, effect_start(&app, &id, &params, bindings)?)?,
-        Scope::Region(region) => run_region(&app, device, region, || {
-            effect_start(&app, &id, &params, bindings.clone())
-        })?,
+    // The editor starts the version it shows, never another it has not seen.
+    if let Some(expected) = expected {
+        let key = crate::storage::EffectKey::parse(&id)?;
+        crate::storage::store(&app)?.expect_source(&key, &expected)?;
     }
+    let start = effect_start(&app, &id, &params, bindings)?;
+    start_on(&app, device, part, start)?;
     // A gesture always wins over a rule: an effect applied during an
     // interruption ends it, and becomes the one the device goes back to.
     crate::automations::dismiss(&app, device);
@@ -3728,6 +3730,20 @@ pub fn start_effect(
     let change = Change::Effect { effect: id };
     crate::activity::record(&app, device, region.as_deref(), change, Cause::Window);
     Ok(())
+}
+
+/// Starts `start` as the effect applied on a device or on its region, without
+/// remembering it: *Apply*, the window's and an assistant's.
+pub(crate) fn start_on(
+    app: &AppHandle,
+    device: DeviceRef,
+    part: Scope,
+    start: EffectStart,
+) -> CmdResult<()> {
+    match part {
+        Scope::Whole => apply(app, device, start),
+        Scope::Region(region) => run_region(app, device, region, start),
+    }
 }
 
 /// Starts `start` as the effect applied on a whole device: *Apply*, the tray.
@@ -3792,17 +3808,15 @@ pub(crate) fn run_stack(
 /// When the loop does not run the regions — a rule interrupts the device, or
 /// nothing runs — they all start, the others with their applied effects: the
 /// gesture gives the device back its regions (`docs/design/regions.md` §4).
-/// `start` is asked for twice then, the first having gone to the loop.
 fn run_region(
     app: &AppHandle,
     device: DeviceRef,
     region: &'static Region,
-    start: impl Fn() -> CmdResult<EffectStart>,
+    start: EffectStart,
 ) -> CmdResult<()> {
     let state = app.state::<AppState>();
-    let first = start()?;
-    let id = first.effect_id.clone();
-    match state.engine.start_region(device, region.id, first) {
+    let id = start.effect_id.clone();
+    match state.engine.start_region(device, region.id, start.clone()) {
         Ok(()) => return Ok(()),
         Err(RegionStart::Failed(error)) => return Err(not_started(&id, error)),
         Err(RegionStart::NotRunningRegions) => {}
@@ -3810,7 +3824,7 @@ fn run_region(
     let layout = crate::find_layout(device)?;
     let settings = crate::storage::store(app)?.read_settings()?;
     let mut starts = saved_region_starts(app, &settings, device, layout);
-    let mut this = Some(start()?);
+    let mut this = Some(start);
     for (r, s) in &mut starts {
         if r.id == region.id {
             *s = this.take();
@@ -4020,17 +4034,15 @@ pub(crate) fn start_saved_region(
             "{device} has no region {region}"
         )));
     };
-    let start = || {
-        let settings = crate::storage::store(app)?.read_settings()?;
-        let library = crate::storage::store(app)?.list_effects()?;
-        saved_start(
-            app,
-            &library,
-            effect,
-            settings.region_effect_params(device.vid, device.pid, region.id, effect),
-            settings.region_effect_bindings(device.vid, device.pid, region.id, effect),
-        )
-    };
+    let settings = crate::storage::store(app)?.read_settings()?;
+    let library = crate::storage::store(app)?.list_effects()?;
+    let start = saved_start(
+        app,
+        &library,
+        effect,
+        settings.region_effect_params(device.vid, device.pid, region.id, effect),
+        settings.region_effect_bindings(device.vid, device.pid, region.id, effect),
+    )?;
     run_region(app, device, region, start)?;
     crate::automations::dismiss(app, device);
     remember_region_effect(app, device, region.id, Some(effect));
@@ -4201,34 +4213,47 @@ pub(crate) fn not_started(id: &str, error: String) -> Failure {
 /// Stops what runs on a device — or, on a split device, on one of its regions,
 /// whose lights go black while the others go on — and forgets it as applied.
 #[tauri::command]
-pub fn stop_effect(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    device: DeviceRef,
-    region: Option<String>,
-) -> CmdResult<()> {
+pub fn stop_effect(app: AppHandle, device: DeviceRef, region: Option<String>) -> CmdResult<()> {
     // What goes is what shows: a rule's effect, on the whole device, rather than
     // the applied one under it.
     let stopped = match crate::automations::shown(&app, device) {
         Some(effect) => Some((None, effect)),
         None => applied_on(&app, device, region.as_deref()).map(|e| (region.clone(), e)),
     };
-    match crate::part_of(&app, device, region.as_deref(), false)? {
+    let part = crate::part_of(&app, device, region.as_deref(), false)?;
+    let interrupted = crate::automations::interrupts(&app, device);
+    // Stopping during an interruption ends it too: nothing is applied any more,
+    // so there is nothing to give back but the layers, or the other regions.
+    crate::automations::dismiss(&app, device);
+    match part {
+        Scope::Whole => remember_active_effect(&app, device, None),
+        Scope::Region(region) => remember_region_effect(&app, device, region.id, None),
+    }
+    go_dark(&app, device, part, interrupted)?;
+    if let Some((region, effect)) = stopped {
+        let change = Change::Stopped { effect };
+        crate::activity::record(&app, device, region.as_deref(), change, Cause::Window);
+    }
+    Ok(())
+}
+
+/// Stops what runs on a device or on its region, once it is forgotten as
+/// applied: the lighting alone. `interrupted` when a rule was showing its effect
+/// there, already dismissed.
+pub(crate) fn go_dark(
+    app: &AppHandle,
+    device: DeviceRef,
+    part: Scope,
+    interrupted: bool,
+) -> CmdResult<()> {
+    let state = app.state::<AppState>();
+    match part {
+        // The rule's effect goes, and the device's layers come back over black;
+        // with none, nothing starts.
+        Scope::Whole if interrupted => run_stack(app, device, None)?,
         Scope::Whole => {
-            let interrupted = crate::automations::interrupts(&app, device);
-            // Stopping during an interruption ends it too: nothing is applied
-            // any more, so there is nothing to give back but the layers.
-            crate::automations::dismiss(&app, device);
-            remember_active_effect(&app, device, None);
-            if interrupted {
-                // The rule's effect goes, and the device's layers come back
-                // over black; with none, nothing starts.
-                run_stack(&app, device, None)?;
-            } else if state
-                .engine
-                .layers_of(device, None)
-                .is_some_and(|layers| !layers.is_empty())
-            {
+            let layers = state.engine.layers_of(device, None);
+            if layers.is_some_and(|layers| !layers.is_empty()) {
                 // The layers go on, over black (`docs/design/composition.md`
                 // §3.2): stopping the effect is not removing them.
                 state.engine.stop_base(device, None);
@@ -4236,22 +4261,10 @@ pub fn stop_effect(
                 state.engine.stop(device);
             }
         }
-        Scope::Region(region) => {
-            let interrupted = crate::automations::interrupts(&app, device);
-            crate::automations::dismiss(&app, device);
-            remember_region_effect(&app, device, region.id, None);
-            if interrupted {
-                // The gesture ends the rule: the device goes back to its
-                // regions, this one with nothing.
-                run_regions(&app, device)?;
-            } else {
-                state.engine.stop_region(device, region.id);
-            }
-        }
-    }
-    if let Some((region, effect)) = stopped {
-        let change = Change::Stopped { effect };
-        crate::activity::record(&app, device, region.as_deref(), change, Cause::Window);
+        // The gesture ends the rule: the device goes back to its regions, this
+        // one with nothing.
+        Scope::Region(_) if interrupted => run_regions(app, device)?,
+        Scope::Region(region) => state.engine.stop_region(device, region.id),
     }
     Ok(())
 }

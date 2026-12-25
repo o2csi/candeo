@@ -302,6 +302,59 @@ pub(crate) struct Check {
     pub diagnostics: Vec<Diagnostic>,
 }
 
+/// A few seconds of an effect, drawn apart.
+pub(crate) struct Drawing {
+    /// The lights it was drawn on.
+    pub layout: &'static Layout,
+    /// One frame every [`DRAWN_EVERY`] ms, as raw bytes.
+    pub frames: Vec<Vec<u8>>,
+}
+
+/// How far apart a drawing's frames are, in ms, and how many it has: long enough
+/// to see an effect move, little enough to draw before showing it.
+pub(crate) const DRAWN_EVERY: u32 = 100;
+const DRAWN: u32 = 40;
+
+/// Draws an effect with `params` over its defaults and `bindings`, on `layout`
+/// or on the device a check would take, reading the inputs of a check. Every
+/// problem met is in the error: an effect that trips at one instant has no
+/// drawing. `cancelled` stops it between two frames.
+pub(crate) fn draw(
+    source: &str,
+    layout: Option<&'static Layout>,
+    params: Option<&serde_json::Map<String, serde_json::Value>>,
+    bindings: &Bindings,
+    cancelled: impl Fn() -> bool,
+) -> Result<Drawing, Vec<Diagnostic>> {
+    let mut loaded = Loaded::load(source, layout)?;
+    if let Some(misfit) = loaded.misfit {
+        return Err(vec![misfit]);
+    }
+    let params = crate::storage::starting_params(&loaded.manifest, params);
+    let params = serde_json::Value::Object(params).to_string();
+    let inputs = made_up(loaded.layout);
+    let mut frames = Vec::with_capacity(DRAWN as usize);
+    let mut problems = Vec::new();
+    for at in (0..DRAWN).map(|n| n * DRAWN_EVERY) {
+        if cancelled() {
+            break;
+        }
+        match loaded.frame(at, &params, bindings, &inputs) {
+            Ok(frame) => frames.push(frame),
+            Err(problem) if problems.contains(&problem) => {}
+            Err(problem) => problems.push(problem),
+        }
+    }
+    if problems.is_empty() {
+        Ok(Drawing {
+            layout: loaded.layout,
+            frames,
+        })
+    } else {
+        Err(problems)
+    }
+}
+
 /// The instants a check renders, in ms: at rest, then around [`EVENT`].
 const CHECKED: [u32; 5] = [0, 250, 1000, 1250, 2500];
 
@@ -309,6 +362,24 @@ const CHECKED: [u32; 5] = [0, 250, 1000, 1250, 2500];
 /// code that only runs on a press fails here rather than under someone's
 /// fingers.
 const EVENT: u32 = 1000;
+
+/// What a check gives an effect to read: a key pressed and a beat at
+/// [`EVENT`], and a steady sound.
+fn made_up(layout: &'static Layout) -> Simulated {
+    let pressed = super::keys_in_order(layout)
+        .map(|(_, _, key)| key)
+        .find(|key| key.scancode != candeo_device::NO_SCANCODE);
+    Simulated {
+        presses: pressed.map(|key| (key.index, EVENT)).into_iter().collect(),
+        sound: Some(Sound {
+            level: 0.5,
+            peak: 0.5,
+            bands: [0.5; BANDS],
+            beats: vec![EVENT],
+        }),
+        ..Simulated::default()
+    }
+}
 
 /// Checks an effect as the library would, then renders a few frames with its
 /// default settings. Writes nothing, caches nothing.
@@ -330,19 +401,7 @@ pub(crate) fn check(source: &str, layout: Option<&'static Layout>) -> Check {
     }
     let defaults = crate::storage::starting_params(&loaded.manifest, None);
     let params = serde_json::Value::Object(defaults).to_string();
-    let pressed = super::keys_in_order(loaded.layout)
-        .map(|(_, _, key)| key)
-        .find(|key| key.scancode != candeo_device::NO_SCANCODE);
-    let inputs = Simulated {
-        presses: pressed.map(|key| (key.index, EVENT)).into_iter().collect(),
-        sound: Some(Sound {
-            level: 0.5,
-            peak: 0.5,
-            bands: [0.5; BANDS],
-            beats: vec![EVENT],
-        }),
-        ..Simulated::default()
-    };
+    let inputs = made_up(loaded.layout);
     let mut diagnostics = Vec::new();
     for at in CHECKED {
         if let Err(problem) = loaded.frame(at, &params, &Bindings::new(), &inputs) {

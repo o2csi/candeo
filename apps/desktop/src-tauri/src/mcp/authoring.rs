@@ -266,10 +266,8 @@ pub(crate) fn settings_of(
     if let Some(name) = unknown {
         return Err(invalid(format!("the effect declares no setting “{name}”")));
     }
-    // The engine gives a level to a number, a flag or a colour alone.
     for (name, source) in bindings {
-        let kind = manifest.params[name]["kind"].as_str();
-        if matches!(kind, Some("choice" | "text")) && !source.starts_with("signal:") {
+        if !follows(&manifest.params[name], source) {
             return Err(invalid(format!(
                 "“{name}” follows a signal alone, not {source}"
             )));
@@ -281,6 +279,80 @@ pub(crate) fn settings_of(
         }
     }
     Ok(crate::storage::starting_params(manifest, Some(values)))
+}
+
+/// Whether a setting can follow this source: the engine gives a level to a
+/// number, a flag or a colour alone.
+fn follows(spec: &Value, source: &str) -> bool {
+    source.starts_with("signal:") || !matches!(spec["kind"].as_str(), Some("choice" | "text"))
+}
+
+/// The settings kept for an effect, in a preset or on a device, as the gallery
+/// starts it with them (`merge` and `declaredBindings`): a value that no longer
+/// fits gives way to the default, a binding its setting cannot follow goes. The
+/// effect may have changed since they were kept, and nobody gave them now.
+pub(crate) fn still_fitting(
+    manifest: &Manifest,
+    kept: Option<&Map<String, Value>>,
+    bindings: &Bindings,
+) -> (Map<String, Value>, Bindings) {
+    let kept: Map<String, Value> = kept
+        .into_iter()
+        .flatten()
+        .filter(|(name, value)| manifest.params.get(*name).is_some_and(|s| fits(s, value)))
+        .map(|(name, value)| (name.clone(), value.clone()))
+        .collect();
+    let bindings = bindings
+        .iter()
+        .filter(|(name, source)| {
+            let declared = manifest.params.get(*name);
+            crate::runtime::is_source(source) && declared.is_some_and(|s| follows(s, source))
+        })
+        .map(|(name, source)| (name.clone(), source.clone()))
+        .collect();
+    (
+        crate::storage::starting_params(manifest, Some(&kept)),
+        bindings,
+    )
+}
+
+/// Whether a value kept is still one of its setting's kind, as `fits` in
+/// `useSettings.ts` says it: a number out of bounds its author narrowed since
+/// still is.
+fn fits(spec: &Value, value: &Value) -> bool {
+    match spec["kind"].as_str() {
+        Some("number") => value.is_number(),
+        Some("color") => ["r", "g", "b"].iter().all(|c| value[*c].is_number()),
+        Some("boolean" | "choice" | "text") => refused_by(spec, value).is_none(),
+        _ => false,
+    }
+}
+
+/// What departs from the effect's defaults: what the gallery keeps, so that a
+/// default its author changes later is followed where nobody chose otherwise.
+pub(crate) fn departures(manifest: &Manifest, values: &Map<String, Value>) -> Map<String, Value> {
+    values
+        .iter()
+        .filter(|(name, value)| {
+            let default = manifest.params.get(*name).and_then(|s| s.get("default"));
+            !default.is_some_and(|default| same_value(default, value))
+        })
+        .map(|(name, value)| (name.clone(), value.clone()))
+        .collect()
+}
+
+/// Whether two values of a setting are one: 1 and 1.0 are, which JSON writes
+/// apart.
+pub(crate) fn same_value(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Number(a), Value::Number(b)) => a.as_f64() == b.as_f64(),
+        (Value::Object(a), Value::Object(b)) => {
+            a.len() == b.len()
+                && a.iter()
+                    .all(|(k, v)| b.get(k).is_some_and(|other| same_value(v, other)))
+        }
+        _ => a == b,
+    }
 }
 
 /// What a setting takes, when `value` is not that. A kind this version does not
@@ -572,6 +644,56 @@ mod tests {
             image: input.image,
         }
         .run(&CancellationToken::new())
+    }
+
+    /// What no longer fits gives way, setting by setting, and what departs from
+    /// the defaults is what is kept.
+    #[test]
+    fn settings_kept_earlier_are_read_against_the_effect_of_now() {
+        let source = "export default {
+          params: {
+            n: { kind: 'number', label: 'N', min: 0, max: 9, default: 2 },
+            c: { kind: 'color', label: 'C', default: { r: 1, g: 2, b: 3 } },
+            on: { kind: 'boolean', label: 'On', default: true },
+            pick: { kind: 'choice', label: 'P', default: 'a', options: ['a', 'b'] },
+          },
+          render() {},
+        }";
+        let manifest = crate::runtime::workbench::check(source, None).manifest;
+        let manifest = manifest.unwrap();
+        let map = |value: Value| value.as_object().cloned().unwrap();
+        let bound = |pairs: &[(&str, &str)]| -> Bindings {
+            let pairs = pairs.iter();
+            pairs.map(|(a, b)| ((*a).into(), (*b).into())).collect()
+        };
+        let kept = map(serde_json::json!({
+            "n": 40, "c": { "r": 9, "g": 9 }, "on": "yes", "pick": "gone", "old": 1,
+        }));
+        let bindings = bound(&[
+            ("n", "sound:bass"),
+            ("c", "door"),
+            ("pick", "sound:bass"),
+            ("on", "signal:door"),
+            ("old", "signal:door"),
+        ]);
+        let (values, bindings) = still_fitting(&manifest, Some(&kept), &bindings);
+        let colour = serde_json::json!({ "r": 1, "g": 2, "b": 3 });
+        assert_eq!(
+            Value::Object(values.clone()),
+            serde_json::json!({ "n": 40, "c": colour, "on": true, "pick": "a" })
+        );
+        assert_eq!(
+            bindings,
+            bound(&[("n", "sound:bass"), ("on", "signal:door")])
+        );
+        let departs = departures(&manifest, &values);
+        assert_eq!(Value::Object(departs), serde_json::json!({ "n": 40 }));
+        // 2 and 2.0 are one number, in a colour too.
+        let same = map(serde_json::json!({
+            "n": 2.0, "c": { "r": 1.0, "g": 2, "b": 3 }, "on": true, "pick": "b",
+        }));
+        let departs = departures(&manifest, &same);
+        assert_eq!(Value::Object(departs), serde_json::json!({ "pick": "b" }));
     }
 
     /// The colours come in the order `get_layout` lists the lights: read against

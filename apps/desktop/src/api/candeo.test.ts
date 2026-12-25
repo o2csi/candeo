@@ -57,6 +57,19 @@ describe('a command naming a region', () => {
       id: 'shipped:Rain',
       params: { speed: 2 },
       bindings: { hue: 'sound:tone' },
+      expected: null,
+    })
+  })
+
+  it('names the source someone means to start', async () => {
+    await startEffect(lid, 'user:Rain', {}, {}, 'export default 1')
+    expect(invoke).toHaveBeenCalledWith('start_effect', {
+      device,
+      region: 'lid',
+      id: 'user:Rain',
+      params: {},
+      bindings: {},
+      expected: 'export default 1',
     })
   })
 

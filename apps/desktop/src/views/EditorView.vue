@@ -64,6 +64,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import type { ParamSpec } from '@candeo/effects-api'
+import type { UnlistenFn } from '@tauri-apps/api/event'
 
 import {
   compileEffect,
@@ -77,6 +78,7 @@ import {
   saveEffectSource,
   startEffect,
   stopEffect,
+  onLibraryChanged,
   type EngineReport,
 } from '../api/candeo'
 import { effectName, userKey } from '../api/effectKey'
@@ -93,6 +95,7 @@ import { isSplit, regionStatus } from '../composables/regions'
 import { useSettings } from '../composables/useSettings'
 import { clearDraft, migrateDrafts, moveDraft, readDraft, writeDraft } from '../editor/draft'
 
+import { choiceAfter, UNREAD, type FileChoice } from '../editor/fileVersion'
 import { refreshLibrary } from '../editor/library'
 import { errors } from '../editor/monaco'
 import { t } from '../i18n'
@@ -121,6 +124,17 @@ const id = computed<string | null>(() => {
 const source = ref('')
 /** The last version known on disk, to be able to go back to it. */
 const saved = ref('')
+/**
+ * The version of the file *Save* replaces: the last one read or written here,
+ * `null` when the file could not be read. A file that holds something else is
+ * not written over: see {@link stale}.
+ */
+const known = ref<string | null>(null)
+/**
+ * The file is no longer that version: what to choose from, and the gesture that
+ * found out, which goes on once someone chose.
+ */
+const stale = ref<{ choice: FileChoice; then: 'save' | 'apply' } | null>(null)
 const loading = ref(true)
 const restored = ref(false)
 const busy = ref(false)
@@ -147,6 +161,7 @@ const heading = computed(() => (name.value.trim() ? name.value : t('editor.new')
 /** Opens the effect in place; a built-in opens read-only. */
 async function open(): Promise<void> {
   loading.value = true
+  stale.value = null
   name.value = id.value === null ? '' : effectName(id.value)
   builtin.value = false
   await migrateDrafts(legacyEffectIds)
@@ -161,12 +176,14 @@ async function open(): Promise<void> {
     }
 
     saved.value = disk
+    known.value = id.value === null ? null : disk
     restored.value = draft !== null && draft !== disk
     source.value = restored.value && draft !== null ? draft : disk
   } catch (e) {
     // An unreadable effect must not leave an empty editor: if a draft is left,
     // that is what is shown, along with what failed.
     problem.value = e
+    known.value = null
     saved.value = draft ?? ''
     source.value = draft ?? ''
     restored.value = draft !== null
@@ -429,8 +446,12 @@ const simNote = computed(() => {
  *
  * The text is read once, up front: what is typed while saving was not saved and
  * must not be marked as such.
+ *
+ * `chosen` is what someone answered about a file that changed: the version to
+ * replace, or `null` to create the effect again. Without it, the version this
+ * screen knows.
  */
-async function install(): Promise<string> {
+async function install(chosen?: string | null): Promise<string> {
   const text = source.value
   const target = name.value.trim()
   if (target === '') throw new Error(t('editor.nameRequired'))
@@ -447,11 +468,15 @@ async function install(): Promise<string> {
     )
   }
 
+  const over = chosen === undefined ? known.value : chosen
+  if (chosen === undefined && over === null && !creating.value) throw UNREAD
+
   const key = userKey(target)
-  const hash = await saveEffectSource(key, text, creating.value)
+  const hash = await saveEffectSource(key, text, over)
   clearDraft(id.value)
   restored.value = false
   saved.value = text
+  known.value = text
   // Carrying the key in the route is what makes reopening this screen read this
   // effect back, and what the preview follows.
   if (id.value !== key) await router.replace({ name: 'editor', params: { id: key } })
@@ -462,6 +487,50 @@ async function install(): Promise<string> {
     throw new Error(entry.error ?? t('editor.savedButBroken'))
   }
   return key
+}
+
+/**
+ * Runs *Save* or *Apply*. When the file is no longer the version named, nothing
+ * was written or started, and what to do with it is asked instead.
+ */
+const onFile = (then: 'save' | 'apply', task: () => Promise<void>) =>
+  act(async () => {
+    const effect = id.value
+    stale.value = null
+    try {
+      await task()
+    } catch (e) {
+      const choice =
+        effect === null ? null : await choiceAfter(e, () => readEffectSource(effect))
+      if (choice === null) throw e
+      stale.value = { choice, then }
+    }
+  })
+
+/** *Load the new version*: what was typed here goes, as someone asked. */
+const loadVersion = () =>
+  act(async () => {
+    const choice = stale.value?.choice
+    if (choice?.kind !== 'changed') return
+    source.value = choice.version
+    saved.value = choice.version
+    known.value = choice.version
+    restored.value = false
+    clearDraft(id.value)
+    stale.value = null
+    // Its settings, once compiled: the file may come from outside Candeo.
+    const entry = (await refreshLibrary()).find((e) => e.id === id.value)
+    savedSpecs.value = entry?.params ?? {}
+    restartPreview()
+  })
+
+/** *Replace it*, or *Create it again*: the text on screen, then what was asked. */
+function keepMine(): void {
+  if (!stale.value) return
+  const { choice, then } = stale.value
+  const version = choice.kind === 'changed' ? choice.version : null
+  known.value = version
+  void (then === 'save' ? save(version) : applyToDevice(version))
 }
 
 /** Runs one action, shows what stopped it, and re-reads the engine either way. */
@@ -484,9 +553,9 @@ async function act(task: () => Promise<void>): Promise<void> {
 }
 
 /** Installs, then shows the saved code in the preview loop. */
-const save = () =>
-  act(async () => {
-    await install()
+const save = (chosen?: string | null) =>
+  onFile('save', async () => {
+    await install(chosen)
     // Same id, new code on disk: nothing the feed watches has changed.
     restartPreview()
   })
@@ -500,11 +569,12 @@ const save = () =>
  * state, and subscribing to the loop being replaced would freeze the simulator
  * without an error.
  */
-const applyToDevice = () =>
-  act(async () => {
+const applyToDevice = (chosen?: string | null) =>
+  onFile('apply', async () => {
     const device = target.value
     if (!device) return
-    const effectId = (unsaved.value ? null : id.value) ?? (await install())
+    const writes = unsaved.value || chosen !== undefined
+    const effectId = (writes ? null : id.value) ?? (await install(chosen))
     // The gallery's rule, through the same helpers: manifest defaults overridden
     // by what is remembered for this device, and the settings bound to a signal.
     // Two rules would light one effect differently depending on the screen it
@@ -514,6 +584,7 @@ const applyToDevice = () =>
       effectId,
       valuesFor(device, effectId, savedSpecs.value),
       bindingsFor(device, effectId, savedSpecs.value),
+      saved.value,
     )
     appliedSource.value = { device: targetKey(device), text: saved.value }
     // Rust has just remembered the applied effect. The gallery reads this shared
@@ -557,8 +628,20 @@ const halt = () =>
 let statusTimer = 0
 /** False once unmounted: opening chains several round trips to Rust. */
 let alive = true
+let unlistenLibrary: UnlistenFn | null = null
 
 onMounted(async () => {
+  // An assistant applied an effect, this one perhaps, from a version this screen
+  // did not start.
+  void onLibraryChanged((change) => {
+    if (change.part === 'applied') appliedSource.value = null
+  })
+    .then((stop) => {
+      if (alive) unlistenLibrary = stop
+      else stop()
+    })
+    .catch(() => null)
+
   void getDefaultLayout().then((l) => {
     fallback.value = l
   })
@@ -573,12 +656,8 @@ onMounted(async () => {
   await refreshStatus()
   if (!alive) return
 
-  // The effect may already run on this device: started in an earlier session,
-  // from the gallery or from the tray. It loaded what is on disk, which is the
-  // saved version unless something was installed since without applying it.
-  if (runsHere.value && deviceKey.value !== null) {
-    appliedSource.value = { device: deviceKey.value, text: saved.value }
-  }
+  // An effect found running is not taken for this version: the engine says
+  // which effect a device runs, and its file may have been replaced since.
   ready.value = true
 
   statusTimer = window.setInterval(() => void refreshStatus(), STATUS_PERIOD)
@@ -586,6 +665,7 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   alive = false
+  unlistenLibrary?.()
   window.clearInterval(statusTimer)
   window.clearTimeout(draftTimer)
 })
@@ -641,7 +721,7 @@ onBeforeUnmount(() => {
         :disabled="busy || loading || applied || (builtin && unsaved)"
         :title="t(applied ? 'editor.appliedOn' : 'editor.applyOn', { device: deviceName })"
         :aria-label="t(applied ? 'editor.appliedOn' : 'editor.applyOn', { device: deviceName })"
-        @click="applyToDevice"
+        @click="applyToDevice()"
       >
         {{ applied ? t('editor.applied') : t('editor.apply') }}
       </button>
@@ -653,7 +733,7 @@ onBeforeUnmount(() => {
         class="solid"
         :disabled="busy || loading"
         :title="t('editor.saveTitle')"
-        @click="save"
+        @click="save()"
       >
         {{ busy ? t('editor.wait') : t('editor.save') }}
       </button>
@@ -668,6 +748,22 @@ onBeforeUnmount(() => {
         <p v-if="restored" class="notice" role="status">
           {{ builtin ? t('editor.draftRestoredBuiltin') : t('editor.draftRestored') }}
           <button class="link" @click="discard">{{ t('editor.discard') }}</button>
+        </p>
+
+        <!-- The text on screen stays until someone chooses. -->
+        <p v-if="stale" class="notice warn" role="alert">
+          {{ stale.choice.kind === 'changed' ? t('editor.fileChanged') : t('editor.fileGone') }}
+          <button
+            v-if="stale.choice.kind === 'changed'"
+            class="link"
+            :disabled="busy"
+            @click="loadVersion"
+          >
+            {{ t('editor.loadVersion') }}
+          </button>
+          <button v-if="!builtin" class="link" :disabled="busy" @click="keepMine">
+            {{ stale.choice.kind === 'changed' ? t('editor.replaceVersion') : t('editor.createAgain') }}
+          </button>
         </p>
 
         <CodeEditor

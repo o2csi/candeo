@@ -85,7 +85,7 @@ function dark(layout: LayoutView | null): readonly Rgb[] {
  * modified in place. A deep `ref` would wrap 132 triplets in as many reactive
  * proxies, thirty times per second.
  */
-function colors(bytes: Uint8Array): Rgb[] {
+export function colors(bytes: ArrayLike<number>): Rgb[] {
   const out = new Array<Rgb>(Math.floor(bytes.length / 3))
   for (let i = 0; i < out.length; i++) {
     out[i] = [bytes[i * 3], bytes[i * 3 + 1], bytes[i * 3 + 2]]

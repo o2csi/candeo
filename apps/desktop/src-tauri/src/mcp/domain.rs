@@ -10,6 +10,7 @@ use candeo_device::Layout;
 use serde_json::{Map, Value};
 use tauri::{AppHandle, Emitter, Manager};
 
+use super::changes::{Candeo, Changed};
 use super::server::{Domain, Host};
 use super::views::{
     self, AutomationsView, CheckView, DevicesView, EffectSourceView, EffectView, EffectsView,
@@ -19,7 +20,7 @@ use crate::failure::Failure;
 use crate::language::Language;
 use crate::runtime::Bindings;
 use crate::storage::{self, EffectKey};
-use crate::{AppState, DeviceRef, LayoutInfo};
+use crate::{activity, runtime, AppState, DeviceRef, LayoutInfo, Scope};
 
 /// Candeo, as the server's host: each read is sent to the main thread, and its
 /// answer back.
@@ -52,15 +53,6 @@ pub(crate) struct AppDomain(AppHandle);
 impl AppDomain {
     fn settings(&self) -> Result<storage::Settings, Failure> {
         storage::store(&self.0)?.read_settings()
-    }
-
-    fn engine(&self) -> Vec<crate::runtime::DeviceEngineStatus> {
-        crate::runtime::engine_status(self.0.clone(), self.0.state::<AppState>()).devices
-    }
-
-    /// Tells the window which part of the library to read again.
-    fn changed(&self, part: &str) {
-        let _ = self.0.emit(super::LIBRARY_CHANGED, part);
     }
 
     fn entry(&self, id: &str) -> Result<storage::EffectEntry, Failure> {
@@ -106,6 +98,74 @@ pub(super) fn saved(entry: storage::EffectEntry, hash: String) -> SavedEffectVie
         hash,
         state: view.state,
         diagnostics: Vec::new(),
+    }
+}
+
+impl Candeo for AppDomain {
+    fn store(&self) -> Result<storage::Store, Failure> {
+        storage::store(&self.0)
+    }
+
+    fn opened(&self, device: DeviceRef) -> Option<&'static Layout> {
+        crate::with_keyboard(&self.0.state::<AppState>(), device, |kb| Ok(kb.layout())).ok()
+    }
+
+    fn engine(&self) -> Vec<runtime::DeviceEngineStatus> {
+        runtime::engine_status(self.0.clone(), self.0.state::<AppState>()).devices
+    }
+
+    fn start(
+        &self,
+        device: DeviceRef,
+        part: Scope,
+        start: runtime::EffectStart,
+    ) -> Result<(), Failure> {
+        runtime::start_on(&self.0, device, part, start)
+    }
+
+    fn end_rules(&self, device: DeviceRef) {
+        crate::automations::dismiss(&self.0, device);
+    }
+
+    fn go_dark(&self, device: DeviceRef, part: Scope, interrupted: bool) -> Result<(), Failure> {
+        runtime::go_dark(&self.0, device, part, interrupted)
+    }
+
+    fn stop_everywhere(&self, effect: &str) -> Vec<DeviceRef> {
+        self.0.state::<AppState>().engine.stop_everywhere(effect)
+    }
+
+    fn reveal(&self) -> Result<(), Failure> {
+        crate::single_instance::reveal(&self.0).map_err(Failure::unexpected)
+    }
+
+    fn changed(&self, what: Changed<'_>) {
+        let (part, effect) = match what {
+            Changed::Effects => ("effects", None),
+            Changed::Presets => ("presets", None),
+            Changed::Applied => ("applied", None),
+            Changed::Deleted(id) => ("deleted", Some(id)),
+            // Settings follows this one, as it follows who is connected.
+            Changed::Asking => {
+                let _ = self.0.emit(super::CHANGED, ());
+                return;
+            }
+        };
+        let change = super::LibraryChange { part, effect };
+        let _ = self.0.emit(super::LIBRARY_CHANGED, change);
+        if matches!(what, Changed::Applied | Changed::Deleted(_)) {
+            crate::tray::notify_state_changed(&self.0);
+        }
+    }
+
+    fn record(
+        &self,
+        device: DeviceRef,
+        region: Option<&str>,
+        change: activity::Change,
+        cause: activity::Cause,
+    ) {
+        activity::record(&self.0, device, region, change, cause);
     }
 }
 
@@ -178,7 +238,7 @@ impl Domain for AppDomain {
         // waited for it, and nothing here lights up.
         let added = storage::store(&self.0)?.add_effect(name, source);
         // In the library as soon as its file is, whatever compiling says.
-        self.changed("effects");
+        self.changed(Changed::Effects);
         let (entry, hash) = added?;
         Ok(saved(entry, hash))
     }
@@ -193,13 +253,13 @@ impl Domain for AppDomain {
         let manifest = self.entry(effect)?.manifest;
         let values = super::authoring::settings_of(&manifest, values, &bindings)?;
         crate::presets::save_preset(self.0.clone(), effect.into(), name.into(), values, bindings)?;
-        self.changed("presets");
+        self.changed(Changed::Presets);
         self.presets(Some(effect))
     }
 
     fn rename_preset(&self, effect: &str, from: &str, to: &str) -> Result<PresetsView, Failure> {
         crate::presets::rename_preset(self.0.clone(), effect.into(), from.into(), to.into())?;
-        self.changed("presets");
+        self.changed(Changed::Presets);
         self.presets(Some(effect))
     }
 }

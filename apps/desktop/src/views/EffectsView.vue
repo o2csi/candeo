@@ -2840,10 +2840,20 @@ onMounted(async () => {
       else stop()
     })
     .catch(() => null)
-  // An effect an assistant saved shows without a refresh.
-  void onLibraryChanged((part) => {
-    if (part !== 'effects') return
-    void readLibrary(relistLibrary).catch((e: unknown) => (listError.value = e))
+  // What an assistant saved, replaced or deleted shows without a refresh.
+  void onLibraryChanged((change) => {
+    if (change.part === 'deleted') {
+      if (chosenEffect.value === change.effect) chosenEffect.value = null
+      if (pendingRemoval.value === change.effect) pendingRemoval.value = null
+    } else if (change.part !== 'effects') return
+    const versionOf = () => library.value.find((e) => e.id === selectedEffect.value?.id)?.hash
+    const before = versionOf()
+    void readLibrary(relistLibrary)
+      .then(() => {
+        // Same effect, new code: nothing the preview watches has changed.
+        if (before !== undefined && versionOf() !== before) restartPreview()
+      })
+      .catch((e: unknown) => (listError.value = e))
   })
     .then((stop) => {
       if (alive) unlistenLibrary = stop
