@@ -166,14 +166,14 @@ nothing has that name, `replace` changes nothing to the call.
 | `apply_effect` | `device`, `region?`, `effect`; `preset?`, or `params?` and `bindings?` | applies an effect to a device that is open, or to a region of a split one, as *Apply* does: remembered, and ending a rule that interrupts the device. Without settings, those kept for the effect there. Answers with the device as `list_devices` gives it |
 | `stop_effect` | `device`, `region?` | stops what is applied there, as *Stop* does; layers stay. Answers with the device |
 | `save_effect`, `save_preset` | with `replace` | replaces one of your effects, or a preset. What runs an effect goes on with the version it started |
-| `delete_effect` | `id` | deletes one of your effects, with its presets, saved layers and settings: `{ "deleted": "user:Rain" }`. Rules that name it stay |
+| `delete_effect` | `id` | deletes one of your effects, with its presets, its layers, saved or in use, and its settings: `{ "deleted": "user:Rain" }`. Rules that name it stay |
 | `delete_preset` | `effect`, `name` | deletes a preset: the effect's presets left |
 
 **Candeo asks you, in its own window.** It comes forward and says which assistant
 asks, what will change and what else does: the effect replaced, the rule that
-ends, where an effect is used, what is deleted with it. An effect to apply or to
-replace plays on a drawing of the device. *Refuse*, Escape, or two minutes
-without an answer: nothing is done.
+ends, where an effect is used, what is deleted with it. What an effect will look
+like plays on a drawing of the device, or of one it suits when the change names
+none. *Refuse*, Escape, or two minutes without an answer: nothing is done.
 
 - **Without asking.** *Do not ask again to apply or stop an effect*, in the
   dialog, or *Ask before an assistant applies or stops an effect*, in **Settings ›
@@ -182,9 +182,10 @@ without an answer: nothing is done.
   when the assistant asked for them. One request at a time: another meanwhile is
   refused with `mcpConfirmationPending`.
 - **What is done is what you were shown.** When it changed before you answered,
-  the call is refused with `mcpChangedMeanwhile`.
+  the call is refused with `mcpChangedMeanwhile`. What *runs* on the device may
+  have changed: you agreed to what is applied there, and that is what happens.
 - **Nothing to change, nothing to ask**: the same source, the same settings, or a
-  device where nothing is applied.
+  device where nothing is left to stop.
 
 | Code | What happened |
 |---|---|

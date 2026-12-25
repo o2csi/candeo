@@ -180,7 +180,7 @@ impl Place {
         self.asking.changed();
     }
 
-    /// Waits for the answer: `Ok` for an agreement, with whether to ask again.
+    /// Waits for the answer: `Ok` for an agreement, true to stop asking from now on.
     /// `beating` goes on meanwhile, and never holds the rest back.
     pub(crate) async fn agreed(
         &mut self,

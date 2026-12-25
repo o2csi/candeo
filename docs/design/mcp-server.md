@@ -685,7 +685,8 @@ All are read-only and idempotent.
   after its own deletion.
 - **The editor finds out when saving.** It names the version of the file it read;
   one that holds something else is not written over, nor started, and the editor
-  offers to load it or to replace it ([`commands.md`](../api/commands.md)).
+  offers to load it or to replace it. A draft names the version it was written
+  over ([`commands.md`](../api/commands.md)).
 - **What is added lights nothing.** An effect gone from the folder may still be
   applied, in a layer or in a rule, and its name taken again would start the new
   source: `save_effect` refuses that name (`effectNameInUse`). It compiles

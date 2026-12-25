@@ -93,7 +93,14 @@ import { useDevice } from '../composables/useDevice'
 import { useLayouts } from '../composables/layouts'
 import { isSplit, regionStatus } from '../composables/regions'
 import { useSettings } from '../composables/useSettings'
-import { clearDraft, migrateDrafts, moveDraft, readDraft, writeDraft } from '../editor/draft'
+import {
+  clearDraft,
+  migrateDrafts,
+  moveDraft,
+  readDraft,
+  readDraftOver,
+  writeDraft,
+} from '../editor/draft'
 
 import { choiceAfter, UNREAD, type FileChoice } from '../editor/fileVersion'
 import { refreshLibrary } from '../editor/library'
@@ -179,8 +186,11 @@ async function open(): Promise<void> {
     }
 
     saved.value = disk
-    known.value = id.value === null ? null : disk
     restored.value = draft !== null && draft !== disk
+    // A draft replaces the version it was written over, which the file may no
+    // longer hold.
+    const over = id.value !== null && restored.value ? readDraftOver(id.value) : null
+    known.value = id.value === null ? null : (over ?? disk)
     source.value = restored.value && draft !== null ? draft : disk
   } catch (e) {
     // An unreadable effect must not leave an empty editor: if a draft is left,
@@ -198,6 +208,8 @@ async function open(): Promise<void> {
 /** Takes the saved version back and throws the draft away. */
 function discard(): void {
   source.value = saved.value
+  // The text read when opening: a file that could not be read stays unknown.
+  if (known.value !== null) known.value = saved.value
   restored.value = false
   clearDraft(id.value)
 }
@@ -264,7 +276,7 @@ watch(source, (value) => {
   window.clearTimeout(draftTimer)
   draftTimer = window.setTimeout(() => {
     if (value === saved.value) clearDraft(id.value)
-    else writeDraft(id.value, value)
+    else writeDraft(id.value, value, known.value)
   }, DRAFT_DELAY)
 })
 

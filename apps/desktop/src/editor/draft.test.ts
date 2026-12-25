@@ -63,6 +63,22 @@ describe('drafts', () => {
     expect(d.readDraft('Wave')).toBe('moved')
   })
 
+  it('says which version of the file a draft was written over', async () => {
+    const d = await drafts()
+
+    d.writeDraft('Rain', 'mine', 'version one')
+    expect(d.readDraftOver('Rain')).toBe('version one')
+    d.moveDraft('Rain', 'Storm')
+    expect([d.readDraftOver('Rain'), d.readDraftOver('Storm')]).toEqual([null, 'version one'])
+
+    // Written again without one, or thrown away: the earlier version goes.
+    d.writeDraft('Storm', 'mine')
+    expect(d.readDraftOver('Storm')).toBeNull()
+    d.writeDraft('Storm', 'mine', 'version two')
+    d.clearDraft('Storm')
+    expect(d.readDraftOver('Storm')).toBeNull()
+  })
+
   it('moves drafts of former ids once, and again after a failure', async () => {
     const d = await drafts()
     d.writeDraft('onde-radiale', 'draft')
