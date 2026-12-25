@@ -66,6 +66,7 @@ const problem = ref<string | null>(null)
 /** The game just connected, which reads its file when it starts. */
 const restart = ref<string | null>(null)
 let unlisten: UnlistenFn | null = null
+let gone = false
 
 /** What *while playing* can light: the devices Candeo controls. */
 const controlled = computed(() => devices.value.filter((d) => d.state === 'adopted'))
@@ -248,9 +249,16 @@ watch(
 
 onMounted(async () => {
   await load()
-  unlisten = await onSignalsChanged(() => void readSignals())
+  if (gone) return
+  const stop = await onSignalsChanged(() => void readSignals())
+  // Left while it was subscribing: nobody would unsubscribe.
+  if (gone) return stop()
+  unlisten = stop
 })
-onBeforeUnmount(() => unlisten?.())
+onBeforeUnmount(() => {
+  gone = true
+  unlisten?.()
+})
 </script>
 
 <template>

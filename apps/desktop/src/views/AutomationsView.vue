@@ -113,6 +113,7 @@ const advancedChosen = reactive<Record<string, boolean>>({})
 
 let unlisten: UnlistenFn | null = null
 let unlistenSignals: UnlistenFn | null = null
+let gone = false
 
 /**
  * What the signals add to the tab: suggestions and a warning. Neither is needed
@@ -156,13 +157,20 @@ async function load(): Promise<void> {
 onMounted(async () => {
   await Promise.all([load(), loadSignals()])
   // The tray pauses automations too: what this screen shows follows.
-  unlisten = await onStateChanged(() => void Promise.all([load(), loadSignals()])).catch(
+  if (gone) return
+  const stop = await onStateChanged(() => void Promise.all([load(), loadSignals()])).catch(
     () => null,
   )
-  unlistenSignals = await onSignalsChanged(() => void loadSignals()).catch(() => null)
+  // Left while it was subscribing: nobody would unsubscribe.
+  if (gone) return stop?.()
+  unlisten = stop
+  const stopSignals = await onSignalsChanged(() => void loadSignals()).catch(() => null)
+  if (gone) return stopSignals?.()
+  unlistenSignals = stopSignals
 })
 
 onBeforeUnmount(() => {
+  gone = true
   unlisten?.()
   unlistenSignals?.()
 })
