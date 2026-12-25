@@ -79,6 +79,23 @@ describe('drafts', () => {
     expect(d.readDraftOver('Storm')).toBeNull()
   })
 
+  it('leaves no version beside a text it was not written with', async () => {
+    const { store, ...d } = await drafts()
+    d.writeDraft('Rain', 'mine', 'version one')
+    // The storage is full from now on: one more write passes, or none.
+    const write = store.setItem
+    for (const passing of [0, 1]) {
+      let left = passing
+      store.setItem = (k, v) => {
+        if (left-- <= 0) throw new DOMException('full', 'QuotaExceededError')
+        write(k, v)
+      }
+      d.writeDraft('Rain', 'newer', 'version two')
+      expect(d.readDraft('Rain')).toBe(passing === 0 ? 'mine' : 'newer')
+      expect(d.readDraftOver('Rain')).toBeNull()
+    }
+  })
+
   it('moves drafts of former ids once, and again after a failure', async () => {
     const d = await drafts()
     d.writeDraft('onde-radiale', 'draft')

@@ -59,9 +59,12 @@ export function readDraftOver(id: string): string | null {
 
 export function writeDraft(id: string | null, source: string, over: string | null = null): void {
   try {
-    if (over === null) localStorage.removeItem(OVER + (id ?? ''))
-    else localStorage.setItem(OVER + (id ?? ''), over)
+    // The version goes first and comes back last: a write refused halfway, on a
+    // full storage, leaves a draft of an unknown version, which is asked about,
+    // never one beside the version of another text.
+    localStorage.removeItem(OVER + (id ?? ''))
     localStorage.setItem(key(id), source)
+    if (over !== null) localStorage.setItem(OVER + (id ?? ''), over)
   } catch {
     // Without storage, the editor works — it simply no longer catches
     // mistakes.
