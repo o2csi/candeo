@@ -135,6 +135,8 @@ const known = ref<string | null>(null)
  * found out, which goes on once someone chose.
  */
 const stale = ref<{ choice: FileChoice; then: 'save' | 'apply' } | null>(null)
+/** The file is known to be gone: nothing to preview until it is created again. */
+const gone = ref(false)
 const loading = ref(true)
 const restored = ref(false)
 const busy = ref(false)
@@ -162,6 +164,7 @@ const heading = computed(() => (name.value.trim() ? name.value : t('editor.new')
 async function open(): Promise<void> {
   loading.value = true
   stale.value = null
+  gone.value = false
   name.value = id.value === null ? '' : effectName(id.value)
   builtin.value = false
   await migrateDrafts(legacyEffectIds)
@@ -397,8 +400,9 @@ const { frame, restartPreview } = useSimulatorFeed({
   showsDevice: () => showsDevice.value,
   focus: () => region.value?.positions ?? null,
   deviceLoop: () => deviceLoop.value,
-  // A new effect has no file to preview until its first save.
-  previewed: () => (ready.value ? id.value : null),
+  // A new effect has no file to preview until its first save, nor has one whose
+  // file is gone until it is created again.
+  previewed: () => (ready.value && !gone.value ? id.value : null),
   params: () => valuesFor(target.value, id.value ?? '', savedSpecs.value),
   bindings: () => bindingsFor(target.value, id.value ?? '', savedSpecs.value),
   onError: (e) => {
@@ -430,7 +434,7 @@ const simNote = computed(() => {
   const p = report.value.preview
   if (p?.running === true && p.effectId === id.value) return t('editor.simPreview')
   if (previewError.value !== null) return t('editor.simStopped')
-  return id.value === null ? t('editor.simNone') : t('editor.simStarting')
+  return id.value === null || gone.value ? t('editor.simNone') : t('editor.simStarting')
 })
 
 // ---------------------------------------------------------------- actions
@@ -477,6 +481,7 @@ async function install(chosen?: string | null): Promise<string> {
   restored.value = false
   saved.value = text
   known.value = text
+  gone.value = false
   // Carrying the key in the route is what makes reopening this screen read this
   // effect back, and what the preview follows.
   if (id.value !== key) await router.replace({ name: 'editor', params: { id: key } })
@@ -503,6 +508,7 @@ const onFile = (then: 'save' | 'apply', task: () => Promise<void>) =>
       const choice =
         effect === null ? null : await choiceAfter(e, () => readEffectSource(effect))
       if (choice === null) throw e
+      gone.value = choice.kind === 'gone'
       stale.value = { choice, then }
     }
   })
@@ -515,6 +521,7 @@ const loadVersion = () =>
     source.value = choice.version
     saved.value = choice.version
     known.value = choice.version
+    gone.value = false
     restored.value = false
     clearDraft(id.value)
     stale.value = null
@@ -635,6 +642,7 @@ onMounted(async () => {
   // did not start.
   void onLibraryChanged((change) => {
     if (change.part === 'applied') appliedSource.value = null
+    if (change.part === 'deleted' && change.effect === id.value) gone.value = true
   })
     .then((stop) => {
       if (alive) unlistenLibrary = stop
