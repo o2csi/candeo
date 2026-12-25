@@ -9,6 +9,7 @@ vi.mock('@tauri-apps/api/event', () => ({ listen }))
 import {
   listActivity,
   onActivityChanged,
+  onMcpRequestChanged,
   rememberDimming,
   rememberEffectBindings,
   rememberEffectParams,
@@ -25,6 +26,7 @@ const device = { vid: 0x187c, pid: 0x0550 }
 const lid = { ...device, region: 'lid' }
 
 beforeEach(() => {
+  listen.mockReset()
   invoke.mockReset()
   invoke.mockResolvedValue(undefined)
 })
@@ -43,6 +45,18 @@ describe('the recent changes', () => {
     const [event, handler] = listen.mock.calls[0]
     // The name `activity.rs` emits.
     expect(event).toBe('candeo://activity-changed')
+    handler()
+    expect(heard).toHaveBeenCalledOnce()
+  })
+})
+
+describe("an assistant's request", () => {
+  it('calls back when Rust says one shows or ends', async () => {
+    const heard = vi.fn()
+    await onMcpRequestChanged(heard)
+    const [event, handler] = listen.mock.calls[0]
+    // The name `mcp/request.rs` emits.
+    expect(event).toBe('candeo://mcp-request')
     handler()
     expect(heard).toHaveBeenCalledOnce()
   })

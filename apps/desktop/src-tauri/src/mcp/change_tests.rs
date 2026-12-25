@@ -305,6 +305,16 @@ fn started(f: &Fixture) -> Vec<(Value, crate::runtime::Bindings)> {
         .collect()
 }
 
+/// The keyboard, as the bench's library of devices says it.
+fn keyboard_view() -> Value {
+    json!({
+        "device": KEYBOARD, "name": "DeathStalker V2 Pro", "present": true,
+        "state": "adopted", "open": true, "unverified": false, "firmware": "v1.5",
+        "lights": "keys", "lightCount": 106, "capabilities": ["matrix", "geometry"],
+        "split": false, "regions": [], "reachingKeyboard": false,
+    })
+}
+
 fn asks_first(f: &Fixture) -> bool {
     !f.settings().mcp.lighting_without_asking
 }
@@ -321,10 +331,12 @@ async fn each_change_waits_for_the_window_then_is_made_once() {
         let bench = Bench::new().await;
         if tool == "delete_preset" {
             // Another one, which stays.
-            bench.f.change(|s| {
-                s.save_preset("user:Glow", "Loud", Default::default(), Default::default())
-                    .unwrap();
+            let calm = json!({ "effect": "user:Glow", "name": "Calm", "values": {} });
+            let loud = json!({
+                "effect": "user:Glow", "name": "Loud",
+                "values": { "speed": 90 }, "bindings": { "word": "signal:door" },
             });
+            patch(&bench.f, json!({ "presets": [calm, loud] }));
         }
         let before = bench.state();
         let (calling, request) = bench.ask(tool, arguments).await;
@@ -337,14 +349,12 @@ async fn each_change_waits_for_the_window_then_is_made_once() {
         let f = &bench.f;
         match tool {
             "apply_effect" => {
-                assert_eq!(result["device"], json!(KEYBOARD));
-                assert_eq!(result["name"], "DeathStalker V2 Pro");
+                assert_eq!(result, keyboard_view());
                 assert_eq!(started(f).len(), 1);
                 assert_eq!(started(f)[0].0, json!({ "speed": 5, "word": "calm" }));
             }
             "stop_effect" => {
-                assert_eq!(result["device"], json!(KEYBOARD));
-                assert_eq!(result["name"], "DeathStalker V2 Pro");
+                assert_eq!(result, keyboard_view());
                 let dark = Told::Dark(KEYBOARD, None, false);
                 assert_eq!(lights(f).iter().filter(|t| **t == dark).count(), 1);
                 assert_eq!(f.settings().active_effect(0x1532, 0x0292), None);
@@ -371,7 +381,10 @@ async fn each_change_waits_for_the_window_then_is_made_once() {
             }
             "delete_preset" => {
                 assert_eq!(result["presets"].as_array().unwrap().len(), 1);
-                assert_eq!(result["presets"][0]["name"], "Loud");
+                let left = &result["presets"][0];
+                assert_eq!(left["name"], "Loud");
+                assert_eq!(left["values"], json!({ "speed": 90 }));
+                assert_eq!(left["bindings"], json!({ "word": "signal:door" }));
                 assert_eq!(f.settings().presets.len(), 1);
                 assert_eq!(f.settings().presets[0].name, "Loud");
             }
@@ -711,8 +724,15 @@ async fn a_change_queued_when_mcp_goes_off_is_not_made() {
 /// Being prepared, too: nothing shows once MCP is back on.
 #[tokio::test]
 async fn a_change_being_prepared_when_mcp_goes_off_asks_nothing() {
-    for (tool, arguments) in six() {
+    let six = six();
+    let [apply, stop, ..] = six.clone();
+    let calls = six.map(|(t, a)| (t, a, true)).into_iter();
+    let unasked = [apply, stop].map(|(t, a)| (t, a, false));
+    for (tool, arguments, asks) in calls.chain(unasked) {
         let bench = Bench::new().await;
+        if !asks {
+            without_asking(&bench.f);
+        }
         let before = bench.state();
         bench.f.let_through(0);
         bench.start(tool, arguments);
@@ -721,7 +741,7 @@ async fn a_change_being_prepared_when_mcp_goes_off_asks_nothing() {
         bench.f.let_through(100);
         tokio::time::sleep(Duration::from_millis(100)).await;
         assert_eq!(bench.f.asking.shown(), None, "{tool}");
-        assert_eq!(bench.state(), before, "{tool}");
+        assert_eq!(bench.state(), before, "{tool}, asks: {asks}");
     }
 }
 
@@ -735,8 +755,13 @@ async fn asking_turned_off_covers_applying_and_stopping_alone() {
         let f = &bench.f;
         match tool {
             "apply_effect" => {
+                patch(f, json!({ "activeEffects": [] }));
+                f.lights(KEYBOARD, None, None);
                 succeeded(&bench.done(tool, arguments).await);
                 assert_eq!(started(f)[0].0["speed"], 5);
+                let applied = f.settings();
+                let applied = applied.active_effect(0x1532, 0x0292);
+                assert_eq!(applied, Some("user:Glow"));
                 let kept = f.settings();
                 let kept = kept.effect_params(0x1532, 0x0292, "user:Glow").unwrap();
                 assert_eq!(json!(kept), json!({ "speed": 5 }));
@@ -1017,8 +1042,7 @@ async fn another_case_names_what_exists() {
     let (calling, _) = bench.ask("save_effect", replaced).await;
     bench.answer(YES);
     assert_eq!(succeeded(&ended(calling).await)["id"], "user:Glow");
-    let files: Vec<String> = bench.state().files.into_iter().map(|(n, _)| n).collect();
-    assert_eq!(files, ["Glow.ts"]);
+    assert_eq!(bench.state().files, [("Glow.ts".to_owned(), glow())]);
     let preset = json!({
         "effect": "user:Glow", "name": "CALM", "values": { "speed": 1 }, "replace": true,
     });
@@ -1135,13 +1159,24 @@ async fn what_starts_is_the_preset_what_is_given_or_what_was_kept() {
             json!({ "word": "signal:door" }),
             json!({ "speed": 5 }),
         ),
-        (json!({}), 30, nothing.clone(), json!({ "speed": 30 })),
+        (
+            json!({}),
+            30,
+            json!({ "word": "signal:old" }),
+            json!({ "speed": 30 }),
+        ),
         // Empty maps are given ones: the defaults, not what was kept.
         (json!({ "params": {} }), 60, nothing.clone(), Value::Null),
         (json!({ "bindings": {} }), 60, nothing.clone(), Value::Null),
     ] {
         let bench = Bench::new().await;
-        patch(&bench.f, json!({ "presets": bound }));
+        patch(
+            &bench.f,
+            json!({ "presets": bound, "effectParams": [{
+                "vid": 0x1532, "pid": 0x0292, "effect": "user:Glow",
+                "values": { "speed": 30 }, "bindings": { "word": "signal:old" },
+            }] }),
+        );
         let (calling, request) = bench.ask("apply_effect", apply(arguments.clone())).await;
         let red = request["drawing"]["frames"][0]
             .as_array()
@@ -1429,6 +1464,21 @@ async fn a_deletion_says_where_the_effect_is_used_and_what_goes_with_it() {
     assert_eq!(change["uses"], json!([]));
     assert_eq!(change["presets"], json!([]));
     assert_eq!(change["keptSettings"], false);
+
+    // Used nowhere, and settings are kept for it.
+    let bench = Bench::new().await;
+    bench.f.library().add_effect("Alone", GLOW).unwrap();
+    patch(
+        &bench.f,
+        json!({ "effectParams": [{
+            "vid": 0x1532, "pid": 0x0292, "effect": "user:Alone", "values": { "speed": 1 },
+        }] }),
+    );
+    let (_calling, request) = bench
+        .ask("delete_effect", json!({ "id": "user:Alone" }))
+        .await;
+    assert_eq!(request["change"]["uses"], json!([]));
+    assert_eq!(request["change"]["keptSettings"], true);
 }
 
 #[tokio::test]
@@ -1444,6 +1494,22 @@ async fn an_assistant_s_change_is_told_as_its_own() {
         KEYBOARD,
         None,
         Change::Deleted {
+            effect: "user:Glow".into(),
+        },
+        Cause::Assistant {
+            name: "test-assistant".into(),
+        },
+    );
+    assert!(lights(&bench.f).contains(&line));
+
+    let bench = Bench::new().await;
+    let (calling, _) = bench.ask("apply_effect", apply(json!({}))).await;
+    bench.answer(YES);
+    succeeded(&ended(calling).await);
+    let line = Told::Line(
+        KEYBOARD,
+        None,
+        Change::Effect {
             effect: "user:Glow".into(),
         },
         Cause::Assistant {
@@ -1827,17 +1893,21 @@ async fn what_cannot_be_read_stops_nothing() {
         assert!(bench.f.engine()[0].status.interruption.is_some(), "{tool}");
     }
     // The effect's file, a folder in its place.
-    let bench = Bench::new().await;
-    let (calling, _) = bench
-        .ask("delete_effect", json!({ "id": "user:Glow" }))
-        .await;
-    let file = bench.f.folder.path().join("effects/Glow.ts");
-    std::fs::remove_file(&file).unwrap();
-    std::fs::create_dir(&file).unwrap();
-    let before = bench.state();
-    bench.answer(YES);
-    assert_eq!(ended(calling).await.is_error, Some(true));
-    assert_eq!(bench.state(), before);
+    for (tool, arguments) in six() {
+        if !["save_effect", "delete_effect"].contains(&tool) {
+            continue;
+        }
+        let bench = Bench::new().await;
+        let (calling, _) = bench.ask(tool, arguments).await;
+        let file = bench.f.folder.path().join("effects/Glow.ts");
+        std::fs::remove_file(&file).unwrap();
+        std::fs::create_dir(&file).unwrap();
+        let before = bench.state();
+        bench.answer(YES);
+        // Refused before the writing, which would fail on a folder too.
+        assert_eq!(code(calling).await, "mcpChangedMeanwhile", "{tool}");
+        assert_eq!(bench.state(), before, "{tool}");
+    }
 }
 
 /// An effect's own text may hold what it read: none is told, whatever failed.

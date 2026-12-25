@@ -2726,11 +2726,13 @@ mod tests {
         let (_folder, store, open, closed) = opened_while(|store| {
             let mut settings = store.read_settings().unwrap();
             settings.mcp.enabled = true;
+            settings.mcp.lighting_without_asking = true;
             store.write_settings(&settings).unwrap();
         });
         assert_eq!((open, closed), (1, 0));
         let settings = store.read_settings().unwrap();
         assert!(settings.mcp.enabled);
+        assert!(settings.mcp.lighting_without_asking);
         let of = |serial| settings.device_state(FIRST.vid, FIRST.pid, Some(serial));
         assert_eq!(of("XY01"), DeviceState::Adopted);
         assert_ne!(
