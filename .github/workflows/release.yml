@@ -303,6 +303,10 @@ jobs:
   store:
     needs: [prepare, windows, publish]
     if: vars.STORE_PRODUCT_ID != ''
+    # Shared with store-listing.yml: the Store holds one draft at a time.
+    concurrency:
+      group: candeo-store
+      cancel-in-progress: false
     runs-on: windows-latest
     permissions:
       contents: read
@@ -335,21 +339,18 @@ jobs:
           # Uploaded as a draft first: `publish` rebuilds the draft from the last
           # published submission, so the listing can only be written after it.
           msstore publish "msix/Candeo_${VERSION}_x64.msix" --appId "$PRODUCT_ID" --noCommit
-          msstore submission get "$PRODUCT_ID" > "$RUNNER_TEMP/submission.json"
 
           # What's new is gathered from the lines added to packaging/store/news/
           # since the previous release. With none, Store users would be told
           # nothing: the draft waits for someone to write it instead.
           status=0
-          node packaging/store/listing.mjs "$VERSION" "$RUNNER_TEMP/submission.json" \
-            > "$RUNNER_TEMP/updated.json" || status=$?
+          node packaging/store/submit-listing.mjs --release "$VERSION" || status=$?
           if [ "$status" -eq 3 ]; then
             echo "::warning::No line added to packaging/store/news/ since the previous release. The package is uploaded and the submission waits in Partner Center as a draft: write its What's new there, then submit it."
             exit 0
           fi
           [ "$status" -eq 0 ] || exit "$status"
 
-          msstore submission update "$PRODUCT_ID" "$(cat "$RUNNER_TEMP/updated.json")"
           msstore submission publish "$PRODUCT_ID"
           echo "Submitted $VERSION to the Store for certification." >> "$GITHUB_STEP_SUMMARY"
           # What only a maintainer can do: the Store gives its signed package to a
