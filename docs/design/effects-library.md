@@ -162,7 +162,7 @@ translated, and English is the reference language of the interface.
 | Not recorded, no file with that name | copy it, record its hash |
 | Not recorded, a file with that name exists | leave the file; record it as not ours |
 | Recorded, file unchanged, shipped version changed | overwrite it **silently**, record the new hash |
-| Recorded, file already this version's (an update cut short) | record the new hash |
+| Recorded, file already this version's (an update cut short, or the same change made by hand) | record the new hash: nothing differs any more, and updates go on |
 | Recorded, file modified | leave it |
 | Recorded, file missing (deleted or renamed) | leave it; never copied again |
 | Recorded, no longer shipped by this version | forget the record; the file becomes the user's |
