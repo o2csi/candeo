@@ -1260,8 +1260,12 @@ mod tests {
             .unwrap();
         let name = breathing.name.as_ref().unwrap();
         assert_eq!(name.get("fr"), "Respiration");
+        let partial = Text::Many(std::collections::BTreeMap::from([
+            ("en".into(), "Breathing".into()),
+            ("fr".into(), "Respiration".into()),
+        ]));
         assert_eq!(
-            name.get("de"),
+            partial.get("de"),
             "Breathing",
             "English where a language is missing"
         );
@@ -1293,6 +1297,45 @@ mod tests {
             .collect();
         files.sort();
         files
+    }
+
+    /// Every text a definition of this repository gives by language is given in
+    /// each language of the interface: a name in one language alone stays a
+    /// plain string.
+    #[test]
+    fn a_text_given_by_language_has_every_one_of_the_interface() {
+        fn check(at: &str, value: &serde_json::Value, found: &mut usize) {
+            match value {
+                serde_json::Value::Object(fields) => {
+                    if fields.contains_key("en") {
+                        *found += 1;
+                        for language in ["en", "fr", "es", "de", "pt", "zh", "ja"] {
+                            assert!(
+                                fields
+                                    .get(language)
+                                    .and_then(|t| t.as_str())
+                                    .is_some_and(|t| !t.is_empty()),
+                                "{at}: no {language} in {value}"
+                            );
+                        }
+                    }
+                    for field in fields.values() {
+                        check(at, field, found);
+                    }
+                }
+                serde_json::Value::Array(items) => {
+                    for item in items {
+                        check(at, item, found);
+                    }
+                }
+                _ => {}
+            }
+        }
+        let mut found = 0;
+        for (name, json) in BUILTIN.iter().chain(UNVERIFIED) {
+            check(name, &serde_json::from_str(json).unwrap(), &mut found);
+        }
+        assert!(found >= 50, "{found} texts by language");
     }
 
     /// Every unverified definition in the folder is embedded, and loads: the
@@ -1737,7 +1780,7 @@ mod tests {
         let lid = r5.region("lid").unwrap();
         assert_eq!(lid.name.get("fr"), "Capot");
         assert_eq!(
-            lid.name.get("de"),
+            lid.name.get("it"),
             "Lid",
             "English where a language is missing"
         );

@@ -1,4 +1,4 @@
-// TypeScript 5.9.3 (Monaco 0.57.0), transpileModule for ES2020, before #381. Source SHA-256: 4ba13a17cf284fd0eba21c166dae228b8d11658f935b67b20595f9b168bcdf04
+// TypeScript 6.0.3, transpileModule for ES2020, which gives the output of 5.9.3 (Monaco 0.57.0) byte for byte on the sources of before #381. Source SHA-256: 84e4757e943bfb88e593d9fc367a5f85e625c0760a51da529239e6652fee1309
 // Ripples — a ring spreads from every key pressed and fades as it widens.
 //
 // It reads key presses (`inputs: ['keys']`), which Candeo captures only while an
@@ -15,16 +15,37 @@ export default defineEffect({
     description: {
         en: 'A ring spreads from every key you press and fades as it widens',
         fr: "Un anneau part de chaque touche pressée et s'efface en grandissant",
+        es: 'Un anillo sale de cada tecla que pulsas y se desvanece al crecer',
+        de: 'Von jeder gedrückten Taste breitet sich ein Ring aus und verblasst dabei',
+        pt: 'Um anel sai de cada tecla pressionada e some ao crescer',
+        zh: '每个按下的按键都会扩散出一道光环并逐渐消失',
+        ja: '押したキーから輪が広がり、薄れて消える',
     },
     kinds: 'all',
     requires: ['geometry'],
     inputs: ['keys'],
     params: {
-        color: { kind: 'color', label: { en: 'Ring', fr: 'Anneau' }, default: RING },
-        background: { kind: 'color', label: { en: 'Background', fr: 'Fond' }, default: BACKGROUND },
+        color: {
+            kind: 'color',
+            label: { en: 'Ring', fr: 'Anneau', es: 'Anillo', de: 'Ring', pt: 'Anel', zh: '光环', ja: 'リング' },
+            default: RING,
+        },
+        background: {
+            kind: 'color',
+            label: { en: 'Background', fr: 'Fond', es: 'Fondo', de: 'Hintergrund', pt: 'Fundo', zh: '背景', ja: '背景' },
+            default: BACKGROUND,
+        },
         speed: {
             kind: 'number',
-            label: { en: 'Speed (keys per second)', fr: 'Vitesse (touches par seconde)' },
+            label: {
+                en: 'Speed (keys per second)',
+                fr: 'Vitesse (touches par seconde)',
+                es: 'Velocidad (teclas por segundo)',
+                de: 'Geschwindigkeit (Tasten pro Sekunde)',
+                pt: 'Velocidade (teclas por segundo)',
+                zh: '速度（按键/秒）',
+                ja: '速さ（キー/秒）',
+            },
             min: 2,
             max: 40,
             step: 1,
@@ -32,7 +53,15 @@ export default defineEffect({
         },
         width: {
             kind: 'number',
-            label: { en: 'Ring width (keys)', fr: 'Épaisseur (touches)' },
+            label: {
+                en: 'Ring width (keys)',
+                fr: 'Épaisseur (touches)',
+                es: 'Grosor del anillo (teclas)',
+                de: 'Breite des Rings (Tasten)',
+                pt: 'Largura do anel (teclas)',
+                zh: '光环宽度（按键）',
+                ja: '輪の幅（キー）',
+            },
             min: 0.5,
             max: 4,
             step: 0.5,
@@ -40,7 +69,15 @@ export default defineEffect({
         },
         lifetime: {
             kind: 'number',
-            label: { en: 'Lifetime (s)', fr: 'Durée (s)' },
+            label: {
+                en: 'Lifetime (s)',
+                fr: 'Durée (s)',
+                es: 'Duración (s)',
+                de: 'Lebensdauer (s)',
+                pt: 'Duração (s)',
+                zh: '持续时间（秒）',
+                ja: '持続時間（秒）',
+            },
             min: 0.3,
             max: 5,
             step: 0.1,

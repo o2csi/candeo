@@ -29,10 +29,15 @@
         "kind": "01",
         "looks": "steady",
         "colours": 1,
-        "name": { "en": "Colour", "fr": "Couleur" },
+        "name": { "en": "Colour", "fr": "Couleur", "es": "Color", "de": "Farbe", "pt": "Cor", "zh": "颜色", "ja": "色" },
         "summary": {
           "en": "One colour, held — the one chosen below.",
-          "fr": "Une couleur, tenue — celle que vous choisissez ci-dessous."
+          "fr": "Une couleur, tenue — celle que vous choisissez ci-dessous.",
+          "es": "Un color fijo: el que elijas abajo.",
+          "de": "Eine Farbe, dauerhaft: die unten gewählte.",
+          "pt": "Uma cor fixa: a escolhida abaixo.",
+          "zh": "保持一种颜色：下方所选的颜色。",
+          "ja": "下で選んだ 1 色を点灯し続けます。"
         }
       },
       {
@@ -40,18 +45,47 @@
         "kind": "02",
         "looks": "pulse",
         "colours": 1,
-        "name": { "en": "Pulse", "fr": "Pulsation" },
-        "summary": { "en": "That colour throbs, on and off, endlessly.", "fr": "Cette couleur bat, sans fin." }
+        "name": {
+          "en": "Pulse",
+          "fr": "Pulsation",
+          "es": "Pulso",
+          "de": "Puls",
+          "pt": "Pulso",
+          "zh": "脉冲",
+          "ja": "パルス"
+        },
+        "summary": {
+          "en": "That colour throbs, on and off, endlessly.",
+          "fr": "Cette couleur bat, sans fin.",
+          "es": "Ese color late, encendiéndose y apagándose, sin fin.",
+          "de": "Diese Farbe pulsiert endlos, an und aus.",
+          "pt": "Essa cor pulsa, acendendo e apagando, sem parar.",
+          "zh": "该颜色不断明灭跳动。",
+          "ja": "その色が点いたり消えたりを繰り返します。"
+        }
       },
       {
         "id": "hardware:m18-03",
         "kind": "03",
         "looks": "wave",
         "colours": 0,
-        "name": { "en": "Rainbow Wave", "fr": "Onde arc-en-ciel" },
+        "name": {
+          "en": "Rainbow Wave",
+          "fr": "Onde arc-en-ciel",
+          "es": "Onda arcoíris",
+          "de": "Regenbogenwelle",
+          "pt": "Onda arco-íris",
+          "zh": "彩虹波浪",
+          "ja": "レインボーウェーブ"
+        },
         "summary": {
           "en": "A rainbow crosses the keyboard from side to side.",
-          "fr": "Un arc-en-ciel traverse le clavier de part en part."
+          "fr": "Un arc-en-ciel traverse le clavier de part en part.",
+          "es": "Un arcoíris cruza el teclado de lado a lado.",
+          "de": "Ein Regenbogen läuft von einer Seite der Tastatur zur anderen.",
+          "pt": "Um arco-íris cruza o teclado de lado a lado.",
+          "zh": "彩虹从键盘一侧流向另一侧。",
+          "ja": "虹がキーボードの端から端へ流れます。"
         }
       },
       {
@@ -59,10 +93,23 @@
         "kind": "08",
         "looks": "breathing",
         "colours": 0,
-        "name": { "en": "Breathing", "fr": "Respiration" },
+        "name": {
+          "en": "Breathing",
+          "fr": "Respiration",
+          "es": "Respiración",
+          "de": "Atmen",
+          "pt": "Respiração",
+          "zh": "呼吸",
+          "ja": "ブリージング"
+        },
         "summary": {
           "en": "Colours follow one another, fading through black in between.",
-          "fr": "Les couleurs se succèdent, en passant par le noir entre chacune."
+          "fr": "Les couleurs se succèdent, en passant par le noir entre chacune.",
+          "es": "Los colores se suceden, pasando por el negro entre uno y otro.",
+          "de": "Farben folgen aufeinander und blenden dazwischen über Schwarz.",
+          "pt": "As cores se sucedem, passando pelo preto entre uma e outra.",
+          "zh": "颜色依次变换，中间渐暗至黑。",
+          "ja": "色が次々に変わり、合間は黒までフェードします。"
         }
       },
       {
@@ -73,7 +120,12 @@
         "name": "Morph",
         "summary": {
           "en": "Colours follow one another without ever going dark.",
-          "fr": "Les couleurs se succèdent sans jamais s'éteindre."
+          "fr": "Les couleurs se succèdent sans jamais s'éteindre.",
+          "es": "Los colores se suceden sin apagarse nunca.",
+          "de": "Farben folgen aufeinander, ohne je dunkel zu werden.",
+          "pt": "As cores se sucedem sem nunca apagar.",
+          "zh": "颜色依次变换，始终不会变暗。",
+          "ja": "色が次々に変わり、暗くなることはありません。"
         }
       },
       {
@@ -84,7 +136,12 @@
         "name": "Scanner",
         "summary": {
           "en": "A lit band sweeps across the keys and back.",
-          "fr": "Une bande lumineuse traverse les touches et revient."
+          "fr": "Une bande lumineuse traverse les touches et revient.",
+          "es": "Una banda luminosa recorre las teclas y vuelve.",
+          "de": "Ein leuchtendes Band streicht über die Tasten und zurück.",
+          "pt": "Uma faixa luminosa percorre as teclas e volta.",
+          "zh": "一道光带来回扫过按键。",
+          "ja": "光の帯がキーの上を往復します。"
         }
       },
       {
@@ -92,10 +149,23 @@
         "kind": "0e",
         "looks": "spectrum",
         "colours": 0,
-        "name": { "en": "Spectrum", "fr": "Spectre" },
+        "name": {
+          "en": "Spectrum",
+          "fr": "Spectre",
+          "es": "Espectro",
+          "de": "Spektrum",
+          "pt": "Espectro",
+          "zh": "光谱",
+          "ja": "スペクトラム"
+        },
         "summary": {
           "en": "The whole keyboard cycles through hues, endlessly.",
-          "fr": "Tout le clavier défile dans les teintes, sans fin."
+          "fr": "Tout le clavier défile dans les teintes, sans fin.",
+          "es": "Todo el teclado recorre los tonos, sin fin.",
+          "de": "Die ganze Tastatur durchläuft endlos alle Farbtöne.",
+          "pt": "O teclado inteiro percorre os matizes, sem parar.",
+          "zh": "整个键盘不断循环变换色相。",
+          "ja": "キーボード全体の色相が変わり続けます。"
         }
       }
     ]

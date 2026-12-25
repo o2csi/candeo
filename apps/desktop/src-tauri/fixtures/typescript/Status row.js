@@ -1,4 +1,4 @@
-// TypeScript 5.9.3 (Monaco 0.57.0), transpileModule for ES2020, before #381. Source SHA-256: 4419267b4b66bbf634206dcd0a2e0a5c4916faf969bde79c1be808323d044f05
+// TypeScript 6.0.3, transpileModule for ES2020, which gives the output of 5.9.3 (Monaco 0.57.0) byte for byte on the sources of before #381. Source SHA-256: 2d1f8c13bbb0940aaf6acb73bd9b934e28c15b87a96ce8eaff0bf753cb6737bf
 // Status row — one key per signal along the top row, lit by what it says.
 //
 // A dashboard for what other programs report: `build` is `failed`, `deploy` is
@@ -50,22 +50,79 @@ export default defineEffect({
     description: {
         en: 'One key of the top row per signal received, green, amber or red by what it says',
         fr: 'Une touche de la rangée du haut par signal reçu, verte, ambre ou rouge selon ce qu’il dit',
+        es: 'Una tecla de la fila superior por señal recibida, verde, ámbar o roja según lo que diga',
+        de: 'Eine Taste der obersten Reihe pro empfangenem Signal, je nach Inhalt grün, gelb oder rot',
+        pt: 'Uma tecla da fileira superior por sinal recebido, verde, âmbar ou vermelha conforme o que diz',
+        zh: '顶行每个按键对应一个收到的信号，按内容显示绿色、琥珀色或红色',
+        ja: '受信したシグナルごとに最上段のキー 1 つが、内容に応じて緑、黄、赤に光る',
     },
     kinds: 'all',
     requires: ['matrix'],
     inputs: ['signals'],
     params: {
-        good: { kind: 'color', label: { en: 'Going well', fr: 'Tout va bien' }, default: GOOD },
-        busy: { kind: 'color', label: { en: 'Under way', fr: 'En cours' }, default: BUSY },
-        bad: { kind: 'color', label: { en: 'Something wrong', fr: 'Problème' }, default: BAD },
+        good: {
+            kind: 'color',
+            label: {
+                en: 'Going well',
+                fr: 'Tout va bien',
+                es: 'Todo va bien',
+                de: 'Alles gut',
+                pt: 'Tudo bem',
+                zh: '一切正常',
+                ja: '順調',
+            },
+            default: GOOD,
+        },
+        busy: {
+            kind: 'color',
+            label: {
+                en: 'Under way',
+                fr: 'En cours',
+                es: 'En curso',
+                de: 'In Arbeit',
+                pt: 'Em andamento',
+                zh: '进行中',
+                ja: '進行中',
+            },
+            default: BUSY,
+        },
+        bad: {
+            kind: 'color',
+            label: {
+                en: 'Something wrong',
+                fr: 'Problème',
+                es: 'Problema',
+                de: 'Problem',
+                pt: 'Problema',
+                zh: '出现问题',
+                ja: '問題あり',
+            },
+            default: BAD,
+        },
         pulse: {
             kind: 'boolean',
-            label: { en: 'Pulse what is under way', fr: 'Faire pulser ce qui est en cours' },
+            label: {
+                en: 'Pulse what is under way',
+                fr: 'Faire pulser ce qui est en cours',
+                es: 'Hacer latir lo que está en curso',
+                de: 'Laufendes pulsieren lassen',
+                pt: 'Pulsar o que está em andamento',
+                zh: '进行中的项目脉动',
+                ja: '進行中のものを脈打たせる',
+            },
             default: true,
         },
         prefix: {
             kind: 'text',
-            label: { en: 'Only the names starting with', fr: 'Seulement les noms commençant par' },
+            label: {
+                en: 'Only the names starting with',
+                fr: 'Seulement les noms commençant par',
+                es: 'Solo los nombres que empiecen por',
+                de: 'Nur Namen, die beginnen mit',
+                pt: 'Somente os nomes que começam com',
+                zh: '仅限以此开头的名称',
+                ja: '次の文字で始まる名前のみ',
+            },
             default: '',
         },
     },

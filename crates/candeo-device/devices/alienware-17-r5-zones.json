@@ -45,10 +45,42 @@
     { "rect": [0, 8.5, 16, 9], "r": 0.8 }
   ],
   "regions": [
-    { "id": "keyboard", "name": { "en": "Keyboard", "fr": "Clavier" }, "lights": [4, 5, 6, 7, 12] },
-    { "id": "lid", "name": { "en": "Lid", "fr": "Capot" }, "lights": [0, 1, 10, 11] },
-    { "id": "base", "name": { "en": "Base", "fr": "Base" }, "lights": [8, 9, 2] },
-    { "id": "power", "name": { "en": "Power button", "fr": "Bouton d'alimentation" }, "lights": [3] }
+    { "id": "keyboard", "name": {
+      "en": "Keyboard",
+      "fr": "Clavier",
+      "es": "Teclado",
+      "de": "Tastatur",
+      "pt": "Teclado",
+      "zh": "键盘",
+      "ja": "キーボード"
+    }, "lights": [4, 5, 6, 7, 12] },
+    { "id": "lid", "name": {
+      "en": "Lid",
+      "fr": "Capot",
+      "es": "Tapa",
+      "de": "Deckel",
+      "pt": "Tampa",
+      "zh": "顶盖",
+      "ja": "天板"
+    }, "lights": [0, 1, 10, 11] },
+    { "id": "base", "name": {
+      "en": "Base",
+      "fr": "Base",
+      "es": "Base",
+      "de": "Unterseite",
+      "pt": "Base",
+      "zh": "底座",
+      "ja": "本体"
+    }, "lights": [8, 9, 2] },
+    { "id": "power", "name": {
+      "en": "Power button",
+      "fr": "Bouton d'alimentation",
+      "es": "Botón de encendido",
+      "de": "Ein-/Aus-Taste",
+      "pt": "Botão liga/desliga",
+      "zh": "电源按钮",
+      "ja": "電源ボタン"
+    }, "lights": [3] }
   ],
   "examples": [
     {

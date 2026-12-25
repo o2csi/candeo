@@ -465,8 +465,9 @@ and what Oxc gives: the 26 shipped effects, the typed fixtures and the template 
 class-field cases of §3.1, 95 frames a layout, plus the manifest. All identical.
 Without the class-field cases, it did not notice `set_public_class_fields`
 turned off. It is what an upgrade of Oxc reruns. A shipped effect changed since
-the move fails it until its fixture goes: no TypeScript output describes it any
-more.
+fails it until TypeScript compiles it again: 24 of them were in December 2026,
+when their texts were translated (#488), with TypeScript 6.0.3, which gives
+5.9.3's output byte for byte on the sources of before.
 
 **Measured** on the same laptop, clean builds one after the other, with the
 front end built as `tauri build` builds it:
