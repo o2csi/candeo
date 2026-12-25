@@ -1,5 +1,53 @@
 # Changelog
 
+## [0.26.0](https://github.com/o2csi/candeo/compare/v0.25.0...v0.26.0) (2026-12-25)
+
+
+### Features
+
+* **desktop:** a welcome at first launch ([bc311f1](https://github.com/o2csi/candeo/commit/bc311f1d850cd3ddc2d5ad49cb612f64fd0c836e))
+* **desktop:** add a tour of the tabs ([7e04761](https://github.com/o2csi/candeo/commit/7e047619647d51d9743ac48a72d7f95af98b38c8))
+* **desktop:** go back to the devices from the first effect ([5f709d6](https://github.com/o2csi/candeo/commit/5f709d638cb9c6e92bcad447e290bca7e0943143))
+* **desktop:** guide the first launch in four steps ([a22e88e](https://github.com/o2csi/candeo/commit/a22e88ed3f6a8901803e57afb5caadfd56421794))
+* **effects:** texts in Spanish, German, Portuguese, Chinese and Japanese ([ee80cf1](https://github.com/o2csi/candeo/commit/ee80cf1d9d0ad9ef809cbc2ee088dcfe76f0595f))
+* **i18n:** the interface in five more languages ([53b73c0](https://github.com/o2csi/candeo/commit/53b73c0f86dec61c84acf843e30b004accb1742b))
+* **i18n:** the welcome in the five new languages ([f6fb1ce](https://github.com/o2csi/candeo/commit/f6fb1ce162a49d119e4ee549be7d6f771443a414))
+* **store:** the Store page in the seven languages ([01e7467](https://github.com/o2csi/candeo/commit/01e7467bee47adc976b954f6b975775188325093))
+
+
+### Bug Fixes
+
+* a numbered region is a region for Chinese too ([07e557a](https://github.com/o2csi/candeo/commit/07e557a88d4541cb30563348d592145e36cfa1ab))
+* an update cut short is taken up at the next start ([e71e877](https://github.com/o2csi/candeo/commit/e71e877d3b25d8e405c76a16c3bab433abec27c3))
+* clearer words for your own effects in Japanese ([b476f74](https://github.com/o2csi/candeo/commit/b476f74975b49fca5a0dc1e780fa3825aa71f42c))
+* **desktop:** a drawn keyboard is no longer a tab stop per key ([574f1a4](https://github.com/o2csi/candeo/commit/574f1a4acf3e9e828a067e9847f3424a64205a07))
+* **desktop:** bring a stop back when its screen grows above it ([4a89b46](https://github.com/o2csi/candeo/commit/4a89b46b654543469e474f85c3ab91b2144693ef))
+* **desktop:** keep the light of a stop inside what holds it ([aa63379](https://github.com/o2csi/candeo/commit/aa633790cb7a5e6d52a0196e18f9614614b35d77))
+* **desktop:** keep what was chosen in the guide ([0caa03d](https://github.com/o2csi/candeo/commit/0caa03dbf060c0d0e9d84b56031281f45a86d684))
+* **desktop:** light only what the window shows of a stop ([e4946cb](https://github.com/o2csi/candeo/commit/e4946cbead640188f0c63d5e4c50b6e7c2bd4ddb))
+* **desktop:** stop listening when a tab is left while it opens ([9f16c3a](https://github.com/o2csi/candeo/commit/9f16c3ab973cf3ae20206a6d4033ba0ec2fb7a24))
+* **desktop:** the guide acts on the device it shows ([60ee377](https://github.com/o2csi/candeo/commit/60ee3774b8844e1de8b4e73335fb44f2c47e95d3))
+* only two letters or three digits are a region ([5668d9e](https://github.com/o2csi/candeo/commit/5668d9e3064c6d52d311814b559d99c9ca5d7fde))
+* **store:** a refused capture leaves the app's language alone ([c70e332](https://github.com/o2csi/candeo/commit/c70e3326027624642e1ef2b7950dfacd5fa1c34c))
+* **store:** a refused capture touches nothing in the app ([8b9f9c3](https://github.com/o2csi/candeo/commit/8b9f9c3d228c60f50ac4a3a894da1c0b951442f9))
+* **store:** sending a listing again keeps its What's new ([93c1dcc](https://github.com/o2csi/candeo/commit/93c1dcc411ff364eb7993c3c32e94b6efeded120))
+* the region decides for Chinese, whatever comes before it ([c5c8b88](https://github.com/o2csi/candeo/commit/c5c8b88e564968e40f914811358b6d4b97c4b75c))
+* the welcome keeps showing the effect still lit ([76221ef](https://github.com/o2csi/candeo/commit/76221ef6cedfedc856780e5280eb6159f7853c7a))
+* the welcome says why no light comes ([13f5e8e](https://github.com/o2csi/candeo/commit/13f5e8ed44d320ee6963d04f87a6c53587e0fe54))
+* the welcome shows the right device, or gives way ([4782061](https://github.com/o2csi/candeo/commit/4782061776ecbbb8d0c15be0c10092c1728efb9c))
+
+
+### Refactoring
+
+* **i18n:** one test less for traditional Chinese ([5ba0cea](https://github.com/o2csi/candeo/commit/5ba0ceae0df8fe75866ff9236257f801e6490abb))
+
+
+### Documentation
+
+* present the guide and the tour in the listings, README and site ([c16d558](https://github.com/o2csi/candeo/commit/c16d55848ebd3d722e62de37cc256be825247055))
+* say when an interrupted update is taken up ([825d9f7](https://github.com/o2csi/candeo/commit/825d9f7519f0d56847986306ca810de9ac6516f6))
+* **store:** the interrupted update's line in the seven languages ([3fc9a9d](https://github.com/o2csi/candeo/commit/3fc9a9db1f8398e286e723fe7c1f87b7c6cdd977))
+
 ## [0.25.0](https://github.com/o2csi/candeo/compare/v0.24.0...v0.25.0) (2026-12-25)
 
 
