@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
 import { entry } from '../winget/signature.mjs'
-import { applyScreenshots, readScreenshots, storedZip } from './submit-listing.mjs'
+import { addLocales, applyScreenshots, readScreenshots, storedZip, writeRelease } from './submit-listing.mjs'
 
 const SUBMISSION = {
   id: '1152921504628',
@@ -56,4 +56,45 @@ test('the screenshots in the repository are within what the Store takes', () => 
   for (const [locale, files] of Object.entries(byLocale)) {
     assert.ok(files.length >= 1 && files.length <= 10, `${locale}: ${files.length} screenshots`)
   }
+})
+
+test('a language the Store does not list starts from the English one, without its images', () => {
+  const published = structuredClone(SUBMISSION)
+  published.listings['en-us'].baseListing.websiteUrl = 'https://example.com'
+  const { submission, added } = addLocales(published, ['en-us', 'de-de'])
+  assert.deepEqual(added, ['de-de'])
+  assert.deepEqual(submission.listings['de-de'], {
+    baseListing: { description: 'Old.', images: [], websiteUrl: 'https://example.com' },
+  })
+  assert.equal(submission.listings['en-us'].baseListing.images.length, 2, 'English keeps its own')
+  assert.deepEqual(Object.keys(published.listings), ['en-us'], 'the input is not modified')
+})
+
+/** Partner Center with one draft: what it was asked, and what was written. */
+function partnerCenter(pending) {
+  const calls = []
+  const api = async (method, path = '', body) => {
+    calls.push(`${method} ${path}`)
+    if (method === 'PUT') api.written = body
+    if (path === '') return pending ? { pendingApplicationSubmission: { id: '7' } } : {}
+    return structuredClone(SUBMISSION)
+  }
+  return Object.assign(api, { calls })
+}
+
+test('a release writes its texts into the draft holding its package, and leaves the rest', async () => {
+  const listings = ['en-us', 'de-de'].map((locale) => ({ locale, fields: { description: `New ${locale}.` } }))
+  const api = partnerCenter(true)
+  assert.equal(await writeRelease(api, '1.2.0', { listings, news: true }), 0)
+  assert.deepEqual(api.calls, ['GET ', 'GET /submissions/7', 'PUT /submissions/7'], 'neither created nor committed')
+  assert.equal(api.written.listings['en-us'].baseListing.description, 'New en-us.')
+  assert.equal(api.written.listings['en-us'].baseListing.images.length, 2)
+  assert.deepEqual(Object.keys(api.written.listings), ['en-us'], 'a new language waits for its screenshots')
+})
+
+test('a release with nothing to tell writes nothing, and one without a draft says so', async () => {
+  const api = partnerCenter(true)
+  assert.equal(await writeRelease(api, '1.2.0', { listings: [], news: false }), 3)
+  assert.deepEqual(api.calls, [])
+  await assert.rejects(writeRelease(partnerCenter(false), '1.2.0', { listings: [], news: true }), /no submission is pending/)
 })

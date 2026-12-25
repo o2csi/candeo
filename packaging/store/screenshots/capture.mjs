@@ -14,7 +14,7 @@
 // shows. Look at every image before committing it: no serial number, path or
 // name may appear.
 import { spawn } from 'node:child_process'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -23,12 +23,28 @@ const ROOT = join(HERE, '..', '..', '..')
 const STORE = { width: 1440, height: 900, theme: 'dark' }
 const GALLERY = { width: 1280, height: 1300, theme: 'light' }
 
-// The labels clicked, by language: the interface's own, from the catalogs.
-const LABELS = {
-  en: { effects: 'Effects', automations: 'Automations', devices: 'Devices', games: 'Games', activity: 'Activity', settings: 'Settings', refuse: 'Refuse', split: 'Split into regions', all: 'All', plugged: 'Plugged in', view: 'View code', back: 'Back', yours: 'Yours', examples: 'Add the examples', remove: 'Delete' },
-  fr: { effects: 'Effets', automations: 'Automatisations', devices: 'Périphériques', games: 'Jeux', activity: 'Activité', settings: 'Réglages', refuse: 'Refuser', split: 'Scinder en régions', all: 'Tous', plugged: 'Branchés', view: 'Voir le code', back: 'Retour', yours: 'À vous', examples: 'Ajouter les exemples', remove: 'Supprimer' },
+// The Store's locale for each language of the interface.
+const LOCALES = { en: 'en-us', fr: 'fr-fr', es: 'es-es', de: 'de-de', pt: 'pt-br', zh: 'zh-cn', ja: 'ja-jp' }
+
+/** The labels clicked, in the interface's own words: the catalogs'. */
+function labels(language) {
+  const c = JSON.parse(readFileSync(join(ROOT, 'apps', 'desktop', 'src', 'locales', `${language}.json`), 'utf8'))
+  // *All · 61*: the count is not part of what is looked for.
+  const before = (text) => text.split('{n}')[0].trim()
+  return {
+    ...c.app.tabs,
+    refuse: c.assistantRequest.refuse,
+    split: c.devices.split,
+    all: before(c.devices.all),
+    plugged: before(c.devices.pluggedIn),
+    view: c.effects.viewCode,
+    back: c.editor.back,
+    yours: c.effects.groups.user,
+    examples: c.automations.addExamples,
+    remove: c.effects.delete,
+  }
 }
-const LOCALES = { en: 'en-us', fr: 'fr-fr' }
+const LABELS = Object.fromEntries(Object.keys(LOCALES).map((language) => [language, labels(language)]))
 
 async function connect() {
   const pages = await (await fetch('http://127.0.0.1:9222/json')).json()
@@ -206,9 +222,9 @@ async function storeSet(cdp, lang, exe) {
   if (wasOpen !== null) await a.yours(wasOpen)
 }
 
-/** Settings, by its name in either language. */
+/** Settings, by its name in any language. */
 async function toSettings(cdp) {
-  await cdp.run(`(() => { const e = [...document.querySelectorAll('header a, header button, nav a, nav button')].find(e => ['Settings', 'Réglages'].includes(e.textContent.trim())); e && e.click() })()`)
+  await cdp.run(`(() => { const e = [...document.querySelectorAll('header a, header button, nav a, nav button')].find(e => ${JSON.stringify(Object.values(LABELS).map((l) => l.settings))}.includes(e.textContent.trim())); e && e.click() })()`)
   await sleep(1200)
 }
 
@@ -237,7 +253,7 @@ async function main() {
       if (wasOpen !== null) await en.yours(wasOpen)
     }
     await view(cdp, STORE)
-    for (const lang of ['en', 'fr']) {
+    for (const lang of Object.keys(LOCALES)) {
       if (lang !== 'en') {
         await toSettings(cdp)
         await en.language(lang)

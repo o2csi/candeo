@@ -99,7 +99,7 @@ job submits it (#162):
 3. with no file added, the draft stays in Partner Center, with a warning on the
    run: write its *What's new* there and submit it by hand.
 
-So **a change users will see brings its line**, in both languages, in its own
+So **a change users will see brings its line**, in each language, in its own
 pull request (`packaging/store/news/README.md`). The release pull request
 carries a comment with the *What's new* as it will be sent, updated at each
 merge; `node packaging/store/listing.mjs X.Y.Z` prints everything that would be.
@@ -122,13 +122,15 @@ with the release the Store has. `packaging/store/submit-listing.mjs` creates a
 submission from the last published one through Partner Center's API, writes the
 listings of `main` and `packaging/store/screenshots/<locale>/` into it (they
 replace the screenshots it had), keeps that release's *What's new*, and commits
-it for certification. Run it first without `dry_run=false`: it does everything
+it for certification. A language the Store does not list yet is added, with its
+screenshots; a release leaves such a language out, so run this after the release
+that brings one. Run it first without `dry_run=false`: it does everything
 but the commit, then deletes its draft. It stops when a submission is already
 pending.
 
 The screenshots are taken from the running app by
-`packaging/store/screenshots/capture.mjs` (its header says how), in English and
-French, with the site's gallery: look at each one before committing it.
+`packaging/store/screenshots/capture.mjs` (its header says how), in each
+language, with the site's gallery: look at each one before committing it.
 
 What the job needs, set once under *Settings → Secrets and variables → Actions*:
 
