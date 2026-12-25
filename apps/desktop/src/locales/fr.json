@@ -93,11 +93,11 @@
     },
     "games": {
       "title": "Vos parties",
-      "text": "Connectez un jeu : ce qui s'y passe s'affiche sur vos touches."
+      "text": "Connectez un jeu : ce qui s'y passe peut s'afficher sur vos touches."
     },
     "gamesOff": {
       "title": "Vous jouez ?",
-      "text": "Cochez cette case pour afficher l'onglet Jeux, puis connectez-y votre jeu : ce qui s'y passe s'affiche sur vos touches."
+      "text": "Cochez cette case pour afficher l'onglet Jeux. Vous y connectez un jeu : ce qui s'y passe peut alors s'afficher sur vos touches."
     },
     "activity": {
       "title": "Qui a changé quoi ?",

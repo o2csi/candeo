@@ -53,6 +53,9 @@ let frame = 0
 let shown: Element | null = null
 /** What scrolls or cuts the element: only what they show of it is lit. */
 let cutters: Element[] = []
+/** The window's size when they were read. */
+let width = 0
+let height = 0
 
 function cuttersOf(target: Element): Element[] {
   const found: Element[] = []
@@ -69,18 +72,16 @@ function cuttersOf(target: Element): Element[] {
 function follow(): void {
   frame = requestAnimationFrame(follow)
   const target = find()
-  if (target !== shown) {
+  const room = { width: window.innerWidth, height: window.innerHeight }
+  // A smaller window can push it out of sight, and scroll in other places.
+  if (target !== shown || room.width !== width || room.height !== height) {
+    width = room.width
+    height = room.height
     shown = target
     cutters = target ? cuttersOf(target) : []
     target?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   }
-  const room = { width: window.innerWidth, height: window.innerHeight }
-  const seen = target
-    ? visiblePart(target.getBoundingClientRect(), cutters.map((e) => e.getBoundingClientRect()))
-    : null
-  // A smaller window can push it out of sight.
-  if (target && !seen) target.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-  const next = seen ? lit(seen, room) : null
+  const next = target ? lit(target.getBoundingClientRect(), room) : null
   if (!same(next, hole.value)) hole.value = next
   if (!bubble.value) return
   const spot = bubblePlace(
@@ -91,15 +92,28 @@ function follow(): void {
   if (spot.left !== place.value.left || spot.top !== place.value.top) place.value = spot
 }
 
-function lit(r: Box, room: { width: number; height: number }): Box {
-  const left = Math.max(2, r.left - MARGIN)
-  const top = Math.max(2, r.top - MARGIN)
-  return {
-    left,
-    top,
-    width: Math.min(room.width - 2, r.left + r.width + MARGIN) - left,
-    height: Math.min(room.height - 2, r.top + r.height + MARGIN) - top,
+/** The element and its margin, as far as the window and what scrolls let it be seen. */
+function lit(r: Box, room: { width: number; height: number }): Box | null {
+  const inside = cutters.map((e) => {
+    const box = e.getBoundingClientRect()
+    return {
+      left: box.left + e.clientLeft,
+      top: box.top + e.clientTop,
+      width: e.clientWidth,
+      height: e.clientHeight,
+    }
+  })
+  if (visiblePart(r, inside) === null) return null
+  const around = {
+    left: r.left - MARGIN,
+    top: r.top - MARGIN,
+    width: r.width + 2 * MARGIN,
+    height: r.height + 2 * MARGIN,
   }
+  return visiblePart(around, [
+    ...inside,
+    { left: 2, top: 2, width: room.width - 4, height: room.height - 4 },
+  ])
 }
 
 function same(a: Box | null, b: Box | null): boolean {

@@ -93,11 +93,11 @@
     },
     "games": {
       "title": "Suas partidas",
-      "text": "Conecte um jogo: o que acontece nele aparece nas suas teclas."
+      "text": "Conecte um jogo: o que acontece nele pode aparecer nas suas teclas."
     },
     "gamesOff": {
       "title": "Você joga?",
-      "text": "Marque esta caixa para mostrar a aba Jogos e conecte seu jogo nela: o que acontece nele aparece nas suas teclas."
+      "text": "Marque esta caixa para mostrar a aba Jogos. Nela você conecta um jogo: o que acontece nele pode aparecer nas suas teclas."
     },
     "activity": {
       "title": "O que mudou?",

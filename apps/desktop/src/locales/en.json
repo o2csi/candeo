@@ -93,11 +93,11 @@
     },
     "games": {
       "title": "Your games",
-      "text": "Connect a game: what happens in it shows on your keys."
+      "text": "Connect a game: what happens in it can show on your keys."
     },
     "gamesOff": {
       "title": "Do you play?",
-      "text": "Tick this to show the Games tab, then connect your game there: what happens in it shows on your keys."
+      "text": "Tick this to show the Games tab. A game connects there: what happens in it can then show on your keys."
     },
     "activity": {
       "title": "What changed it?",

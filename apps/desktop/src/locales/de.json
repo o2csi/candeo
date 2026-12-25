@@ -93,11 +93,11 @@
     },
     "games": {
       "title": "Ihre Spiele",
-      "text": "Verbinden Sie ein Spiel: Was darin geschieht, erscheint auf Ihren Tasten."
+      "text": "Verbinden Sie ein Spiel: Was darin geschieht, kann auf Ihren Tasten erscheinen."
     },
     "gamesOff": {
       "title": "Spielen Sie?",
-      "text": "Setzen Sie dieses Häkchen, um den Tab „Spiele“ anzuzeigen, und verbinden Sie dort Ihr Spiel: Was darin geschieht, erscheint auf Ihren Tasten."
+      "text": "Setzen Sie dieses Häkchen, um den Tab „Spiele“ anzuzeigen. Dort verbinden Sie ein Spiel: Was darin geschieht, kann dann auf Ihren Tasten erscheinen."
     },
     "activity": {
       "title": "Was hat sich geändert?",
