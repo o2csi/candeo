@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import type { DeviceInfo, UnsupportedDevice } from '../api/types'
 import { ids } from './devicesPage'
-import { firstEffects, welcomeStep, type Offered } from './welcome'
+import { firstEffects, useWelcome, welcomeStep, type Offered } from './welcome'
 
 function device(name: string, pid: number, part: Partial<DeviceInfo> = {}): DeviceInfo {
   return {
@@ -131,5 +131,20 @@ describe('the first effects offered', () => {
   it('leave out one that cannot run', () => {
     const offered = [effect('Diagonal wave', { state: 'broken' }), effect('Breathing')]
     expect(names(firstEffects(offered))).toEqual(['Breathing'])
+  })
+})
+
+describe('once every device is forgotten', () => {
+  it('shows again to someone who had left it', () => {
+    const { picking, skipped, leave, restart } = useWelcome()
+    leave()
+    expect(welcomeStep([plugged], [], picking.value, skipped.value)).toBeNull()
+
+    restart()
+
+    expect(welcomeStep([plugged], [], picking.value, skipped.value)).toEqual({
+      kind: 'ready',
+      devices: [plugged],
+    })
   })
 })

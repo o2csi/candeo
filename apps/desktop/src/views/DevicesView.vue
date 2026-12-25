@@ -95,13 +95,16 @@ const fileError = ref<unknown>(null)
  */
 async function reread(): Promise<void> {
   problems.value = await reloadDeviceDefinitions().catch(() => problems.value)
-  await Promise.all([refresh(), refreshFirmwareEffects(), detect()])
+  await Promise.all([refresh(), refreshFirmwareEffects()])
 }
 
 /** What is not supported yet is read again with the rest; a failure keeps what was read. */
 async function detect(): Promise<void> {
   unsupported.value = await unsupportedDevices().catch(() => unsupported.value)
 }
+
+/** The list is read again when a device is plugged in or out, supported or not. */
+watch(devices, detect)
 
 async function attempt(action: () => Promise<unknown>): Promise<void> {
   fileError.value = null

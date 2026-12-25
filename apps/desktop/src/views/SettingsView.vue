@@ -43,11 +43,13 @@ import { setValveGames, valveGames } from '../composables/games'
 import { useSettings } from '../composables/useSettings'
 import { useTheme } from '../composables/useTheme'
 import { useUpdateCheck, type Found } from '../composables/useUpdateCheck'
+import { useWelcome } from '../composables/welcome'
 import { showIn, t } from '../i18n'
 
 const { busy, refresh } = useDevice()
 const { dropAll } = useSettings()
 const { forgetApplied } = useEffects()
+const { restart: restartWelcome } = useWelcome()
 const { load: loadTheme } = useTheme()
 
 // ---------------------------------------------------------------- language
@@ -301,6 +303,7 @@ async function reset(): Promise<void> {
     // a hardware effect Rust just switched off.
     dropAll()
     forgetApplied()
+    restartWelcome()
     asking.value = false
   } catch (e) {
     problem.value = message(e)

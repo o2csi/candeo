@@ -95,5 +95,10 @@ export function useWelcome() {
       picking.value = null
       skipped.value = true
     },
+    /** Every device was forgotten: there is a first light to make again. */
+    restart(): void {
+      picking.value = null
+      skipped.value = false
+    },
   }
 }

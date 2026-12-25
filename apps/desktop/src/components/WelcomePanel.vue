@@ -20,6 +20,8 @@ interface First {
   name: string
   description: string
   swatch: string[]
+  /** Said here as in the gallery: it reads key presses while it runs. */
+  readsKeys: boolean
 }
 
 const props = defineProps<{
@@ -27,6 +29,8 @@ const props = defineProps<{
   effects: readonly First[]
   /** The effect the device runs, `null` before the first. */
   applied: string | null
+  /** The device receives its frames: running is not enough, a write can fail. */
+  live: boolean
   layout: LayoutInfo | null
   frame: readonly Rgb[]
   busy: boolean
@@ -46,9 +50,9 @@ const count = computed(() => ('devices' in props.step ? props.step.devices.lengt
 const title = computed(() => t(`welcome.${props.step.kind}.title`, count.value))
 const lead = computed(() => t(`welcome.${props.step.kind}.lead`, count.value))
 
-/** Dark until an effect is applied: a drawing in colours would say it is lit. */
+/** Dark until the device is lit: a drawing in colours would say it is. */
 const shown = computed<readonly Rgb[]>(() =>
-  props.applied !== null
+  props.live
     ? props.frame
     : Array.from({ length: props.layout?.frameLen ?? 0 }, (): Rgb => [0, 0, 0]),
 )
@@ -77,7 +81,7 @@ watch(
       <FailureNote v-if="failure" class="failure" :closable="false" :failure="failure" />
 
       <template v-if="layout">
-        <p v-if="applied" class="live" role="status">
+        <p v-if="live" class="live" role="status">
           <span class="dot" aria-hidden="true" />{{ t('layers.state.live') }}
         </p>
         <KeyboardSimulator class="sim" :layout="layout" :frame="shown" />
@@ -126,6 +130,7 @@ watch(
             <EffectSwatch :colors="e.swatch" />
             <span class="name">{{ e.name }}</span>
             <span class="what">{{ e.description }}</span>
+            <span v-if="e.readsKeys" class="reads">{{ t('effects.readsKeys') }}</span>
           </button>
         </li>
       </ul>
@@ -251,6 +256,12 @@ ul {
 
 .effect .what {
   font-size: 13px;
+}
+
+.effect .reads {
+  color: var(--text-muted);
+  font-size: 12px;
+  font-style: italic;
 }
 
 .effect:hover:not(:disabled) {

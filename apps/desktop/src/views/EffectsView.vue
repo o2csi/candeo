@@ -1288,6 +1288,19 @@ const deviceLoop = computed<string | null>(() => {
   return `${parts}|${s.interruption?.rule ?? ''}`
 })
 
+/**
+ * What stands in for the columns while no device was ever controlled
+ * (`docs/design/welcome.md`).
+ */
+const { picking, skipped, leave: leaveWelcome } = useWelcome()
+
+/** Read only while it can show: whoever controls a device never needs it here. */
+const unsupported = ref<UnsupportedDevice[]>([])
+
+const welcome = computed(() =>
+  welcomeStep(devices.value, unsupported.value, picking.value, skipped.value),
+)
+
 const { frame, restartPreview } = useSimulatorFeed({
   layout: () => board.value,
   device: () => target.value,
@@ -1298,7 +1311,8 @@ const { frame, restartPreview } = useSimulatorFeed({
   // A hardware effect is run by the firmware and the app never sees its frames:
   // previewing it would mean inventing them.
   previewed: () => {
-    if (stackPreview.value) return null
+    // The welcome draws no preview: only what the device shows.
+    if (stackPreview.value || welcome.value) return null
     const c = selectedEffect.value
     // Nor an effect that cannot run: its JavaScript is not there, or does not load.
     return c && !c.hardware && c.state === 'ready' ? c.id : null
@@ -1396,19 +1410,6 @@ async function applyEffect(): Promise<void> {
 
 // ---------------------------------------------------------------- welcome
 
-/**
- * What stands in for the columns while no device was ever controlled
- * (`docs/design/welcome.md`).
- */
-const { picking, skipped, leave: leaveWelcome } = useWelcome()
-
-/** Read only while it can show: whoever controls a device never needs it here. */
-const unsupported = ref<UnsupportedDevice[]>([])
-
-const welcome = computed(() =>
-  welcomeStep(devices.value, unsupported.value, picking.value, skipped.value),
-)
-
 /** Read again with the list, which a device plugged in or out refreshes. */
 watch(
   devices,
@@ -1447,13 +1448,33 @@ watch(welcome, (now) => {
   if (loaded.value) void followDevice()
 })
 
+/**
+ * Checked against the device just opened: until its own drawing is read, the
+ * gallery's list is the default keyboard's.
+ */
+const firstChoices = computed<Choice[]>(() => {
+  const s = welcome.value
+  if (s?.kind !== 'pick') return []
+  return firstEffects(library.value.map(fromEntry).filter((e) => applies(e, s.device)))
+})
+
+/** Whatever stops the light: nothing else on the welcome would say it. */
+const welcomeFailure = computed<unknown>(
+  () =>
+    problem.value ??
+    listError.value ??
+    (effectError.value ? t('effects.effectError', { error: effectError.value }) : null) ??
+    deviceTrouble.value,
+)
+
 async function controlFirst(d: DeviceInfo): Promise<void> {
   picking.value = ids(d)
   select({ vid: d.vid, pid: d.pid })
   await adopt(d)
   // It did not open: its card in *Devices* says why, and stays there.
   const now = devices.value.find((x) => ids(x) === ids(d))
-  if (now?.state === 'adopted' && !now.open) await router.push('/devices')
+  // Someone who went to another tab meanwhile is left there.
+  if (alive && now?.state === 'adopted' && !now.open) await router.push('/devices')
 }
 
 async function applyFirst(id: string): Promise<void> {
@@ -2990,12 +3011,13 @@ onBeforeUnmount(() => {
   <WelcomePanel
     v-if="welcome"
     :step="welcome"
-    :effects="firstEffects(choices)"
+    :effects="firstChoices"
     :applied="runningHere ? activeId : null"
+    :live="runningHere && status?.reachingKeyboard === true"
     :layout="welcomeLayout"
     :frame="frame"
-    :busy="busy || working"
-    :failure="problem"
+    :busy="busy || working || !loaded"
+    :failure="welcomeFailure"
     @control="controlFirst"
     @apply="applyFirst"
     @report="reportFirst"
