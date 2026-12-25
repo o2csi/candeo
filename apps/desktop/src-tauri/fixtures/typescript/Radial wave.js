@@ -1,4 +1,4 @@
-// TypeScript 5.9.3 (Monaco 0.57.0), transpileModule for ES2020, before #381. Source SHA-256: 10e2c89c7c551387a06f4a1121a75f93dc9c24eb032a578a96f3b4b7eabbeab8
+// TypeScript 6.0.3, transpileModule for ES2020, which gives the output of 5.9.3 (Monaco 0.57.0) byte for byte on the sources of before #381. Source SHA-256: 4515d6870c5b4435b8a0d1dc592b086a4ede190f2b8a268304ad4fc5ad8091dc
 // Radial wave — a hue wave spreads in circles from the center of the keyboard,
 // at the **physical** distance of the keys.
 //
@@ -14,12 +14,37 @@ export default defineEffect({
     description: {
         en: 'A hue wave spreads in circles, at the physical distance of the keys',
         fr: 'Une onde de teinte se propage en cercles, à la distance physique des touches',
+        es: 'Una onda de color se propaga en círculos, según la distancia física de las teclas',
+        de: 'Eine Farbwelle breitet sich in Kreisen aus, nach dem tatsächlichen Abstand der Tasten',
+        pt: 'Uma onda de cor se espalha em círculos, conforme a distância física das teclas',
+        zh: '色彩波浪按按键的实际距离以圆形扩散',
+        ja: '色の波が、キーの実際の距離に合わせて円形に広がる',
     },
     kinds: 'all',
     requires: ['geometry'],
     params: {
-        speed: { kind: 'number', label: { en: 'Speed', fr: 'Vitesse' }, min: 0, max: 400, default: 120 },
-        scale: { kind: 'number', label: { en: 'Scale', fr: 'Échelle' }, min: 1, max: 60, default: 18 },
+        speed: {
+            kind: 'number',
+            label: {
+                en: 'Speed',
+                fr: 'Vitesse',
+                es: 'Velocidad',
+                de: 'Geschwindigkeit',
+                pt: 'Velocidade',
+                zh: '速度',
+                ja: '速さ',
+            },
+            min: 0,
+            max: 400,
+            default: 120,
+        },
+        scale: {
+            kind: 'number',
+            label: { en: 'Scale', fr: 'Échelle', es: 'Escala', de: 'Maßstab', pt: 'Escala', zh: '比例', ja: 'スケール' },
+            min: 1,
+            max: 60,
+            default: 18,
+        },
     },
     render({ layout, time, frame, params }) {
         const speed = Number(params.speed ?? 120);

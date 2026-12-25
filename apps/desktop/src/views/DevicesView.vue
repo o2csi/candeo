@@ -40,7 +40,7 @@ import { useLayouts } from '../composables/layouts'
 import { useDevice } from '../composables/useDevice'
 import { refreshFirmwareEffects } from '../composables/useEffects'
 import { useSettings } from '../composables/useSettings'
-import { t } from '../i18n'
+import { joinNames, t } from '../i18n'
 import { localized } from '../i18n/text'
 
 /**
@@ -157,7 +157,7 @@ function reportUnsupported(d: UnsupportedDevice): Promise<void> {
 /** The usage pages of a device not supported yet, as its card writes them. */
 function pages(d: UnsupportedDevice): string {
   const all = usagePages(d)
-  return t('devices.usagePages', { pages: all.join(', ') }, all.length)
+  return t('devices.usagePages', { pages: joinNames(all) }, all.length)
 }
 
 /** The definition in use when the file chosen does not load. */

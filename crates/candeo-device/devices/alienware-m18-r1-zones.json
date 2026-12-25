@@ -37,7 +37,15 @@
     { "rect": [9, 8.65, 0.8, 0.7], "r": 0.12 }
   ],
   "regions": [
-    { "id": "ring", "name": { "en": "Ring", "fr": "Anneau" }, "lights": [0, 1] },
+    { "id": "ring", "name": {
+      "en": "Ring",
+      "fr": "Anneau",
+      "es": "Anillo",
+      "de": "Ring",
+      "pt": "Anel",
+      "zh": "光环",
+      "ja": "リング"
+    }, "lights": [0, 1] },
     { "id": "logo", "name": "Logo", "lights": [2] }
   ],
   "examples": [

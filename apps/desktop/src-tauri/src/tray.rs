@@ -1173,7 +1173,16 @@ mod tests {
             effect_line("Diagonal wave", 2, Language::En),
             "Diagonal wave + 2 layers"
         );
-        assert_eq!(effect_line("Vague", 2, Language::Fr), "Vague + 2 calques");
+        for (language, line) in [
+            (Language::Fr, "Wave + 2 calques"),
+            (Language::Es, "Wave + 2 capas"),
+            (Language::De, "Wave + 2 Ebenen"),
+            (Language::Pt, "Wave + 2 camadas"),
+            (Language::Zh, "Wave + 2 个图层"),
+            (Language::Ja, "Wave + レイヤー 2 個"),
+        ] {
+            assert_eq!(effect_line("Wave", 2, language), line);
+        }
         let layer = |running| crate::runtime::LayerEngineStatus {
             layer: "l1".into(),
             running,

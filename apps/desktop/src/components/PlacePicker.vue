@@ -15,7 +15,7 @@ import type { Blend } from '../api/layers'
 import { useHandMask } from '../composables/boards'
 import { BLENDS, blendName, blendOf, blendSentence, opacityOf } from '../composables/layers'
 import { litAt, placeName, placeOf, placesOver, type Board, type Place } from '../composables/place'
-import { t } from '../i18n'
+import { joinNames, t } from '../i18n'
 import RegionGlyph from './RegionGlyph.vue'
 
 const props = defineProps<{
@@ -116,7 +116,7 @@ function onOpacity(e: Event): void {
         </label>
       </div>
       <p v-if="dark.length" class="dark" role="status">
-        {{ t('place.dark', { names: dark.join(', ') }) }}
+        {{ t('place.dark', { names: joinNames(dark) }) }}
       </p>
 
       <div class="look">

@@ -62,8 +62,9 @@ mix both languages inside a new function or type.
 Introduced by #73. Every screen, the tray and command errors go through the
 catalogs; new interface text goes there too.
 
-- **Catalogs:** `apps/desktop/src/locales/en.json` is the reference, `fr.json`
-  a complete translation. Missing keys fall back to English.
+- **Catalogs:** `apps/desktop/src/locales/en.json` is the reference; `fr`, `es`,
+  `de`, `pt` (Brazil), `zh` (simplified) and `ja` are complete translations. A
+  new text comes in the seven. Missing keys fall back to English.
 - **Keys** are namespaced by screen or feature: `devices.adopt`, `tray.quit`,
   `errors.deviceNotOpen`. Placeholders are named (`{name}`); never build a
   sentence by joining translated fragments.
@@ -80,16 +81,18 @@ catalogs; new interface text goes there too.
 - **English only:** logs, the copied diagnostic, and what an effect's author
   reads: load and render errors, like TypeScript's diagnostics.
 - **Language setting:** `language` in `settings.json`, `"system"` by default,
-  or `"en"` / `"fr"`, resolved in Rust (`src-tauri/src/language.rs`): the
+  or a catalog's code, resolved in Rust (`src-tauri/src/language.rs`): the
   display language on Windows (`GetUserDefaultUILanguage`), `LC_ALL`,
   `LC_MESSAGES` or `LANG` elsewhere; an unsupported language falls back to
   English. Changing it re-renders the window and rebuilds the tray menu.
 - **Effects:** an effect's name is its file name and is not translated. Its
   `description` and parameter `label`s accept a string or a map of languages
   (`docs/design/effects-library.md` §2); they do not go through the catalogs.
-- **Guards:** `vue-tsc` checks `fr.json` against the shape of `en.json`, a test
-  checks that they have the same keys, and a Rust test reads the sources for
-  every key and `Failure` code used from Rust.
+- **Guards:** `vue-tsc` checks each catalog against the shape of `en.json`, a test
+  checks that they have the same keys and placeholders, as many plural forms as
+  English or a single one (`devices.summary.unreachable` may add *none*), with
+  no vue-i18n syntax that Rust does not read, and a Rust test reads the sources
+  for every key and `Failure` code used from Rust.
 
 ## Interface text
 

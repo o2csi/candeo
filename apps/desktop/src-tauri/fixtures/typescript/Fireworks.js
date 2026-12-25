@@ -1,4 +1,4 @@
-// TypeScript 5.9.3 (Monaco 0.57.0), transpileModule for ES2020, before #381. Source SHA-256: 63fe26ab6c076d8de1555fadf21a7dd5d60a2637fee4da857d0849dbb450f250
+// TypeScript 6.0.3, transpileModule for ES2020, which gives the output of 5.9.3 (Monaco 0.57.0) byte for byte on the sources of before #381. Source SHA-256: 651f410d7822d47b750f58eccfdad78df295d534e09aa8830d7870b4c696d1bd
 // Fireworks — bursts of light on random keys at each beat of the sound
 // playing, more of them when it is loud.
 //
@@ -27,15 +27,32 @@ export default defineEffect({
     description: {
         en: 'Bursts of light on random keys at each beat of the sound, more when it is loud',
         fr: 'Des gerbes de lumière sur des touches au hasard à chaque temps fort, plus nombreuses quand c’est fort',
+        es: 'Estallidos de luz en teclas al azar en cada golpe del sonido, más cuando suena fuerte',
+        de: 'Lichtblitze auf zufälligen Tasten bei jedem Beat, mehr, wenn es laut ist',
+        pt: 'Explosões de luz em teclas aleatórias a cada batida do som, mais quando está alto',
+        zh: '每个节拍都在随机按键上迸发光芒，声音越大越多',
+        ja: 'ビートごとに不規則なキーで光がはじけ、音が大きいほど増える',
     },
     kinds: 'all',
     requires: ['geometry'],
     inputs: ['audio'],
     params: {
-        background: { kind: 'color', label: { en: 'Background', fr: 'Fond' }, default: BACKGROUND },
+        background: {
+            kind: 'color',
+            label: { en: 'Background', fr: 'Fond', es: 'Fondo', de: 'Hintergrund', pt: 'Fundo', zh: '背景', ja: '背景' },
+            default: BACKGROUND,
+        },
         saturation: {
             kind: 'number',
-            label: { en: 'Colour saturation', fr: 'Saturation des couleurs' },
+            label: {
+                en: 'Colour saturation',
+                fr: 'Saturation des couleurs',
+                es: 'Saturación del color',
+                de: 'Farbsättigung',
+                pt: 'Saturação das cores',
+                zh: '颜色饱和度',
+                ja: '色の彩度',
+            },
             min: 0,
             max: 1,
             step: 0.05,

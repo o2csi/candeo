@@ -76,7 +76,7 @@ import {
   type Frequency,
   type Simple,
 } from '../composables/rules'
-import { t } from '../i18n'
+import { joinNames, t } from '../i18n'
 
 const router = useRouter()
 const { readBoards, boardsOf } = useBoards()
@@ -378,9 +378,7 @@ function onCard(rule: Rule): boolean {
 }
 
 function devicesText(rule: Rule): string {
-  return listedDevices([], rule.devices, boardsOf(rule.devices))
-    .map((d) => d.name)
-    .join(', ')
+  return joinNames(listedDevices([], rule.devices, boardsOf(rule.devices)).map((d) => d.name))
 }
 
 // The places are drawn on each keyboard of a rule, controlled now or not.

@@ -251,7 +251,7 @@ import {
 import { apart, merge, sendLive, useSettings } from '../composables/useSettings'
 import { firstEffects, useWelcome, welcomeStep } from '../composables/welcome'
 import { refreshLibrary, relistLibrary } from '../editor/library'
-import { t } from '../i18n'
+import { joinNames, t } from '../i18n'
 import { localized } from '../i18n/text'
 import { painted, toggled } from '../keyboard/keySelection'
 import { useSimulatorFeed, type PreviewedStack } from '../keyboard/simulatorFeed'
@@ -3552,7 +3552,7 @@ onBeforeUnmount(() => {
           class="new"
           type="button"
           :disabled="working"
-          :title="t('effects.restoreTitle', { names: missingBuiltinNames.join(', ') })"
+          :title="t('effects.restoreTitle', { names: joinNames(missingBuiltinNames) })"
           @click="restore(missingBuiltinNames)"
         >
           <span class="plus" aria-hidden="true">↺</span>

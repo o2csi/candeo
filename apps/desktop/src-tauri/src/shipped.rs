@@ -218,7 +218,7 @@ mod tests {
             );
             // Shipped effects describe themselves in every language the
             // interface speaks, English first.
-            for language in ["en", "fr"] {
+            for language in crate::language::Language::ALL.map(|l| l.code()) {
                 assert!(
                     declared["description"][language]
                         .as_str()
@@ -227,6 +227,12 @@ mod tests {
                     s.name
                 );
                 for (id, spec) in declared["params"].as_object().unwrap() {
+                    assert!(
+                        spec["kind"] != "choice"
+                            || spec["options"].as_array().is_some_and(|o| !o.is_empty()),
+                        "\"{}\": \"{id}\" has nothing to choose",
+                        s.name
+                    );
                     assert!(
                         spec["label"][language]
                             .as_str()

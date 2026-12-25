@@ -3,17 +3,18 @@
 //! typed cases of #364 and its two cases where class fields behave
 //! differently, render the same bytes either way.
 //!
-//! `fixtures/typescript/` holds what `transpile()` in
-//! `apps/desktop/src/editor/effect.ts` gave before the move: Monaco 0.57's
-//! TypeScript 5.9.3, `transpileModule` for ES2020. Each file starts with the
-//! SHA-256 of the source it was compiled from. A shipped effect's source is
-//! its own, in `packages/effects/`; the typed cases, since no shipped effect
-//! carries types, keep theirs next to their output.
+//! `fixtures/typescript/` holds TypeScript's own output, `transpileModule` for
+//! ES2020: what the window's 5.9.3 gave before the move for the typed cases,
+//! and for the shipped effects, what 6.0.3 gives on their sources since they
+//! were translated (#488), the two being the same byte for byte on those of
+//! before. Each file starts with the SHA-256 of the source it was compiled
+//! from. A shipped effect's source is its own, in `packages/effects/`; the typed
+//! cases, since no shipped effect carries types, keep theirs next to their
+//! output.
 //!
-//! A shipped effect changed or added since the move has no TypeScript output to
-//! compare with: the test says so, and its fixture goes. Oxc's output is the
-//! reference from then on, and these cases are what an upgrade of Oxc
-//! compares again.
+//! A shipped effect changed since then fails the test until TypeScript compiles
+//! it again, never Oxc, which would compare with itself; those of `CHANGED` are
+//! not compared. These cases are what an upgrade of Oxc compares again.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -27,7 +28,7 @@ fn fixtures() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/typescript")
 }
 
-/// The shipped effects changed or added since the move: they have no fixture.
+/// The shipped effects with no TypeScript reference.
 const CHANGED: [&str; 3] = ["Counter-Strike 2", "Dota 2", "Gauge"];
 
 struct Case {
@@ -237,8 +238,10 @@ fn run(js: &str, layout: &'static Layout) -> Result<Run, String> {
 #[test]
 fn every_case_renders_the_same_frames_compiled_by_oxc_as_by_typescript() {
     let cases = cases();
-    assert_eq!(cases.len(), crate::shipped::ALL.len() - CHANGED.len() + 6);
+    // Written out: an effect set aside in `CHANGED` is one compared no more.
+    assert_eq!(cases.len(), 24 + 6);
     let mut stale = Vec::new();
+    let mut compared = 0;
     for case in &cases {
         if compiled_from(&case.typescript) != sha256(&case.source) {
             stale.push(case.name.clone());
@@ -266,12 +269,17 @@ fn every_case_renders_the_same_frames_compiled_by_oxc_as_by_typescript() {
                 }
                 _ => assert_eq!(before, after, "{at}"),
             }
+            compared += 1;
         }
     }
     assert!(
         stale.is_empty(),
-        "changed since the move to Oxc (#381), so no TypeScript output describes \
-         them any more: name them in CHANGED and delete their fixture in \
+        "changed since TypeScript compiled them: compile them again with \
+         TypeScript's transpileModule for ES2020, never with Oxc, into \
          fixtures/typescript/: {stale:?}"
+    );
+    assert_eq!(
+        compared,
+        (24 + 6) * candeo_device::definition::builtin().len()
     );
 }
