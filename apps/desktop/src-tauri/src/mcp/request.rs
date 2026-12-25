@@ -304,3 +304,44 @@ pub fn answer_mcp_request(
         None => Ok(false),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const YES: Answer = Answer::Agreed { always: false };
+
+    fn shown(asking: &Arc<Asking>) -> Place {
+        let place = asking.reserve().unwrap();
+        place.show(serde_json::json!({}));
+        place
+    }
+
+    /// The answer and the end of the two minutes come together: the first of
+    /// them holds, and the other finds it settled.
+    #[test]
+    fn an_answer_given_as_time_runs_out_counts() {
+        let asking = Arc::<Asking>::default();
+        let mut place = shown(&asking);
+        assert!(asking.answer("main", place.id, YES).unwrap());
+        assert!(asking.expire(place.id));
+        assert_eq!(place.answered.try_recv(), Ok(YES));
+        assert!(place.claim(&CancellationToken::new()).take().is_ok());
+
+        let late = shown(&asking);
+        assert!(!asking.expire(late.id));
+        assert!(!asking.answer("main", late.id, YES).unwrap());
+    }
+
+    /// The call went while its change was queued, before anything said it was
+    /// cancelled.
+    #[test]
+    fn a_change_whose_request_is_gone_is_not_made() {
+        let asking = Arc::<Asking>::default();
+        let place = shown(&asking);
+        let claim = place.claim(&CancellationToken::new());
+        assert!(asking.answer("main", place.id, YES).unwrap());
+        drop(place);
+        assert_eq!(claim.take().unwrap_err().code, "mcpCallEnded");
+    }
+}

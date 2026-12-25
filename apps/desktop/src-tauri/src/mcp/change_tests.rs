@@ -307,6 +307,8 @@ async fn each_change_waits_for_the_window_then_is_made_once() {
         let (calling, request) = bench.ask(tool, arguments).await;
         assert_eq!(request["assistant"], "test-assistant", "{tool}");
         assert_eq!(bench.state(), before, "{tool} acted before the answer");
+        // The window came forward for it, once.
+        assert_eq!(*bench.f.told.lock().unwrap(), [Told::Revealed], "{tool}");
         bench.answer(YES);
         let result = succeeded(&ended(calling).await);
         let f = &bench.f;
@@ -433,6 +435,12 @@ async fn one_request_waits_at_a_time_and_reading_goes_on() {
     let (calling, request) = bench
         .ask("stop_effect", json!({ "device": KEYBOARD }))
         .await;
+    // The place is asked for before anything is drawn: this one would not render.
+    let trips = "export default { render() { null!.x } }";
+    bench.f.library().add_effect("Trips", trips).unwrap();
+    let trips = json!({ "device": KEYBOARD, "effect": "user:Trips" });
+    let second = bench.client.call_tool(call("apply_effect", trips)).await;
+    assert_eq!(refused(&second.unwrap())["code"], "mcpConfirmationPending");
     let (other, _) = connect_to(Arc::clone(&bench.f), ProtocolVersion::V_2026_07_28).await;
     let delete = || {
         call(
@@ -1514,6 +1522,11 @@ async fn a_correction_known_to_fail_replaces_nothing() {
     for (source, step) in [
         ("export default { render() { null!.x } }", "render"),
         ("throw new Error('no')", "load"),
+        // At an instant the check looks at and the drawing does not.
+        (
+            "export default { render({ time }: any) { if (time === 1.25) null!.x } }",
+            "render",
+        ),
     ] {
         let fails = json!({ "name": "Glow", "source": source, "replace": true });
         let refusal = refused(&bench.done("save_effect", fails).await);
@@ -1815,7 +1828,7 @@ async fn the_log_says_how_each_change_was_allowed_and_quotes_nothing() {
             .done("stop_effect", json!({ "device": KEYBOARD }))
             .await,
     );
-    // Paths given for a region, an effect and a preset's title.
+    // Paths given for a region, an effect, a preset's title and a preset's effect.
     let path = "C:/Users/someone/secret";
     split(f);
     for (tool, arguments) in [
@@ -1825,6 +1838,10 @@ async fn the_log_says_how_each_change_was_allowed_and_quotes_nothing() {
         (
             "delete_preset",
             json!({ "effect": "user:Glow", "name": path }),
+        ),
+        (
+            "rename_preset",
+            json!({ "effect": path, "from": "Calm", "to": "Quiet" }),
         ),
     ] {
         refused(&bench.done(tool, arguments).await);
@@ -1844,6 +1861,7 @@ async fn the_log_says_how_each_change_was_allowed_and_quotes_nothing() {
         ("not needed", "mcpInvalidArguments", false, false),
         ("not needed", "effectNotFound", false, true),
         ("not needed", "nameForbiddenCharacter", false, false),
+        ("not needed", "presetNotFound", false, false),
         ("not needed", "presetNotFound", false, false),
     ];
     assert_eq!(lines.len(), says.len(), "{lines:#?}");
