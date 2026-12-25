@@ -90,11 +90,11 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 function actions({ run, send }, L) {
   const js = (body) => run(`(() => { ${body} })()`)
-  const click = async (text, wait = 800) => {
+  const click = async (text, wait = 800, exact = false) => {
     const done = await js(`
       const t = ${JSON.stringify(text)}
       const all = [...document.querySelectorAll('button, a, label, [role=button], [role=tab], li')]
-      const el = all.find(e => e.textContent.trim() === t) || all.find(e => e.textContent.trim().startsWith(t))
+      const el = all.find(e => e.textContent.trim() === t) || (!${exact} && all.find(e => e.textContent.trim().startsWith(t)))
       if (!el) return false
       el.scrollIntoView({ block: 'center' }); el.click(); return true`)
     await sleep(wait)
@@ -102,6 +102,8 @@ function actions({ run, send }, L) {
   }
   return {
     click,
+    // Its exact words: in Settings, others start with them, *Volver a ver la guía* or *Zurücksetzen*.
+    back: (wait) => click(L.back, wait, true),
     nav: async (tab) => {
       await js(`const e = [...document.querySelectorAll('header a, header button, nav a, nav button')].find(e => e.textContent.trim() === ${JSON.stringify(tab)}); e && e.click()`)
       await sleep(1000)
@@ -162,7 +164,7 @@ async function storeSet(cdp, lang, exe) {
   const L = LABELS[lang]
   const a = actions(cdp, L)
   const out = (name) => join(HERE, LOCALES[lang], name)
-  await a.click(L.back)
+  await a.back()
   await a.nav(L.devices)
   const wasSplit = await a.split(false)
   await a.nav(L.effects)
@@ -209,7 +211,7 @@ async function storeSet(cdp, lang, exe) {
   await a.click('Diagonal wave')
   await a.click(L.view, 3000)
   await a.shot(out('08-editor.png'))
-  await a.click(L.back)
+  await a.back()
   await a.nav(L.activity)
   await a.shot(out('09-activity.png'))
   await a.nav(L.effects)
@@ -240,7 +242,7 @@ async function main() {
     throw new Error('assistants light without asking, or the setting could not be read: see Assistants in Settings')
   const en = actions(cdp, LABELS.en)
   // The app's language and Valve's integration, whatever they are, to come back to them.
-  for (const { back } of Object.values(LABELS)) await en.click(back, 100)
+  for (const { back } of Object.values(LABELS)) await en.click(back, 100, true)
   await toSettings(cdp)
   const was = await en.language('en')
   if (was === null) throw new Error('the language setting was not found in Settings')
