@@ -1,6 +1,9 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 
-import { bubblePlace, tourStops, useTour } from './tour'
+import { bubblePlace, tourStops, useTour, visiblePart } from './tour'
+
+// Shared by the window: a test that fails midway must not decide the next one.
+afterEach(() => useTour().close())
 
 describe('the stops of the tour', () => {
   it('go through every tab', () => {
@@ -74,6 +77,29 @@ describe('where the bubble goes', () => {
       left: 688,
       top: 538,
     })
+  })
+})
+
+describe('what is lit of an element', () => {
+  const column = { left: 0, top: 100, width: 250, height: 400 }
+  const room = { left: 0, top: 0, width: 1000, height: 700 }
+
+  it('is all of one that fits', () => {
+    const target = { left: 10, top: 120, width: 200, height: 50 }
+    expect(visiblePart(target, [column, room])).toEqual(target)
+  })
+
+  it('stops where its column does, not at the edge of the window', () => {
+    expect(visiblePart({ left: 10, top: 40, width: 200, height: 600 }, [column, room])).toEqual({
+      left: 10,
+      top: 100,
+      width: 200,
+      height: 400,
+    })
+  })
+
+  it('is nothing once scrolled away', () => {
+    expect(visiblePart({ left: 10, top: 520, width: 200, height: 50 }, [column, room])).toBeNull()
   })
 })
 

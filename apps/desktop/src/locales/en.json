@@ -97,7 +97,7 @@
     },
     "gamesOff": {
       "title": "Do you play?",
-      "text": "Tick this to show the Games tab: what happens in your game then shows on your keys."
+      "text": "Tick this to show the Games tab, then connect your game there: what happens in it shows on your keys."
     },
     "activity": {
       "title": "What changed it?",

@@ -82,8 +82,8 @@ needs neither an account nor a download: every step of the guide is about light.
 
 Offered at the end of the guide, *Take the tour* or *Later*, and open to anyone
 from *Settings*. The window dims but for one element, a bubble says what it is
-for, and the screens open by themselves. It adds no rule, no layer, and applies
-nothing. *Quit* and Escape leave it at any stop.
+for, and the screens open by themselves, as a click on their tab would open them.
+It adds no rule and no layer, and applies nothing. *Quit* and Escape leave it at any stop.
 
 | Stop | Where | What it lights |
 |---|---|---|

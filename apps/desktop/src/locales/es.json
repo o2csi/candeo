@@ -97,7 +97,7 @@
     },
     "gamesOff": {
       "title": "¿Juegas?",
-      "text": "Marca esta casilla para mostrar la pestaña Juegos: lo que ocurre en tu juego se mostrará en tus teclas."
+      "text": "Marca esta casilla para mostrar la pestaña Juegos y conecta allí tu juego: lo que ocurre en él se muestra en tus teclas."
     },
     "activity": {
       "title": "¿Qué lo ha cambiado?",

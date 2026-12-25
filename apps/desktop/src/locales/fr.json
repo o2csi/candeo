@@ -97,7 +97,7 @@
     },
     "gamesOff": {
       "title": "Vous jouez ?",
-      "text": "Cochez cette case pour afficher l'onglet Jeux : ce qui se passe dans votre jeu s'affiche alors sur vos touches."
+      "text": "Cochez cette case pour afficher l'onglet Jeux, puis connectez-y votre jeu : ce qui s'y passe s'affiche sur vos touches."
     },
     "activity": {
       "title": "Qui a changé quoi ?",

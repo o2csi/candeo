@@ -52,6 +52,20 @@ export interface Box {
   height: number
 }
 
+/** What is left of an element inside all the boxes that cut it, `null` when nothing is. */
+export function visiblePart(target: Box, cuts: readonly Box[]): Box | null {
+  let { left, top } = target
+  let right = left + target.width
+  let bottom = top + target.height
+  for (const cut of cuts) {
+    left = Math.max(left, cut.left)
+    top = Math.max(top, cut.top)
+    right = Math.min(right, cut.left + cut.width)
+    bottom = Math.min(bottom, cut.top + cut.height)
+  }
+  return right > left && bottom > top ? { left, top, width: right - left, height: bottom - top } : null
+}
+
 /** Between the lit element and the bubble, and between the bubble and the window's edge. */
 const GAP = 12
 const EDGE = 8

@@ -11,7 +11,7 @@ import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from 'vue'
 import { useRouter } from 'vue-router'
 
 import { valveGames } from '../composables/games'
-import { bubblePlace, tourStops, useTour, type Box } from '../composables/tour'
+import { bubblePlace, tourStops, useTour, visiblePart, type Box } from '../composables/tour'
 import { useWelcome } from '../composables/welcome'
 import { t } from '../i18n'
 
@@ -51,6 +51,16 @@ function find(): Element | null {
 
 let frame = 0
 let shown: Element | null = null
+/** What scrolls or cuts the element: only what they show of it is lit. */
+let cutters: Element[] = []
+
+function cuttersOf(target: Element): Element[] {
+  const found: Element[] = []
+  for (let e = target.parentElement; e; e = e.parentElement) {
+    if (getComputedStyle(e).overflow !== 'visible') found.push(e)
+  }
+  return found
+}
 
 /**
  * Followed at each frame rather than measured once: a screen just opened is
@@ -61,10 +71,16 @@ function follow(): void {
   const target = find()
   if (target !== shown) {
     shown = target
+    cutters = target ? cuttersOf(target) : []
     target?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   }
   const room = { width: window.innerWidth, height: window.innerHeight }
-  const next = target ? lit(target.getBoundingClientRect(), room) : null
+  const seen = target
+    ? visiblePart(target.getBoundingClientRect(), cutters.map((e) => e.getBoundingClientRect()))
+    : null
+  // A smaller window can push it out of sight.
+  if (target && !seen) target.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  const next = seen ? lit(seen, room) : null
   if (!same(next, hole.value)) hole.value = next
   if (!bubble.value) return
   const spot = bubblePlace(
@@ -75,14 +91,14 @@ function follow(): void {
   if (spot.left !== place.value.left || spot.top !== place.value.top) place.value = spot
 }
 
-function lit(r: DOMRect, room: { width: number; height: number }): Box {
+function lit(r: Box, room: { width: number; height: number }): Box {
   const left = Math.max(2, r.left - MARGIN)
   const top = Math.max(2, r.top - MARGIN)
   return {
     left,
     top,
-    width: Math.min(room.width - 2, r.right + MARGIN) - left,
-    height: Math.min(room.height - 2, r.bottom + MARGIN) - top,
+    width: Math.min(room.width - 2, r.left + r.width + MARGIN) - left,
+    height: Math.min(room.height - 2, r.top + r.height + MARGIN) - top,
   }
 }
 
