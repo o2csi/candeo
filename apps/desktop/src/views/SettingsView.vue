@@ -41,6 +41,7 @@ import SystemSettings from '../components/SystemSettings.vue'
 import { useDevice } from '../composables/useDevice'
 import { useEffects } from '../composables/useEffects'
 import { setValveGames, valveGames } from '../composables/games'
+import { useTour } from '../composables/tour'
 import { useSettings } from '../composables/useSettings'
 import { useTheme } from '../composables/useTheme'
 import { useUpdateCheck, type Found } from '../composables/useUpdateCheck'
@@ -51,6 +52,7 @@ const { busy, refresh } = useDevice()
 const { dropAll } = useSettings()
 const { forgetApplied } = useEffects()
 const { restart: restartWelcome, replay } = useWelcome()
+const { start: startTour } = useTour()
 const { load: loadTheme } = useTheme()
 
 // ---------------------------------------------------------------- language
@@ -368,9 +370,12 @@ onMounted(() => {
       </div>
     </section>
 
-    <section class="block" aria-labelledby="help-title">
+    <section class="block" data-tour="help" aria-labelledby="help-title">
       <h2 id="help-title">{{ t('settings.help.title') }}</h2>
-      <button type="button" class="ghost" @click="seeGuide">{{ t('settings.help.guide') }}</button>
+      <div class="help-actions">
+        <button type="button" class="ghost" @click="seeGuide">{{ t('settings.help.guide') }}</button>
+        <button type="button" class="ghost" @click="startTour">{{ t('settings.help.tour') }}</button>
+      </div>
     </section>
 
     <section v-if="resume !== null" class="block" aria-labelledby="startup-title">
@@ -403,7 +408,7 @@ onMounted(() => {
 
     <SignalsSettings :key="resets" />
 
-    <section class="block" aria-labelledby="games-title">
+    <section class="block" data-tour="games" aria-labelledby="games-title">
       <h2 id="games-title">{{ t('settings.games.title') }}</h2>
       <label class="level">
         <input type="checkbox" :checked="valveGames" @change="onValveGames" />
@@ -558,6 +563,12 @@ onMounted(() => {
 </template>
 
 <style scoped>
+.help-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gap-2);
+}
+
 .page {
   display: flex;
   flex-direction: column;

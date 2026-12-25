@@ -65,6 +65,55 @@
     "done": "Terminer",
     "skip": "Passer le guide"
   },
+  "tour": {
+    "offer": {
+      "title": "Faire le tour de Candeo ?",
+      "text": "{n} arrêts pour voir où se trouve chaque chose.",
+      "start": "Faire la visite",
+      "later": "Plus tard"
+    },
+    "effects": {
+      "title": "Tous vos effets",
+      "text": "Cliquez sur un effet pour en voir un aperçu, puis sur Appliquer pour l'envoyer à votre appareil."
+    },
+    "layers": {
+      "title": "Vos calques",
+      "text": "Ajoutez ici un autre effet, sur les touches de votre choix."
+    },
+    "follow": {
+      "title": "Des réglages vivants",
+      "text": "Un réglage peut suivre le son, ou l'activité de votre ordinateur."
+    },
+    "automations": {
+      "title": "Au bon moment",
+      "text": "Une règle affiche un effet quand vous l'avez décidé, puis vous rend votre éclairage."
+    },
+    "devices": {
+      "title": "Vos appareils",
+      "text": "Pilotez ou libérez un appareil quand vous voulez."
+    },
+    "games": {
+      "title": "Vos parties",
+      "text": "Connectez un jeu : ce qui s'y passe peut s'afficher sur vos touches."
+    },
+    "gamesOff": {
+      "title": "Vous jouez ?",
+      "text": "Cochez cette case pour afficher l'onglet Jeux. Vous y connectez un jeu : ce qui s'y passe peut alors s'afficher sur vos touches."
+    },
+    "activity": {
+      "title": "Qui a changé quoi ?",
+      "text": "Votre éclairage a changé tout seul ? L'explication est ici."
+    },
+    "help": {
+      "title": "À vous de jouer",
+      "text": "Le guide et la visite se relancent d'ici."
+    },
+    "progress": "{n} sur {total}",
+    "quit": "Quitter",
+    "back": "Retour",
+    "next": "Suivant",
+    "done": "Terminer"
+  },
   "effects": {
     "columns": {
       "devices": "Appareils",
@@ -826,7 +875,8 @@
     },
     "help": {
       "title": "Aide",
-      "guide": "Revoir le guide"
+      "guide": "Revoir le guide",
+      "tour": "Refaire la visite"
     },
     "startup": {
       "title": "Démarrage",

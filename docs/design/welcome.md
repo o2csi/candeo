@@ -81,7 +81,29 @@ Read in the comparison of November 2026 (`docs/comparison/rgb-controllers.md`
 layout; Artemis opens a wizard that installs plugins from its Workshop. Candeo
 needs neither an account nor a download: every step of the guide is about light.
 
-## 6. Not here
+## 6. The tour of the tabs
 
-Where things are in the other tabs: a tour of them, offered at the end of the
-guide, is the next step of #490.
+Offered at the end of the guide, *Take the tour* or *Later*, and open to anyone
+from *Settings*. The window dims but for one element, a bubble says what it is
+for, and the screens open by themselves, as a click on their tab would open them.
+It adds no rule and no layer, and applies nothing. *Quit* leaves it, *Finish* on
+the last stop, and Escape on all of them.
+
+| Stop | Where | What it lights |
+|---|---|---|
+| All your effects | *Effects* | the list |
+| Your layers | *Effects* | the stack of the selected device, else the column of devices |
+| Settings that move | *Effects* | the first *Value / Signal / Sound / System* switch, else the effect's panel |
+| At the right moment | *Automations* | the first rule, or the examples offered without one, else *New rule* |
+| Your devices | *Devices* | *Release*, else *Control*, else the head of the list |
+| Your games | *Games* | the first game |
+| What changed it? | *Activity* | the table, or its empty line |
+| Over to you | *Settings* | *Help* |
+
+*Games* is hidden until its option is ticked. The tour then points at that option
+in *Settings*, after *Activity*, rather than skipping the stop: someone new would
+not learn that games exist.
+
+An element is named by a `data-tour` attribute in its own screen, and the stops
+are in `composables/tour.ts`. A stop whose element is missing keeps its bubble, in
+the middle of the window: a changed screen never blocks the tour.

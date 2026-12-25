@@ -65,6 +65,55 @@
     "done": "Terminar",
     "skip": "Omitir la guía"
   },
+  "tour": {
+    "offer": {
+      "title": "¿Quieres hacer un recorrido por Candeo?",
+      "text": "{n} paradas para ver dónde está cada cosa.",
+      "start": "Hacer el recorrido",
+      "later": "Más tarde"
+    },
+    "effects": {
+      "title": "Todos tus efectos",
+      "text": "Haz clic en uno para ver una vista previa y luego en Aplicar para enviarlo a tu dispositivo."
+    },
+    "layers": {
+      "title": "Tus capas",
+      "text": "Añade aquí otro efecto, en las teclas que elijas."
+    },
+    "follow": {
+      "title": "Ajustes con vida",
+      "text": "Un ajuste puede seguir el sonido o la actividad de tu ordenador."
+    },
+    "automations": {
+      "title": "En el momento justo",
+      "text": "Una regla muestra un efecto cuando tú lo decides y luego te devuelve tu iluminación."
+    },
+    "devices": {
+      "title": "Tus dispositivos",
+      "text": "Controla o libera un dispositivo cuando quieras."
+    },
+    "games": {
+      "title": "Tus partidas",
+      "text": "Conecta un juego: lo que ocurre en él puede mostrarse en tus teclas."
+    },
+    "gamesOff": {
+      "title": "¿Juegas?",
+      "text": "Marca esta casilla para mostrar la pestaña Juegos. Allí conectas un juego: lo que ocurre en él puede mostrarse en tus teclas."
+    },
+    "activity": {
+      "title": "¿Qué lo ha cambiado?",
+      "text": "¿Tu iluminación ha cambiado sola? La explicación está aquí."
+    },
+    "help": {
+      "title": "Ahora te toca a ti",
+      "text": "La guía y el recorrido se vuelven a iniciar desde aquí."
+    },
+    "progress": "{n} de {total}",
+    "quit": "Salir",
+    "back": "Atrás",
+    "next": "Siguiente",
+    "done": "Terminar"
+  },
   "effects": {
     "columns": {
       "devices": "Dispositivos",
@@ -826,7 +875,8 @@
     },
     "help": {
       "title": "Ayuda",
-      "guide": "Volver a ver la guía"
+      "guide": "Volver a ver la guía",
+      "tour": "Repetir el recorrido"
     },
     "startup": {
       "title": "Inicio",

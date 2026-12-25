@@ -65,6 +65,55 @@
     "done": "Concluir",
     "skip": "Pular o guia"
   },
+  "tour": {
+    "offer": {
+      "title": "Quer fazer um tour pelo Candeo?",
+      "text": "{n} paradas para ver onde fica cada coisa.",
+      "start": "Fazer o tour",
+      "later": "Mais tarde"
+    },
+    "effects": {
+      "title": "Todos os seus efeitos",
+      "text": "Clique em um para ver uma prévia e depois em Aplicar para enviá-lo ao seu dispositivo."
+    },
+    "layers": {
+      "title": "Suas camadas",
+      "text": "Adicione aqui outro efeito, nas teclas que você escolher."
+    },
+    "follow": {
+      "title": "Ajustes com vida",
+      "text": "Um ajuste pode seguir o som ou a atividade do seu computador."
+    },
+    "automations": {
+      "title": "Na hora certa",
+      "text": "Uma regra mostra um efeito quando você decide e depois devolve a sua iluminação."
+    },
+    "devices": {
+      "title": "Seus dispositivos",
+      "text": "Controle ou libere um dispositivo quando quiser."
+    },
+    "games": {
+      "title": "Suas partidas",
+      "text": "Conecte um jogo: o que acontece nele pode aparecer nas suas teclas."
+    },
+    "gamesOff": {
+      "title": "Você joga?",
+      "text": "Marque esta caixa para mostrar a aba Jogos. Nela você conecta um jogo: o que acontece nele pode aparecer nas suas teclas."
+    },
+    "activity": {
+      "title": "O que mudou?",
+      "text": "Sua iluminação mudou sozinha? A explicação está aqui."
+    },
+    "help": {
+      "title": "Agora é com você",
+      "text": "O guia e o tour recomeçam por aqui."
+    },
+    "progress": "{n} de {total}",
+    "quit": "Sair",
+    "back": "Voltar",
+    "next": "Avançar",
+    "done": "Concluir"
+  },
   "effects": {
     "columns": {
       "devices": "Dispositivos",
@@ -826,7 +875,8 @@
     },
     "help": {
       "title": "Ajuda",
-      "guide": "Ver o guia novamente"
+      "guide": "Ver o guia novamente",
+      "tour": "Refazer o tour"
     },
     "startup": {
       "title": "Inicialização",

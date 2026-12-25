@@ -113,6 +113,7 @@ const advancedChosen = reactive<Record<string, boolean>>({})
 
 let unlisten: UnlistenFn | null = null
 let unlistenSignals: UnlistenFn | null = null
+let gone = false
 
 /**
  * What the signals add to the tab: suggestions and a warning. Neither is needed
@@ -156,13 +157,20 @@ async function load(): Promise<void> {
 onMounted(async () => {
   await Promise.all([load(), loadSignals()])
   // The tray pauses automations too: what this screen shows follows.
-  unlisten = await onStateChanged(() => void Promise.all([load(), loadSignals()])).catch(
+  if (gone) return
+  const stop = await onStateChanged(() => void Promise.all([load(), loadSignals()])).catch(
     () => null,
   )
-  unlistenSignals = await onSignalsChanged(() => void loadSignals()).catch(() => null)
+  // Left while it was subscribing: nobody would unsubscribe.
+  if (gone) return stop?.()
+  unlisten = stop
+  const stopSignals = await onSignalsChanged(() => void loadSignals()).catch(() => null)
+  if (gone) return stopSignals?.()
+  unlistenSignals = stopSignals
 })
 
 onBeforeUnmount(() => {
+  gone = true
   unlisten?.()
   unlistenSignals?.()
 })
@@ -415,6 +423,7 @@ function onDrop(to: number): void {
         v-for="(raw, index) in rules"
         :key="editable(raw) ? raw.id : index"
         class="rule"
+        data-tour="rule"
         :class="{ off: editable(raw) && !switchedOn(raw) }"
         @dragover.prevent
         @drop="onDrop(index)"
@@ -632,7 +641,7 @@ function onDrop(to: number): void {
       </li>
     </ol>
 
-    <div v-else-if="loaded" class="empty">
+    <div v-else-if="loaded" class="empty" data-tour="rule">
       <p>{{ t('automations.empty') }}</p>
       <button type="button" class="solid" @click="addExamples">
         {{ t('automations.addExamples') }}
@@ -640,7 +649,7 @@ function onDrop(to: number): void {
     </div>
 
     <footer class="foot">
-      <button type="button" class="ghost" @click="addRule">{{ t('automations.newRule') }}</button>
+      <button type="button" class="ghost" data-tour="newRule" @click="addRule">{{ t('automations.newRule') }}</button>
       <p v-if="rules.length > 1" class="note">{{ t('automations.priority') }}</p>
     </footer>
   </section>

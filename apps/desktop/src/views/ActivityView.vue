@@ -79,7 +79,7 @@ function place(line: ActivityLine): string {
     </header>
 
     <FailureNote v-if="problem" @close="problem = null">{{ problem }}</FailureNote>
-    <table v-if="lines?.length">
+    <table v-if="lines?.length" data-tour="activity">
       <thead>
         <tr>
           <th scope="col">{{ t('activity.when') }}</th>
@@ -97,7 +97,7 @@ function place(line: ActivityLine): string {
         </tr>
       </tbody>
     </table>
-    <p v-else-if="lines" class="none">{{ t('activity.empty') }}</p>
+    <p v-else-if="lines" class="none" data-tour="activity">{{ t('activity.empty') }}</p>
   </section>
 </template>
 

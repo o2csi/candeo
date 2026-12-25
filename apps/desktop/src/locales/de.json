@@ -65,6 +65,55 @@
     "done": "Fertig",
     "skip": "Einführung überspringen"
   },
+  "tour": {
+    "offer": {
+      "title": "Möchten Sie Candeo kennenlernen?",
+      "text": "{n} Stationen zeigen Ihnen, wo alles ist.",
+      "start": "Rundgang starten",
+      "later": "Später"
+    },
+    "effects": {
+      "title": "Alle Ihre Effekte",
+      "text": "Klicken Sie auf einen Effekt, um eine Vorschau zu sehen, dann auf „Anwenden“, um ihn an Ihr Gerät zu senden."
+    },
+    "layers": {
+      "title": "Ihre Ebenen",
+      "text": "Fügen Sie hier einen weiteren Effekt hinzu, auf den Tasten Ihrer Wahl."
+    },
+    "follow": {
+      "title": "Lebendige Einstellungen",
+      "text": "Eine Einstellung kann dem Ton folgen oder dem, was Ihr Computer gerade tut."
+    },
+    "automations": {
+      "title": "Im richtigen Moment",
+      "text": "Eine Regel zeigt einen Effekt, wann Sie es möchten, und gibt Ihnen dann Ihre Beleuchtung zurück."
+    },
+    "devices": {
+      "title": "Ihre Geräte",
+      "text": "Steuern Sie ein Gerät oder geben Sie es frei, wann immer Sie möchten."
+    },
+    "games": {
+      "title": "Ihre Spiele",
+      "text": "Verbinden Sie ein Spiel: Was darin geschieht, kann auf Ihren Tasten erscheinen."
+    },
+    "gamesOff": {
+      "title": "Spielen Sie?",
+      "text": "Setzen Sie dieses Häkchen, um den Tab „Spiele“ anzuzeigen. Dort verbinden Sie ein Spiel: Was darin geschieht, kann dann auf Ihren Tasten erscheinen."
+    },
+    "activity": {
+      "title": "Was hat sich geändert?",
+      "text": "Ihre Beleuchtung hat sich von selbst geändert? Hier steht, warum."
+    },
+    "help": {
+      "title": "Jetzt sind Sie dran",
+      "text": "Einführung und Rundgang starten Sie hier erneut."
+    },
+    "progress": "{n} von {total}",
+    "quit": "Beenden",
+    "back": "Zurück",
+    "next": "Weiter",
+    "done": "Fertig"
+  },
   "effects": {
     "columns": {
       "devices": "Geräte",
@@ -826,7 +875,8 @@
     },
     "help": {
       "title": "Hilfe",
-      "guide": "Einführung erneut ansehen"
+      "guide": "Einführung erneut ansehen",
+      "tour": "Rundgang erneut starten"
     },
     "startup": {
       "title": "Start",
