@@ -1,9 +1,9 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 
 import type { DeviceInfo, UnsupportedDevice } from '../api/types'
 import { ids } from './devicesPage'
 import {
-  findGuideLayer,
+  drawnEffect,
   firstEffects,
   guideLayer,
   phasesFor,
@@ -46,9 +46,12 @@ const untried = device('To try', 0x0300, { present: true, origin: 'unverified' }
 const unknown: UnsupportedDevice = { maker: 'Maker', vid: 0x187c, pid: 1, collections: [] }
 
 /** Someone at the step where their device is lit, unless said otherwise. */
-function at(part: Partial<Progress> = {}): Progress {
+function at(part: Partial<Progress> = {}): Parameters<typeof welcomeStep>[2] {
   return { phase: 'light', picking: null, skipped: false, again: false, ...part }
 }
+
+// Kept for the session: a test that fails midway must not decide the next one.
+afterEach(() => useWelcome().restart())
 
 describe('what the welcome shows', () => {
   it('waits for the list to be read', () => {
@@ -176,6 +179,20 @@ describe('the first effects offered', () => {
     const offered = [effect('Diagonal wave', { state: 'broken' }), effect('Breathing')]
     expect(names(firstEffects(offered, keys))).toEqual(['Breathing'])
   })
+
+  it('give way on the drawing to the one chosen, even out of these four', () => {
+    const library = [
+      { id: 'wave', ...effect('Diagonal wave') },
+      { id: 'breathing', ...effect('Breathing') },
+      { id: 'ripples', ...effect('Ripples') },
+      { id: 'starry', ...effect('Starry night') },
+      { id: 'sweep', ...effect('Sweep') },
+    ]
+    expect(drawnEffect(library, 'sweep')).toBe('sweep')
+    expect(drawnEffect(library, null)).toBe('wave')
+    expect(drawnEffect(library, 'removed since')).toBe('wave')
+    expect(drawnEffect([], 'sweep')).toBeNull()
+  })
 })
 
 describe('once every device is forgotten', () => {
@@ -259,14 +276,21 @@ describe('the layer the guide adds', () => {
       blend: 'cover',
     })
   })
+})
 
-  it('is told apart from the layers beside it', () => {
-    const mine = { id: 'b', ...guideLayer('shipped:Breathing') }
-    const others = [
-      { id: 'a', effect: 'shipped:Breathing', mask: { group: 'arrows' } },
-      { id: 'c', effect: 'shipped:Rain', mask: { group: 'wasd' } },
-    ]
-    expect(findGuideLayer(others, 'shipped:Breathing')).toBeNull()
-    expect(findGuideLayer([others[0], mine, others[1]], 'shipped:Breathing')).toBe(mine)
+describe('what was chosen in the guide', () => {
+  it('stays when another tab is opened, and is forgotten once the guide is left', () => {
+    const { choose, drawLayer, keepLayer, leave, replay } = useWelcome()
+    choose('shipped:Ripples')
+    drawLayer(true)
+    keepLayer('layer-1')
+
+    const later = useWelcome().progress
+    expect(later.value).toMatchObject({ effect: 'shipped:Ripples', drawnLayer: true, layer: 'layer-1' })
+
+    leave()
+    expect(later.value).toMatchObject({ effect: null, drawnLayer: false, layer: null })
+    replay()
+    expect(later.value).toMatchObject({ effect: null, drawnLayer: false, layer: null })
   })
 })
