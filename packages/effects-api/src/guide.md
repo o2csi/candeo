@@ -116,10 +116,12 @@ see the API in use.
    index and a time), the date and time, signals, the sound, the computer's load.
    Compare the picture with what was asked, and correct.
 3. **`save_effect`** adds it to the person's library under a new name. A name
-   already taken is refused, and nothing is replaced: choose another, or ask the
-   person.
+   already taken is refused: choose another. To correct an effect of theirs, call
+   it again with `replace`, and Candeo asks them first.
 
 `save_preset` names settings for an effect, for a variation that needs no code.
 
 None of this lights anything. Tell the person the effect is in Candeo, under
-*Effects*: they apply it to their device themselves, with *Apply*.
+*Effects*, where they can apply it, and offer to do it with **`apply_effect`**:
+Candeo's window asks them, and the call waits for their answer. If they refuse, do
+not ask again unless they say so.

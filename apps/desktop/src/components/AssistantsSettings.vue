@@ -13,7 +13,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, useId } from 'vue'
 import type { UnlistenFn } from '@tauri-apps/api/event'
 
-import { getMcp, onMcpChanged, setMcp, type McpStatus } from '../api/candeo'
+import { getMcp, onMcpChanged, setMcp, setMcpLighting, type McpStatus } from '../api/candeo'
 import { message, warn } from '../api/journal'
 import { ASSISTANTS, snippet, type Assistant } from '../composables/assistants'
 import { t } from '../i18n'
@@ -40,13 +40,13 @@ async function read(): Promise<void> {
   }
 }
 
-async function toggle(event: Event): Promise<void> {
+async function toggle(event: Event, set: (on: boolean) => Promise<McpStatus>): Promise<void> {
   const box = event.target as HTMLInputElement
   const on = box.checked
   problem.value = null
   copied.value = null
   try {
-    status.value = await setMcp(on)
+    status.value = await set(on)
   } catch (e) {
     problem.value = message(e)
     box.checked = !on
@@ -93,12 +93,20 @@ onBeforeUnmount(() => {
     <FailureNote v-if="problem" class="err" @close="problem = null">{{ problem }}</FailureNote>
 
     <label class="level">
-      <input type="checkbox" :checked="status.enabled" @change="toggle" />
+      <input type="checkbox" :checked="status.enabled" @change="toggle($event, setMcp)" />
       {{ t('settings.assistants.allow') }}
     </label>
     <p class="note">{{ t('settings.assistants.allowDetail') }}</p>
 
     <template v-if="status.enabled">
+      <label class="level">
+        <input
+          type="checkbox"
+          :checked="!status.lightingWithoutAsking"
+          @change="toggle($event, (ask) => setMcpLighting(!ask))"
+        />
+        {{ t('settings.assistants.ask') }}
+      </label>
       <FailureNote v-if="status.listening === 'taken'" class="err" :closable="false">
         {{ t('settings.assistants.taken') }}
       </FailureNote>

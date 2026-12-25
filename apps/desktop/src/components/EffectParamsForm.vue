@@ -53,6 +53,7 @@ import {
   boundSystem,
   signalSource,
   soundSource,
+  SOUND_LABELS,
   SOUND_SOURCES,
   systemSource,
   SYSTEM_SOURCES,
@@ -203,16 +204,6 @@ function soundBy(id: string): SoundSource | null {
   const source = props.bindable ? props.bindings[id] : undefined
   return source === undefined ? null : boundSound(source)
 }
-
-/** Each source of the sound, as the list names it. */
-const SOUND_LABELS = {
-  volume: 'effects.params.sound.volume',
-  beat: 'effects.params.sound.beat',
-  bass: 'effects.params.sound.bass',
-  mids: 'effects.params.sound.mids',
-  highs: 'effects.params.sound.highs',
-  tone: 'effects.params.sound.tone',
-} as const satisfies Record<SoundSource, string>
 
 /** What of the computer a row follows, or `null` while it does not (§2.4). */
 function systemBy(id: string): SystemSource | null {

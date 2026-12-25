@@ -29,6 +29,7 @@
  */
 
 const PREFIX = 'candeo:brouillon:'
+const OVER = 'candeo:draft-over:'
 
 /** The effect being written has no identifier yet: `null`. */
 function key(id: string | null): string {
@@ -43,9 +44,27 @@ export function readDraft(id: string | null): string | null {
   }
 }
 
-export function writeDraft(id: string | null, source: string): void {
+/**
+ * The version of the file a draft was written over, or `null` when it is not
+ * known. The file may have been replaced while the editor was closed: saving
+ * the draft then asks, as it does when the file changes under the editor.
+ */
+export function readDraftOver(id: string): string | null {
   try {
+    return localStorage.getItem(OVER + id)
+  } catch {
+    return null
+  }
+}
+
+export function writeDraft(id: string | null, source: string, over: string | null = null): void {
+  try {
+    // The version goes first and comes back last: a write refused halfway, on a
+    // full storage, leaves a draft of an unknown version, which is asked about,
+    // never one beside the version of another text.
+    localStorage.removeItem(OVER + (id ?? ''))
     localStorage.setItem(key(id), source)
+    if (over !== null) localStorage.setItem(OVER + (id ?? ''), over)
   } catch {
     // Without storage, the editor works — it simply no longer catches
     // mistakes.
@@ -55,6 +74,7 @@ export function writeDraft(id: string | null, source: string): void {
 export function clearDraft(id: string | null): void {
   try {
     localStorage.removeItem(key(id))
+    localStorage.removeItem(OVER + (id ?? ''))
   } catch {
     // See `writeDraft`.
   }
@@ -69,7 +89,7 @@ export function clearDraft(id: string | null): void {
 export function moveDraft(from: string, to: string): void {
   const draft = readDraft(from)
   if (draft === null || readDraft(to) !== null) return
-  writeDraft(to, draft)
+  writeDraft(to, draft, readDraftOver(from))
   if (readDraft(to) === draft) clearDraft(from)
 }
 

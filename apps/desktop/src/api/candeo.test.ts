@@ -9,6 +9,7 @@ vi.mock('@tauri-apps/api/event', () => ({ listen }))
 import {
   listActivity,
   onActivityChanged,
+  onMcpRequestChanged,
   rememberDimming,
   rememberEffectBindings,
   rememberEffectParams,
@@ -25,6 +26,7 @@ const device = { vid: 0x187c, pid: 0x0550 }
 const lid = { ...device, region: 'lid' }
 
 beforeEach(() => {
+  listen.mockReset()
   invoke.mockReset()
   invoke.mockResolvedValue(undefined)
 })
@@ -48,6 +50,18 @@ describe('the recent changes', () => {
   })
 })
 
+describe("an assistant's request", () => {
+  it('calls back when Rust says one shows or ends', async () => {
+    const heard = vi.fn()
+    await onMcpRequestChanged(heard)
+    const [event, handler] = listen.mock.calls[0]
+    // The name `mcp/request.rs` emits.
+    expect(event).toBe('candeo://mcp-request')
+    handler()
+    expect(heard).toHaveBeenCalledOnce()
+  })
+})
+
 describe('a command naming a region', () => {
   it('sends the device alone and the region beside it', async () => {
     await startEffect(lid, 'shipped:Rain', { speed: 2 }, { hue: 'sound:tone' })
@@ -57,6 +71,19 @@ describe('a command naming a region', () => {
       id: 'shipped:Rain',
       params: { speed: 2 },
       bindings: { hue: 'sound:tone' },
+      expected: null,
+    })
+  })
+
+  it('names the source someone means to start', async () => {
+    await startEffect(lid, 'user:Rain', {}, {}, 'export default 1')
+    expect(invoke).toHaveBeenCalledWith('start_effect', {
+      device,
+      region: 'lid',
+      id: 'user:Rain',
+      params: {},
+      bindings: {},
+      expected: 'export default 1',
     })
   })
 

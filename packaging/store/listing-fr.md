@@ -24,7 +24,7 @@ POINTS FORTS
 • Un éclairage qui suit votre journée : l'heure à chaque heure pile, le clavier éteint la nuit ou quand vous vous absentez — puis votre effet revient tout seul.
 • Écrivez les vôtres : un effet est un petit fichier TypeScript, prévisualisé en direct sur un simulateur de clavier avant d'atteindre le matériel. Modifiez-le dans Candeo ou dans l'éditeur dont vous avez l'habitude.
 • Des signaux venus de vos autres outils : un script de compilation ou Home Assistant dit à Candeo ce qui se passe. Une règle change l'éclairage tant que c'est le cas, ou n'importe quel paramètre de l'effet en cours suit la valeur envoyée — une couleur, une vitesse. Désactivé tant que vous ne l'activez pas.
-• Votre assistant IA, invité : Claude, Codex, GitHub Copilot, Cursor ou VS Code écrivent un effet avec vous par MCP : décrivez-le, ils l'essaient sur un dessin de votre clavier, le corrigent et l'ajoutent à vos effets, prêt à appliquer — sur cet ordinateur seulement, une fois que vous l'avez activé.
+• Votre assistant IA, invité : Claude, Codex, GitHub Copilot, Cursor ou VS Code écrivent un effet avec vous par MCP : décrivez-le, ils l'essaient sur un dessin de votre clavier, le corrigent, l'ajoutent à vos effets et l'appliquent à votre clavier si vous êtes d'accord — sur cet ordinateur seulement, une fois que vous l'avez activé.
 • Toujours là, jamais encombrant : les effets continuent fenêtre fermée, depuis la zone de notification.
 • Respect de la vie privée : aucun compte, rien de collecté, rien d'envoyé — cette version du Store ne fait aucune requête réseau, et les mises à jour viennent du Store.
 • Démarrage avec Windows si vous le souhaitez. Thème clair et sombre. Français et anglais.

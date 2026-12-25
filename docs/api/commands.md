@@ -491,12 +491,16 @@ Listing reads and hashes files, and **runs nothing**. A file that cannot be read
 or whose name the application would refuse, is skipped rather than failing the
 whole list. The swatch travels with the entry, not behind a second call.
 
-### `save_effect_source(key, source, create) -> string`
+### `save_effect_source(key, source, expected) -> string`
 
 Writes `<name>.ts` in the user's folder, for a `user:<name>` key, and returns the
-SHA-256 of what was written. `create` names the gesture, so that neither can do
-the other's job by accident: creating refuses a name one of the user's effects
-already has, in any case; saving again refuses a name none has. A `shipped:` key
+SHA-256 of what was written. `expected` is the source being replaced, or `null` to
+create the effect, so that neither gesture can do the other's job by accident:
+creating refuses a name one of the user's effects already has, in any case
+(`effectExists`); saving again refuses a name none has (`effectNotFound`), and a
+file that no longer holds `expected` (`effectFileChanged`), changed by an
+assistant or another program. Nothing is then written, and the editor offers to
+load that version, to replace it, or to create the effect again. A `shipped:` key
 is refused: a built-in is not saved over. The file is written through a temporary
 file and a rename, so that a Refresh never compiles half a file.
 
@@ -1310,7 +1314,7 @@ failing thirty frames in a row stops alone, its lights black. The device is
 turned off only when no region runs anything any more after failing; a region
 stopped by hand is dark, and the loop keeps it so.
 
-### `start_effect(device, region, id, params, bindings?)`
+### `start_effect(device, region, id, params, bindings?, expected?)`
 
 With a region, on a split device: starts the effect on that region, the others
 untouched, and remembers it as the region's applied effect. A region's effect
@@ -1324,6 +1328,10 @@ Loads the JavaScript compiled from the effect file's current bytes, refused whil
 starts the loop **of this device**. The engine makes
 no difference between the two: a shipped effect is a module loaded
 exactly like the one you just wrote.
+
+`expected` is the source someone means to start: a file that holds something else
+is refused with `effectFileChanged`, and nothing starts. The editor gives the
+version it read or saved; without it, whatever the file holds starts.
 
 Replaces the running effect **on this device**, if there was one — the previous
 stop is **awaited**, otherwise two loops would briefly write to the

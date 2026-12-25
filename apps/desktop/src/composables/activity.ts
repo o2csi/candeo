@@ -7,6 +7,7 @@
 
 import { BRIGHTNESS_DEFAULT, type ActivityCause, type ActivityChange } from '../api/candeo'
 import { t } from '../i18n'
+import { apartName, showsSomething } from './shownNames'
 
 /** What changed. `effectName` names an effect from its key. */
 export function changeText(change: ActivityChange, effectName: (key: string) => string): string {
@@ -44,6 +45,8 @@ export function causeText(cause: ActivityCause, effectName: (key: string) => str
       return t('activity.byTray')
     case 'resumed':
       return t('activity.byResumed')
+    case 'assistant':
+      return showsSomething(cause.name) ? apartName(cause.name) : t('assistantRequest.anAssistant')
     case 'rule': {
       const rule = cause.name || effectName(cause.effect)
       if (cause.part === 'tried') return t('activity.byTry', { rule })

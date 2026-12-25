@@ -267,12 +267,17 @@ export interface EffectManifest {
  * Writes one of the user's effects, `user:<name>`, to `<name>.ts` in the user's
  * folder, and returns its SHA-256, to hand to {@link compileEffect}.
  *
- * `create` says which gesture this is: creating never overwrites an effect of
- * that name, in any case, and saving again never creates one. A built-in is
- * refused.
+ * `expected` is the version being replaced, or `null` to create the effect:
+ * creating never overwrites an effect of that name, in any case, and a file
+ * that holds something else is refused (`effectFileChanged`), as one that is
+ * gone (`effectNotFound`). A built-in is refused.
  */
-export function saveEffectSource(key: string, source: string, create: boolean): Promise<string> {
-  return invoke('save_effect_source', { key, source, create })
+export function saveEffectSource(
+  key: string,
+  source: string,
+  expected: string | null,
+): Promise<string> {
+  return invoke('save_effect_source', { key, source, expected })
 }
 
 /**
@@ -1176,12 +1181,17 @@ export interface EngineReport {
  *
  * `bindings` are not read from the file: an effect started without them reads
  * no signal, whatever is remembered for it.
+ *
+ * `expected` is the source someone means to start: a file that holds something
+ * else is refused (`effectFileChanged`), and nothing starts. `null`: whatever
+ * the file holds.
  */
 export function startEffect(
   target: Target,
   id: string,
   params: EffectParams = {},
   bindings: Bindings = {},
+  expected: string | null = null,
 ): Promise<void> {
   return invoke('start_effect', {
     device: deviceOf(target),
@@ -1189,6 +1199,7 @@ export function startEffect(
     id,
     params,
     bindings,
+    expected,
   })
 }
 
@@ -1399,6 +1410,8 @@ export type ActivityCause =
    * `ended` says what it showed is over, whatever ended the rule.
    */
   | { kind: 'rule'; part: 'runs' | 'tried' | 'ended'; name: string; effect: string; signal?: string }
+  /** `name` is the one it gave, empty for none. */
+  | { kind: 'assistant'; name: string }
 
 /** One change. Mirror of `Line`. */
 export interface ActivityLine {
@@ -1667,6 +1680,8 @@ export interface McpStatus {
   assistants: string[]
   /** The program an assistant starts with `--mcp`, at a path that survives updates; `null` when Candeo cannot tell. */
   command: string | null
+  /** Whether assistants apply and stop effects without Candeo asking. */
+  lightingWithoutAsking: boolean
 }
 
 export function getMcp(): Promise<McpStatus> {
@@ -1678,9 +1693,15 @@ export function setMcp(enabled: boolean): Promise<McpStatus> {
   return invoke('set_mcp', { enabled })
 }
 
+/** Whether assistants apply and stop effects without Candeo asking. */
+export function setMcpLighting(withoutAsking: boolean): Promise<McpStatus> {
+  return invoke('set_mcp_lighting', { withoutAsking })
+}
+
 /**
- * Emitted by Rust when MCP is turned on or off and when an assistant connects,
- * names itself or leaves. Written here and as `CHANGED` in
+ * Emitted by Rust when MCP is turned on or off, when an assistant connects,
+ * names itself or leaves, and when Candeo stops asking before one lights.
+ * Written here and as `CHANGED` in
  * `src-tauri/src/mcp/mod.rs`, which a Rust test compares.
  */
 const MCP_CHANGED = 'candeo://mcp-changed'
@@ -1692,19 +1713,118 @@ export function onMcpChanged(handler: () => void): Promise<UnlistenFn> {
   })
 }
 
-/** What an assistant added to: the effects, or an effect's presets. */
-export type LibraryPart = 'effects' | 'presets'
+/** A setting as a request shows it. */
+export interface AskedSetting {
+  name: string
+  /** What the effect declares for it. */
+  spec: ParamSpec | null
+  value: ParamValue | null
+  /** The source it follows, `sound:bass`; `null` when it holds its value. */
+  follows: string | null
+}
+
+/** Where an effect is used, in what an assistant asks to replace or delete. */
+export type AskedUse =
+  | { kind: 'applied' | 'layer' | 'runs'; device: string; region: Text | null }
+  | { kind: 'rule' | 'ruleLayer'; name: string }
+
+/** What an assistant asks to change. Mirror of the views of `src-tauri/src/mcp/changes.rs`. */
+export type AskedChange =
+  | {
+      kind: 'applyEffect'
+      device: string
+      region: Text | null
+      effect: string
+      replaces: string | null
+      rule: { name: string; effect: string } | null
+      /** A rule held the device: its other regions go back to their own effects. */
+      othersReturn: boolean
+      preset: string | null
+      settings: AskedSetting[]
+    }
+  | {
+      kind: 'stopEffect'
+      device: string
+      region: Text | null
+      effect: string
+      rule: { name: string; effect: string } | null
+      /** The effect applied there, when it is not the one that shows. */
+      forgets: string | null
+      othersReturn: boolean
+    }
+  | { kind: 'replaceEffect'; effect: string; uses: AskedUse[]; source: string }
+  | {
+      kind: 'deleteEffect'
+      effect: string
+      uses: AskedUse[]
+      presets: string[]
+      savedLayers: string[]
+      keptSettings: boolean
+    }
+  | {
+      kind: 'replacePreset'
+      effect: string
+      preset: string
+      changes: { before: AskedSetting; after: AskedSetting }[]
+    }
+  | { kind: 'deletePreset'; effect: string; preset: string }
+
+/** What an assistant asks someone to agree to. */
+export interface McpRequest {
+  id: number
+  /** The name it gave, empty for none. */
+  assistant: string
+  change: AskedChange
+  /** The effect as it would show: frames of flat bytes, one every `every` ms. */
+  drawing: { layout: LayoutInfo; every: number; frames: number[][] } | null
+}
+
+/** The request waiting for an answer, or `null`. */
+export function mcpRequest(): Promise<McpRequest | null> {
+  return invoke('mcp_request')
+}
 
 /**
- * Emitted by Rust when an assistant saves an effect or a preset. Written here
+ * Answers the request `id`. `always` stops asking before an assistant applies or
+ * stops an effect, once this change is made. False when it no longer waited.
+ */
+export function answerMcpRequest(id: number, agreed: boolean, always: boolean): Promise<boolean> {
+  return invoke('answer_mcp_request', { id, agreed, always })
+}
+
+/**
+ * Emitted by Rust when a request starts or stops waiting. Written here and as
+ * `REQUEST_CHANGED` in `src-tauri/src/mcp/request.rs`, which a Rust test
+ * compares.
+ */
+const MCP_REQUEST_CHANGED = 'candeo://mcp-request'
+
+export function onMcpRequestChanged(handler: () => void): Promise<UnlistenFn> {
+  return listen(MCP_REQUEST_CHANGED, () => {
+    handler()
+  })
+}
+
+/**
+ * What an assistant changed: the effects, an effect's presets, what devices run
+ * and with which settings, or an effect deleted. Mirror of `LibraryChange`.
+ */
+export type LibraryChange =
+  | { part: 'effects' | 'presets' | 'applied' }
+  | { part: 'deleted'; effect: string }
+
+/**
+ * Emitted by Rust when an assistant changed something. Written here
  * and as `LIBRARY_CHANGED` in `src-tauri/src/mcp/mod.rs`, which a Rust test
  * compares.
  */
 const LIBRARY_CHANGED = 'candeo://library-changed'
 
 /** Tells which part of the library to read again: no gesture of the window's led to it. */
-export function onLibraryChanged(handler: (part: LibraryPart) => void): Promise<UnlistenFn> {
-  return listen<LibraryPart>(LIBRARY_CHANGED, (event) => {
+export function onLibraryChanged(
+  handler: (change: LibraryChange) => void,
+): Promise<UnlistenFn> {
+  return listen<LibraryChange>(LIBRARY_CHANGED, (event) => {
     handler(event.payload)
   })
 }

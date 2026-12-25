@@ -110,6 +110,12 @@ pub enum Cause {
     },
     /// Candeo started, or the device came back: what was applied runs again.
     Resumed,
+    /// An assistant, through MCP: someone agreed in the window, or lets
+    /// assistants do it unasked.
+    Assistant {
+        /// The name it gave: a label it chooses, empty when it gave none.
+        name: String,
+    },
 }
 
 impl Cause {

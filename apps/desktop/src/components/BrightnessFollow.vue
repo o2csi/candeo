@@ -12,6 +12,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 
 import type { Dimming, HeldSignal, SystemOffers } from '../api/candeo'
 import {
+  SOUND_LABELS,
   SOUND_SOURCES,
   SYSTEM_SOURCES,
   type SoundSource,
@@ -104,15 +105,6 @@ const firstOffered = (): SystemSource =>
   SYSTEM_SOURCES.find((s) => offered(offers.value, s)) ?? SYSTEM_SOURCES[0]
 const system = computed<SystemSource>(() => dimmingSystem(props.dimming) ?? firstOffered())
 const refused = computed(() => name.value.trim() !== '' && followingSignal(null, name.value) === null)
-
-const SOUND_LABELS = {
-  volume: 'effects.params.sound.volume',
-  beat: 'effects.params.sound.beat',
-  bass: 'effects.params.sound.bass',
-  mids: 'effects.params.sound.mids',
-  highs: 'effects.params.sound.highs',
-  tone: 'effects.params.sound.tone',
-} as const satisfies Record<SoundSource, string>
 
 function toValue(): void {
   waiting.value = false

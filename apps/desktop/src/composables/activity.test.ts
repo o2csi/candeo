@@ -53,6 +53,14 @@ describe('who changed it', () => {
     expect(causeText({ kind: 'resumed' }, named)).toBe('Candeo, resuming it')
   })
 
+  it('names an assistant, kept apart from the text around it', () => {
+    expect(causeText({ kind: 'assistant', name: 'Claude Code' }, named)).toBe('\u2068Claude Code\u2069')
+    expect(causeText({ kind: 'assistant', name: 'Clau\u202ede' }, named)).toBe('\u2068Claude\u2069')
+    expect(causeText({ kind: 'assistant', name: ' \u200b\u202e' }, named)).toBe('An assistant')
+    showIn('fr')
+    expect(causeText({ kind: 'assistant', name: '' }, named)).toBe('Un assistant')
+  })
+
   it('names a rule, by its effect when nobody named it, and its signal', () => {
     const rule = { kind: 'rule', part: 'runs', name: 'Doorbell', effect: 'shipped:Flash' } as const
     expect(causeText(rule, named)).toBe('Rule “Doorbell”')

@@ -62,7 +62,7 @@ fn same_name(a: &str, b: &str) -> bool {
     a.to_lowercase() == b.to_lowercase()
 }
 
-fn not_found(name: &str) -> Failure {
+pub(crate) fn not_found(name: &str) -> Failure {
     Failure::new("presetNotFound").with("name", name.trim())
 }
 
@@ -74,6 +74,13 @@ impl Settings {
             .filter(|p| p.effect == effect)
             .cloned()
             .collect()
+    }
+
+    /// One effect's preset, named in any case and with spaces around, as
+    /// everywhere.
+    pub(crate) fn preset(&self, effect: &str, name: &str) -> Option<&PresetRecord> {
+        self.preset_position(effect, name.trim())
+            .map(|i| &self.presets[i])
     }
 
     fn preset_position(&self, effect: &str, name: &str) -> Option<usize> {

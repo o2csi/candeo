@@ -5,10 +5,11 @@ Code, Codex, GitHub Copilot, VS Code, Visual Studio, Cursor — can read Candeo:
 the devices and what runs on them, their layouts, the effects library, presets,
 automation rules, the names of the signals held, and the installed effects API.
 It can also write an effect with you: check its source, preview it without
-touching a device, and add it to the library. **It never changes the lighting,
-and never replaces or deletes anything**: applying an effect is your gesture, in
-Candeo. Why it is shaped this way is
-[`mcp-server.md`](../design/mcp-server.md); this is phases 1 and 2 of its §9.
+touching a device, and add it to the library. **To apply or stop an effect, or to
+replace or delete one of yours, it asks you**: Candeo's window says what will
+change, and nothing does until you agree there, unless you let assistants apply
+and stop effects without asking. Why it is shaped this way is
+[`mcp-server.md`](../design/mcp-server.md); this is phases 1 to 3 of its §9.
 
 ## Turning it on
 
@@ -92,8 +93,9 @@ per connection, the next one waiting for it.
 
 Each tool has an input and an output schema, and returns `structuredContent` with
 the same JSON as text. Its annotations say what it does: all have
-`openWorldHint: false` and `destructiveHint: false`, and all but the three that
-write have `readOnlyHint` and `idempotentHint`.
+`openWorldHint: false`; the eleven that read, check or preview have `readOnlyHint`
+and `idempotentHint`; `destructiveHint` is on the six that may replace or erase
+something, all those that write but `rename_preset`.
 
 ### Reading
 
@@ -146,16 +148,55 @@ lights anything.
 
 | Tool | Input | What it gives |
 |---|---|---|
-| `save_effect` | `name`, `source` | adds an effect: its `id`, `hash`, `state`, and what still goes wrong when it renders. A source that does not load is refused with `effectInvalid` and its `diagnostics` |
-| `save_preset` | `effect`, `name`, `values?`, `bindings?` | adds a preset: the effect's presets. A setting not given takes its default |
+| `save_effect` | `name`, `source`, `replace?` | adds an effect: its `id`, `hash`, `state`, and what still goes wrong when it renders. A source that does not load is refused with `effectInvalid` and its `diagnostics` |
+| `save_preset` | `effect`, `name`, `values?`, `bindings?`, `replace?` | adds a preset: the effect's presets. A setting not given takes its default |
 | `rename_preset` | `effect`, `from`, `to` | the effect's presets |
 
 A name already taken is refused (`effectExists`, `presetExists`), and so is that
 of an effect gone from the folder while a device or a rule still uses it: it
 would light up on its own (`effectNameInUse`). A value a setting cannot take is
-refused with what it takes. Both saving
-tools have a `replace` argument, refused in this version with
-`mcpReplaceRefused`. Candeo's window shows what was added at once.
+refused with what it takes. Candeo's window shows what was added at once.
+
+With `replace`, what has that name is replaced once you agree (below); with the
+same content, nothing is asked nor written. When nothing has that name,
+`replace` changes nothing to the call.
+
+### Changing the lighting, replacing and deleting
+
+| Tool | Input | What it gives |
+|---|---|---|
+| `apply_effect` | `device`, `region?`, `effect`; `preset?`, or `params?` and `bindings?` | applies an effect to a device that is open, or to a region of a split one, as *Apply* does: remembered, and ending a rule that interrupts the device. Without settings, those kept for the effect there. Answers with the device as `list_devices` gives it |
+| `stop_effect` | `device`, `region?` | stops what is applied there, as *Stop* does; layers stay. Answers with the device |
+| `save_effect`, `save_preset` | with `replace` | replaces one of your effects, or a preset. What runs an effect goes on with the version it started |
+| `delete_effect` | `id` | deletes one of your effects, with its presets, its layers, saved or in use, and its settings: `{ "deleted": "user:Rain" }`. Rules that name it stay |
+| `delete_preset` | `effect`, `name` | deletes a preset: the effect's presets left |
+
+**Candeo asks you, in its own window.** It comes forward and says which assistant
+asks, what will change and what else does: the effect replaced, the rule that
+ends, where an effect is used, what is deleted with it. What an effect will look
+like plays on a drawing of the device, or of one it suits when the change names
+none. *Refuse*, Escape, or two minutes without an answer: nothing is done.
+
+- **Without asking.** *Do not ask again to apply or stop an effect*, in the
+  dialog, or *Ask before an assistant applies or stops an effect*, in **Settings ›
+  Assistants**. It holds for every assistant. Replacing and deleting always ask.
+- **The call waits** for your answer, with a progress message every 5 seconds
+  when the assistant asked for them. One request at a time: another meanwhile is
+  refused with `mcpConfirmationPending`.
+- **What is done is what you were shown.** When it changed before you answered,
+  the call is refused with `mcpChangedMeanwhile`. What *runs* on the device may
+  have changed: you agreed to what is applied there, and that is what happens.
+- **Nothing to change, nothing to ask**: the same source, the same settings, or a
+  device where nothing is left to stop.
+
+| Code | What happened |
+|---|---|
+| `mcpDeclined` | you refused; its text tells the assistant not to ask again unless you say so |
+| `mcpNotConfirmed` | nobody answered in time |
+| `mcpChangedMeanwhile` | what you agreed to was no longer what was there |
+| `mcpCallEnded` | the call was cancelled, or MCP turned off, before the change |
+| `mcpPartlyDone` | something changed and the rest failed: read the state again |
+| `mcpEffectNotReady`, `mcpEffectFails`, `mcpEffectNotStarted` | the effect does not load, does not work there, or did not start |
 
 A device is written `{ "vid": 5426, "pid": 658 }`, as everywhere in Candeo. An
 effect's id is `shipped:<name>` or `user:<name>`.
@@ -193,7 +234,8 @@ others not at all.
 `create_effect` starts an effect from a `description`, for a `device` if one is
 given (`0x1532:0x0292`). It brings the guide, the API and the layout, and asks
 the assistant to write the effect, check it, look at it, correct it, save it
-under a new name, and tell you it is ready to apply.
+under a new name, and offer to light your device with it, which Candeo asks you
+to agree to.
 
 ## What it never hands out
 
@@ -212,7 +254,10 @@ under a new name, and tell you it is ready to apply.
 Candeo's log names each connection by its number and the assistant by the name
 it gives: `assistant connected`, `assistant named itself`, `assistant
 disconnected` at `info`. Each call that writes is one more line at `info`,
-`assistant wrote`: the tool, the effect and the name given, how it was confirmed
-(`not needed` in this version), and `done` or the code it was refused with. Reads,
-checks and previews are at `debug`. Never the pipe's name or path, a source or a
-value; the MCP library itself logs only errors.
+`assistant wrote`: the tool, the device, region and effect once Candeo has
+recognised them, how it was allowed, and `done` or the code it was refused with.
+`confirmed` is `window`, `not asked` when asking is off, `not needed`, or `no`.
+Reads, checks and previews are at `debug`. Never the pipe's name or path, a
+source, a value or a preset's name; the MCP library itself logs only errors.
+
+**Activity**, in Candeo, names the assistant beside what it changed on a device.
