@@ -39,11 +39,15 @@ function hold(): void {
   holding = window.setTimeout(() => (ready.value = true), HELD)
 }
 
-/** The window comes back on screen: the second counts from there. */
-function onVisible(): void {
+/**
+ * The window comes back on screen, or in front of the one that hid it: the
+ * second counts from there, the click that brings it back agreeing to nothing.
+ */
+function onSeen(): void {
   if (document.visibilityState === 'visible' && request.value) hold()
 }
-document.addEventListener('visibilitychange', onVisible)
+document.addEventListener('visibilitychange', onSeen)
+window.addEventListener('focus', onSeen)
 
 const words = computed<SaidRequest | null>(() =>
   request.value
@@ -113,7 +117,8 @@ watch(
 )
 
 onBeforeUnmount(() => {
-  document.removeEventListener('visibilitychange', onVisible)
+  document.removeEventListener('visibilitychange', onSeen)
+  window.removeEventListener('focus', onSeen)
   window.clearTimeout(holding)
   window.clearInterval(playing)
 })
