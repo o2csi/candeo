@@ -79,6 +79,7 @@ import {
   startEffect,
   stopEffect,
   onLibraryChanged,
+  onStateChanged,
   type EngineReport,
 } from '../api/candeo'
 import { effectName, userKey } from '../api/effectKey'
@@ -102,7 +103,7 @@ import {
   writeDraft,
 } from '../editor/draft'
 
-import { choiceAfter, UNREAD, type FileChoice } from '../editor/fileVersion'
+import { choiceAfter, UNREAD, versionUnder, type FileChoice } from '../editor/fileVersion'
 import { refreshLibrary } from '../editor/library'
 import { errors } from '../editor/monaco'
 import { t } from '../i18n'
@@ -137,6 +138,8 @@ const saved = ref('')
  * not written over: see {@link stale}.
  */
 const known = ref<string | null>(null)
+/** What the file held when it was opened, `null` when it could not be read. */
+let opened: string | null = null
 /**
  * The file is no longer that version: what to choose from, and the gesture that
  * found out, which goes on once someone chose.
@@ -187,15 +190,17 @@ async function open(): Promise<void> {
 
     saved.value = disk
     restored.value = draft !== null && draft !== disk
-    // A draft replaces the version it was written over, which the file may no
-    // longer hold.
-    const over = id.value !== null && restored.value ? readDraftOver(id.value) : null
-    known.value = id.value === null ? null : (over ?? disk)
+    opened = id.value === null ? null : disk
+    known.value =
+      id.value === null
+        ? null
+        : versionUnder(disk, restored.value ? { over: readDraftOver(id.value) } : null)
     source.value = restored.value && draft !== null ? draft : disk
   } catch (e) {
     // An unreadable effect must not leave an empty editor: if a draft is left,
     // that is what is shown, along with what failed.
     problem.value = e
+    opened = null
     known.value = null
     saved.value = draft ?? ''
     source.value = draft ?? ''
@@ -208,8 +213,7 @@ async function open(): Promise<void> {
 /** Takes the saved version back and throws the draft away. */
 function discard(): void {
   source.value = saved.value
-  // The text read when opening: a file that could not be read stays unknown.
-  if (known.value !== null) known.value = saved.value
+  known.value = opened
   restored.value = false
   clearDraft(id.value)
 }
@@ -620,7 +624,7 @@ const duplicate = () =>
     const original = id.value
     if (original === null) return
     const copy = await duplicateEffect(original)
-    if (source.value !== saved.value) writeDraft(copy, source.value)
+    if (source.value !== saved.value) writeDraft(copy, source.value, saved.value)
     clearDraft(original)
     // The copy takes the original's cache, which is stale when the file changed
     // outside the application: compiled first, so that its preview starts.
@@ -647,20 +651,35 @@ const halt = () =>
 let statusTimer = 0
 /** False once unmounted: opening chains several round trips to Rust. */
 let alive = true
-let unlistenLibrary: UnlistenFn | null = null
+const unlisten: UnlistenFn[] = []
+
+/**
+ * Something else than this window may have started the effect again — the tray,
+ * a rule that ended, an assistant, a device plugged in — from the file as it is
+ * now: *Applied* holds only while that is the version started here.
+ */
+async function checkApplied(): Promise<void> {
+  const started = appliedSource.value
+  const effect = id.value
+  if (started === null || effect === null) return
+  const now = await readEffectSource(effect).catch(() => null)
+  if (now !== started.text && appliedSource.value === started) appliedSource.value = null
+}
 
 onMounted(async () => {
-  // An assistant applied an effect, this one perhaps, from a version this screen
-  // did not start.
-  void onLibraryChanged((change) => {
-    if (change.part === 'applied') appliedSource.value = null
-    if (change.part === 'deleted' && change.effect === id.value) gone.value = true
-  })
-    .then((stop) => {
-      if (alive) unlistenLibrary = stop
-      else stop()
-    })
-    .catch(() => null)
+  for (const listening of [
+    onLibraryChanged((change) => {
+      if (change.part === 'deleted' && change.effect === id.value) gone.value = true
+    }),
+    onStateChanged(() => void checkApplied()),
+  ]) {
+    void listening
+      .then((stop) => {
+        if (alive) unlisten.push(stop)
+        else stop()
+      })
+      .catch(() => null)
+  }
 
   void getDefaultLayout().then((l) => {
     fallback.value = l
@@ -685,7 +704,7 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   alive = false
-  unlistenLibrary?.()
+  for (const stop of unlisten) stop()
   window.clearInterval(statusTimer)
   window.clearTimeout(draftTimer)
 })

@@ -1,8 +1,19 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import { choiceAfter, UNREAD } from './fileVersion'
+import { choiceAfter, UNREAD, versionUnder } from './fileVersion'
 
 const refusal = (code: string) => ({ code, params: { name: 'Rain' } })
+
+describe('versionUnder', () => {
+  it('is what the file holds, unless a draft was written over another version', () => {
+    expect(versionUnder('now', null)).toBe('now')
+    expect(versionUnder('now', { over: 'before' })).toBe('before')
+  })
+
+  it('stays unknown for a draft that does not say, for its save to ask', () => {
+    expect(versionUnder('now', { over: null })).toBeNull()
+  })
+})
 
 describe('choiceAfter', () => {
   it('offers the version the file holds now when it changed', async () => {
