@@ -7,7 +7,8 @@ automation rules, the names of the signals held, and the installed effects API.
 It can also write an effect with you: check its source, preview it without
 touching a device, and add it to the library. **To apply or stop an effect, or to
 replace or delete one of yours, it asks you**: Candeo's window says what will
-change, and nothing does until you agree there. Why it is shaped this way is
+change, and nothing does until you agree there, unless you let assistants apply
+and stop effects without asking. Why it is shaped this way is
 [`mcp-server.md`](../design/mcp-server.md); this is phases 1 to 3 of its §9.
 
 ## Turning it on
@@ -156,8 +157,9 @@ of an effect gone from the folder while a device or a rule still uses it: it
 would light up on its own (`effectNameInUse`). A value a setting cannot take is
 refused with what it takes. Candeo's window shows what was added at once.
 
-With `replace`, a name already taken is replaced once you agree (below). When
-nothing has that name, `replace` changes nothing to the call.
+With `replace`, what has that name is replaced once you agree (below); with the
+same content, nothing is asked nor written. When nothing has that name,
+`replace` changes nothing to the call.
 
 ### Changing the lighting, replacing and deleting
 
