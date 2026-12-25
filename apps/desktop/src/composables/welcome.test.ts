@@ -225,6 +225,8 @@ describe('the steps of the guide', () => {
     const { progress, go, replay, leave } = useWelcome()
     replay()
     expect(welcomeStep([open, controlled], [], progress.value)).toEqual({ kind: 'hello' })
+    go('light')
+    expect(welcomeStep([away, plugged, controlled], [], progress.value)).toEqual({ kind: 'effect', device: null })
     go('effect')
     expect(welcomeStep([open, controlled], [], progress.value)).toEqual({ kind: 'effect', device: null })
     go('layer')
