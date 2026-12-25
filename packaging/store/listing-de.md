@@ -28,6 +28,7 @@ HIGHLIGHTS
 • Ihr KI-Assistent, eingeladen: Claude, Codex, GitHub Copilot, Cursor oder VS Code schreiben über MCP einen Effekt mit Ihnen: Beschreiben Sie ihn, sie probieren ihn auf einer Zeichnung Ihrer Tastatur aus, korrigieren ihn, fügen ihn Ihren Effekten hinzu und beleuchten Ihre Tastatur damit, wenn Sie zustimmen – nur auf diesem Computer, und erst, wenn Sie es einschalten.
 • Immer an, nie im Weg: Effekte laufen bei geschlossenem Fenster weiter, über den Infobereich.
 • Privat von Grund auf: kein Konto, nichts wird gesammelt, nichts gesendet – diese Store-Version stellt überhaupt keine Netzwerkanfrage, und Updates kommen aus dem Store.
+• Leichter Einstieg: Eine kurze Einführung bringt Ihre Tastatur Schritt für Schritt zum Leuchten, dann zeigt ein Rundgang, was jeder Tab kann.
 • Startet mit Windows, wenn Sie möchten. Helles und dunkles Design. In sieben Sprachen: Deutsch, Englisch, Französisch, Spanisch, brasilianisches Portugiesisch, vereinfachtes Chinesisch und Japanisch.
 
 Open Source, unter der GPL-3.0.
@@ -49,6 +50,7 @@ Open Source, unter der GPL-3.0.
 - Signale aus Skripten und Home Assistant steuern Regeln und Einstellungen
 - KI-Assistenten schreiben Effekte und beleuchten Ihre Tastatur, wenn Sie zustimmen; aus, bis Sie es einschalten
 - Kein Konto, nichts wird gesammelt, keine Netzwerkanfrage
+- Eine Einführung beim ersten Start, dann ein Rundgang durch die Tabs
 - In sieben Sprachen, mit hellem und dunklem Design
 
 ## Suchbegriffe (höchstens 7, je 30 Zeichen)

@@ -28,6 +28,7 @@ DESTAQUES
 • Seu assistente de IA, convidado: Claude, Codex, GitHub Copilot, Cursor ou VS Code escrevem um efeito com você por MCP: descreva-o, eles testam em um desenho do seu teclado, corrigem, adicionam aos seus efeitos e acendem seu teclado com ele se você concordar — só neste computador e só depois que você ativar.
 • Sempre ativo, nunca no caminho: os efeitos continuam com a janela fechada, pela área de notificação.
 • Privado por princípio: sem conta, nada coletado, nada enviado — esta versão da Store não faz nenhuma solicitação de rede, e as atualizações vêm da Store.
+• Fácil de começar: um guia curto ilumina seu teclado com você, passo a passo, e um tour mostra para que serve cada aba.
 • Inicia com o Windows se você quiser. Temas claro e escuro. Em sete idiomas: português do Brasil, inglês, francês, espanhol, alemão, chinês simplificado e japonês.
 
 Código aberto, sob a licença GPL-3.0.
@@ -49,6 +50,7 @@ Código aberto, sob a licença GPL-3.0.
 - Sinais de scripts e do Home Assistant controlam regras e ajustes
 - Assistentes de IA escrevem efeitos e acendem seu teclado se você concordar; desativado até você ativar
 - Sem conta, nada coletado, nenhuma solicitação de rede
+- Um guia na primeira abertura e um tour pelas abas
 - Em sete idiomas, com temas claro e escuro
 
 ## Termos de pesquisa (no máximo 7, 30 caracteres cada)

@@ -33,8 +33,11 @@ and how to check a download.
 
 Then:
 
-1. Open **Devices** and click *Control* next to your keyboard.
-2. Pick an effect and *Apply* it. It keeps running when you close the window.
+1. Open Candeo: a short guide has you control your keyboard and choose a first
+   effect. It keeps running when you close the window.
+2. Take the tour offered at the end: it shows what each tab does.
+
+Both open again from *Settings*.
 
 Candeo follows your system's language: English, French, Spanish, German,
 Brazilian Portuguese, simplified Chinese or Japanese. *Settings* changes it.

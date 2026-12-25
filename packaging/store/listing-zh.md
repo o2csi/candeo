@@ -28,6 +28,7 @@ translation of `listing-en.md`. It uses the words the Chinese interface uses:
 • 邀请你的 AI 助手：Claude、Codex、GitHub Copilot、Cursor 或 VS Code 可以通过 MCP 和你一起编写灯效。你来描述，它们在键盘示意图上试运行、修正、添加到你的灯效中，并在你同意后点亮键盘。仅限这台电脑，而且只有在你开启之后。
 • 始终运行，从不打扰：关闭窗口后灯效继续运行，可从通知区域操作。
 • 注重隐私：无需账号，不收集、不发送任何数据。此商店版本不发出任何网络请求，更新由商店提供。
+• 轻松上手：简短的指南一步步带你点亮键盘，随后的导览介绍每个标签页的用途。
 • 可以随 Windows 启动。浅色和深色主题。支持七种语言：简体中文、英语、法语、西班牙语、德语、巴西葡萄牙语和日语。
 
 开源软件，采用 GPL-3.0 许可证。
@@ -49,6 +50,7 @@ translation of `listing-en.md`. It uses the words the Chinese interface uses:
 - 来自脚本和 Home Assistant 的信号可以控制规则和参数
 - AI 助手可以编写灯效，并在你同意后点亮键盘；默认关闭，由你开启
 - 无需账号，不收集数据，不发出网络请求
+- 首次启动时有指南，随后是标签页导览
 - 支持七种语言，提供浅色和深色主题
 
 ## 搜索词（最多 7 个，每个 30 个字符）
