@@ -1,16 +1,19 @@
 // Takes the Store's screenshots, and the site's gallery, from the running app.
 //
 //   pnpm tauri dev, started with WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9222
-//   node packaging/store/screenshots/capture.mjs [--gallery]
+//   node packaging/store/screenshots/capture.mjs <candeo.exe> [--gallery]
 //
 // Drives the window over the WebView2 debugging protocol: it sets the viewport,
 // the theme and each language in turn, clicks through the screens, and writes
 // `<locale>/NN-name.png` beside this file (and `site/assets/gallery.png` with
-// --gallery). What it shows is what this computer has: the devices plugged in
-// and their effects. The language the app had is restored; so is the split of a
+// --gallery). `<candeo.exe>` is the executable running: an assistant is played
+// through its `--mcp`, for the request it makes, which is then refused. What it
+// shows is what this computer has: the devices plugged in and their effects, and
+// in *Activity* what changed since the app started: change something first. The language the app had is restored; so are assistants, on or off, the split of a
 // device and the folding of *Yours*, which is folded so that no personal effect
 // shows. Look at every image before committing it: no serial number, path or
 // name may appear.
+import { spawn } from 'node:child_process'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -22,8 +25,8 @@ const GALLERY = { width: 1280, height: 1300, theme: 'light' }
 
 // The labels clicked, by language: the interface's own, from the catalogs.
 const LABELS = {
-  en: { effects: 'Effects', automations: 'Automations', devices: 'Devices', games: 'Games', settings: 'Settings', split: 'Split into regions', all: 'All', plugged: 'Plugged in', view: 'View code', back: 'Back', yours: 'Yours', examples: 'Add the examples', remove: 'Delete' },
-  fr: { effects: 'Effets', automations: 'Automatisations', devices: 'Périphériques', games: 'Jeux', settings: 'Réglages', split: 'Scinder en régions', all: 'Tous', plugged: 'Branchés', view: 'Voir le code', back: 'Retour', yours: 'À vous', examples: 'Ajouter les exemples', remove: 'Supprimer' },
+  en: { effects: 'Effects', automations: 'Automations', devices: 'Devices', games: 'Games', activity: 'Activity', settings: 'Settings', refuse: 'Refuse', split: 'Split into regions', all: 'All', plugged: 'Plugged in', view: 'View code', back: 'Back', yours: 'Yours', examples: 'Add the examples', remove: 'Delete' },
+  fr: { effects: 'Effets', automations: 'Automatisations', devices: 'Périphériques', games: 'Jeux', activity: 'Activité', settings: 'Réglages', refuse: 'Refuser', split: 'Scinder en régions', all: 'Tous', plugged: 'Branchés', view: 'Voir le code', back: 'Retour', yours: 'À vous', examples: 'Ajouter les exemples', remove: 'Supprimer' },
 }
 const LOCALES = { en: 'en-us', fr: 'fr-fr' }
 
@@ -48,6 +51,22 @@ async function connect() {
   const run = async (expression) =>
     (await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true })).result?.result?.value
   return { ws, send, run }
+}
+
+/** Turns assistants on or off, and says what they were. */
+const assistants = (cdp, on) =>
+  cdp.run(`(async () => { const call = window.__TAURI_INTERNALS__.invoke
+    const was = (await call('get_mcp')).enabled; if (was !== ${on}) await call('set_mcp', { enabled: ${on} }); return was })()`)
+
+/** An assistant that asks to light the Razer: the window shows its request. Returns how to end it. */
+function assistantAsks(exe) {
+  const relay = spawn(exe, ['--mcp'], { stdio: ['pipe', 'ignore', 'ignore'] })
+  const send = (message) => relay.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', ...message })}\n`)
+  send({ id: 1, method: 'initialize', params: { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'Claude', version: '1' } } })
+  send({ method: 'notifications/initialized' })
+  const device = { vid: 0x1532, pid: 0x0292 }
+  send({ id: 2, method: 'tools/call', params: { name: 'apply_effect', arguments: { device, effect: 'shipped:Radial wave' } } })
+  return () => relay.stdin.end()
 }
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -122,7 +141,7 @@ async function view(cdp, { width, height, theme }) {
   await sleep(800)
 }
 
-async function storeSet(cdp, lang) {
+async function storeSet(cdp, lang, exe) {
   const L = LABELS[lang]
   const a = actions(cdp, L)
   const out = (name) => join(HERE, LOCALES[lang], name)
@@ -174,6 +193,16 @@ async function storeSet(cdp, lang) {
   await a.click(L.view, 3000)
   await a.shot(out('08-editor.png'))
   await a.click(L.back)
+  await a.nav(L.activity)
+  await a.shot(out('09-activity.png'))
+  await a.nav(L.effects)
+  const leave = assistantAsks(exe)
+  await sleep(4000)
+  const asked = await cdp.run(`!!document.querySelector('dialog[open] .who')`)
+  if (asked) await a.shot(out('10-assistants.png'))
+  const refused = asked && (await a.click(L.refuse))
+  leave()
+  if (!refused) throw new Error('the request of an assistant did not show')
   if (wasOpen !== null) await a.yours(wasOpen)
 }
 
@@ -185,6 +214,8 @@ async function toSettings(cdp) {
 
 async function main() {
   const gallery = process.argv.includes('--gallery')
+  const exe = process.argv.slice(2).find((argument) => !argument.startsWith('--'))
+  if (!exe) throw new Error('usage: capture.mjs <candeo.exe> [--gallery]')
   const cdp = await connect()
   const en = actions(cdp, LABELS.en)
   // The app's language and Valve's integration, whatever they are, to come back to them.
@@ -193,6 +224,7 @@ async function main() {
   const was = await en.language('en')
   if (was === null) throw new Error('the language setting was not found in Settings')
   const valve = await en.valve(true)
+  const mcp = await assistants(cdp, true)
   try {
     if (gallery) {
       await view(cdp, GALLERY)
@@ -210,7 +242,7 @@ async function main() {
         await toSettings(cdp)
         await en.language(lang)
       }
-      await storeSet(cdp, lang)
+      await storeSet(cdp, lang, exe)
       if (lang !== 'en') {
         await toSettings(cdp)
         await en.language('en')
@@ -219,6 +251,7 @@ async function main() {
   } finally {
     await toSettings(cdp)
     if (valve !== null) await en.valve(valve)
+    await assistants(cdp, mcp)
     await en.language(was)
     await cdp.send('Emulation.clearDeviceMetricsOverride')
     await cdp.send('Emulation.setEmulatedMedia', { features: [] })
