@@ -2670,12 +2670,16 @@ impl Store {
     /// | not recorded, no file of that name | copy it, record its hash |
     /// | not recorded, a file of that name exists | leave the file, record it as not ours |
     /// | recorded, file unchanged, shipped version changed | overwrite it, record the new hash |
+    /// | recorded, file already this version's | record the new hash |
     /// | recorded, file modified | leave it |
     /// | recorded, file missing (deleted or renamed) | leave it: never copied again |
     /// | recorded, no longer shipped | forget the record |
     ///
     /// "Unchanged" means the file still has the hash recorded when it was copied:
-    /// an update never overwrites a line someone wrote. A file left without a
+    /// an update never overwrites a line someone wrote. The hashes are recorded
+    /// after the last file, so an update cut short leaves files of this version
+    /// under the former hash: they are recognized by their bytes, or they would
+    /// pass for changed and never be updated again. A file left without a
     /// record is not Candeo's: [`Self::migrate_sources`] moves it to the user's
     /// folder.
     pub fn seed_shipped(&self, shipped: &[Shipped]) -> CmdResult<Seeding> {
@@ -2698,13 +2702,17 @@ impl Store {
                     Some(hash)
                 }
                 (Some(Some(recorded)), Some(existing))
-                    if recorded != hash
-                        && existing == effect.name
-                        && fs::read(&path).is_ok_and(|bytes| sha256_hex(&bytes) == recorded) =>
+                    if recorded != hash && existing == effect.name =>
                 {
-                    write_atomically(&path, effect.source)?;
-                    seeding.updated += 1;
-                    Some(hash)
+                    match fs::read(&path).map(|bytes| sha256_hex(&bytes)) {
+                        Ok(current) if current == hash => Some(hash),
+                        Ok(current) if current == recorded => {
+                            write_atomically(&path, effect.source)?;
+                            seeding.updated += 1;
+                            Some(hash)
+                        }
+                        _ => Some(recorded),
+                    }
                 }
                 (Some(record), _) => record,
             };
@@ -5080,6 +5088,26 @@ mod tests {
         assert_eq!(user_effects(&store).len(), 0);
     }
 
+    /// An update stopped after the files, before `settings.json`: the next start
+    /// finds this version's file under the former hash.
+    #[test]
+    fn an_update_cut_short_is_taken_up_at_the_next_start() {
+        let (_tmp, store) = temp_store();
+        store.migrate(&shipped_v1()).unwrap();
+        let before = store.read_settings().unwrap();
+        store.migrate(&shipped_v2()).unwrap();
+        store.write_settings(&before).unwrap();
+        assert!(builtin(&store, "Livré").modified, "the state left behind");
+
+        let (_, seeding) = store.migrate(&shipped_v2()).unwrap();
+
+        assert_eq!(seeding, Seeding::default(), "nothing left to write");
+        assert!(!builtin(&store, "Livré").modified);
+        // And the versions after it update it.
+        let (_, seeding) = store.migrate(&shipped_v1()).unwrap();
+        assert_eq!(seeding.updated, 1);
+    }
+
     /// A shipped effect someone deleted in the folder does not come back by
     /// itself; renamed there, it is not Candeo's any more, and moves to the
     /// user's folder.
@@ -5110,24 +5138,27 @@ mod tests {
 
     /// A file of the user's among the shipped effects, under a shipped effect's
     /// name, moves to the user's folder, and the shipped effect is copied then.
+    /// Without a record it is theirs, even when its text is the shipped one.
     #[test]
     fn a_users_file_with_a_shipped_name_moves_to_the_users_folder() {
-        let (tmp, store) = temp_store();
-        fs::create_dir_all(shipped_dir(&tmp)).unwrap();
-        fs::write(shipped_dir(&tmp).join("Livré.ts"), "mine").unwrap();
+        for text in ["mine", shipped_v1()[0].source] {
+            let (tmp, store) = temp_store();
+            fs::create_dir_all(shipped_dir(&tmp)).unwrap();
+            fs::write(shipped_dir(&tmp).join("Livré.ts"), text).unwrap();
 
-        let (_, seeding) = store.migrate(&shipped_v1()).unwrap();
-        assert_eq!(seeding.copied, 1);
-        assert_eq!(
-            fs::read_to_string(effects_dir(&tmp).join("Livré.ts")).unwrap(),
-            "mine"
-        );
-        assert_eq!(
-            fs::read_to_string(shipped_dir(&tmp).join("Livré.ts")).unwrap(),
-            shipped_v1()[0].source
-        );
-        builtin(&store, "Livré");
-        assert_eq!(user_effect(&store, "Livré").kind, EffectKind::User);
+            let (_, seeding) = store.migrate(&shipped_v1()).unwrap();
+            assert_eq!(seeding.copied, 1);
+            assert_eq!(
+                fs::read_to_string(effects_dir(&tmp).join("Livré.ts")).unwrap(),
+                text
+            );
+            assert_eq!(
+                fs::read_to_string(shipped_dir(&tmp).join("Livré.ts")).unwrap(),
+                shipped_v1()[0].source
+            );
+            builtin(&store, "Livré");
+            assert_eq!(user_effect(&store, "Livré").kind, EffectKind::User);
+        }
     }
 
     fn builtin(store: &Store, name: &str) -> EffectEntry {
