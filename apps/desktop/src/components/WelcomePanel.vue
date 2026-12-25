@@ -189,7 +189,8 @@ watch(phase, () => void nextTick(() => heading.value?.focus()))
       </div>
 
       <footer>
-        <button v-if="place < phases.length" type="button" class="quiet" @click="emit('leave')">
+        <!-- *Finish*, once it shows, is the way out. -->
+        <button v-if="place < phases.length || !canGoOn" type="button" class="quiet" @click="emit('leave')">
           {{ t('welcome.skip') }}
         </button>
         <span class="spacer" />

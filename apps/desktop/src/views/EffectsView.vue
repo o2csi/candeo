@@ -252,7 +252,7 @@ import {
 import { apart, merge, sendLive, useSettings } from '../composables/useSettings'
 import {
   DRAWN_KEYBOARD,
-  findGuideLayer,
+  drawnEffect,
   firstEffects,
   guideLayer,
   LAYER_EFFECT,
@@ -1307,7 +1307,15 @@ const deviceLoop = computed<string | null>(() => {
 /**
  * The guide, which stands in for the columns (`docs/design/welcome.md`).
  */
-const { progress: guide, go: goTo, pick: pickDevice, leave: leaveWelcome } = useWelcome()
+const {
+  progress: guide,
+  go: goTo,
+  pick: pickDevice,
+  choose: keepChoice,
+  drawLayer,
+  keepLayer,
+  leave: leaveWelcome,
+} = useWelcome()
 
 /** Read only while it can show: whoever controls a device never needs it here. */
 const unsupported = ref<UnsupportedDevice[]>([])
@@ -1367,19 +1375,15 @@ const welcome = computed(() =>
     : step.value,
 )
 
-/** What the drawing shows on its own: the effect clicked, and whether the layer is over it. */
-const drawnEffect = ref<string | null>(null)
-const drawnLayer = ref(false)
-
 const guideEffect = computed<string | null>(() => {
   if (!drawnOnly.value) return runningHere.value ? activeId.value : null
-  return (firstChoices.value.find((e) => e.id === drawnEffect.value) ?? firstChoices.value[0])?.id ?? null
+  return drawnEffect(library.value.map(fromEntry), guide.value.effect)
 })
 
 const guidePreview = computed<PreviewedStack | null>(() => {
   const base = guideEffect.value
   if (!drawnOnly.value || base === null) return null
-  const over = welcome.value?.kind === 'layer' && drawnLayer.value ? layerEffect.value : null
+  const over = welcome.value?.kind === 'layer' && guide.value.drawnLayer ? layerEffect.value : null
   return {
     key: `guide|${base}|${over ?? ''}`,
     base: { effect: base, params: {}, bindings: {} },
@@ -1390,9 +1394,15 @@ const guidePreview = computed<PreviewedStack | null>(() => {
 /** The guide's layer on the device, or on the drawing. */
 const layered = computed(() =>
   drawnOnly.value
-    ? drawnLayer.value
-    : layerEffect.value !== null && findGuideLayer(stack.value, layerEffect.value) !== null,
+    ? guide.value.drawnLayer
+    : guide.value.layer !== null && stack.value.some((l) => l.id === guide.value.layer),
 )
+
+/** Whether the device has movement keys is not known yet: the layer could go to one lit by zones. */
+const readingKeys = computed(() => {
+  const s = step.value
+  return s?.kind === 'layer' && s.device !== null && movementKeys.value === null
+})
 
 const phases = computed(() => phasesFor(devices.value, guide.value.picking, layerEffect.value !== null))
 
@@ -1587,10 +1597,8 @@ async function controlFirst(d: DeviceInfo): Promise<void> {
 
 async function applyFirst(id: string): Promise<void> {
   problem.value = null
-  if (drawnOnly.value) {
-    drawnEffect.value = id
-    return
-  }
+  keepChoice(id)
+  if (drawnOnly.value) return
   pickEffect(id)
   await applyEffect()
 }
@@ -1599,14 +1607,17 @@ async function applyFirst(id: string): Promise<void> {
 async function toggleFirstLayer(): Promise<void> {
   const effect = layerEffect.value
   if (drawnOnly.value || effect === null) {
-    drawnLayer.value = !drawnLayer.value
+    drawLayer(!guide.value.drawnLayer)
     return
   }
   const where = target.value
   if (!where) return
-  const there = findGuideLayer(stack.value, effect)
+  const there = layered.value ? guide.value.layer : null
   working.value = true
-  await layerCommand(() => (there ? removeLayer(where, there.id) : addLayer(where, guideLayer(effect))))
+  await layerCommand(async () => {
+    if (there !== null) await removeLayer(where, there)
+    keepLayer(there === null ? await addLayer(where, guideLayer(effect)) : null)
+  })
   working.value = false
 }
 
@@ -3156,7 +3167,7 @@ onBeforeUnmount(() => {
     :live="showsDevice && status?.reachingKeyboard === true"
     :layout="welcomeLayout"
     :frame="frame"
-    :busy="busy || working || !loaded"
+    :busy="busy || working || !loaded || readingKeys"
     :failure="welcomeFailure"
     @control="controlFirst"
     @apply="applyFirst"

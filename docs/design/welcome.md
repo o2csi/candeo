@@ -28,14 +28,14 @@ The second step shows the first case that holds:
 | None of these | plug one in; the supported devices, in the browser |
 
 In the third step, choosing is asking for light, where the gallery previews first.
-*Skip the guide* leaves for the usual screen at any point, until the application
-starts again. The layer is an ordinary one: it stays, listed with the others, and
-*Remove the layer* takes it out.
+*Skip the guide* leaves for the usual screen, until the application starts again;
+on the last step, *Finish* does. The layer is an ordinary one: it stays, listed
+with the others, and *Remove the layer* takes out that one, never another like it.
 
 **On the drawing alone.** *Later*, in the second step, goes on without a device:
 the effects and the layer then show on the drawing, by the preview engine, under
 *Preview · nothing is sent*. So does the fourth step on a device without movement
-keys, one lit by zones.
+keys, one lit by zones: over the effect just chosen there.
 
 A device that does not open is shown in *Devices*, where its card says why.
 *Live on the device* says the keyboard receives frames, not only that an effect

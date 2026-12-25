@@ -10,7 +10,7 @@
 
 import { ref } from 'vue'
 
-import type { LayerRecord, NewLayer } from '../api/layers'
+import type { NewLayer } from '../api/layers'
 import type { DeviceInfo, UnsupportedDevice } from '../api/types'
 import { applies, type Offers, type Wants } from './applies'
 import { ids } from './devicesPage'
@@ -27,6 +27,22 @@ export interface Progress {
   skipped: boolean
   /** Asked for from *Settings*. */
   again: boolean
+  /** The effect last chosen here, on the device or on the drawing. */
+  effect: string | null
+  /** The layer is over the effect on the drawing. */
+  drawnLayer: boolean
+  /** The id of the layer added on the device: one like it may be someone's own. */
+  layer: string | null
+}
+
+const START: Progress = {
+  phase: 'hello',
+  picking: null,
+  skipped: false,
+  again: false,
+  effect: null,
+  drawnLayer: false,
+  layer: null,
 }
 
 export type WelcomeStep =
@@ -52,7 +68,7 @@ function everControlled(devices: readonly DeviceInfo[]): boolean {
 export function welcomeStep(
   devices: readonly DeviceInfo[],
   unsupported: readonly UnsupportedDevice[],
-  { phase, picking, skipped, again }: Progress,
+  { phase, picking, skipped, again }: Pick<Progress, 'phase' | 'picking' | 'skipped' | 'again'>,
 ): WelcomeStep | null {
   // No device at all is a list not read yet: the built-in ones are always in it.
   if (skipped || devices.length === 0) return null
@@ -148,16 +164,23 @@ export function guideLayer(effect: string): NewLayer {
   }
 }
 
-/** The guide's layer in a stack, `null` when it is not there. */
-export function findGuideLayer(stack: readonly LayerRecord[], effect: string): LayerRecord | null {
-  return stack.find((l) => l.effect === effect && l.mask?.group === 'wasd') ?? null
+/**
+ * The effect the drawing shows: the one last chosen, even on a device lit by
+ * zones whose list is not the drawing's, else the first of the list.
+ */
+export function drawnEffect<E extends Offered & { id: string }>(
+  library: readonly E[],
+  chosen: string | null,
+): string | null {
+  const kept = library.find((e) => e.id === chosen && e.state === 'ready' && applies(e, DRAWN_KEYBOARD))
+  return (kept ?? firstEffects(library, DRAWN_KEYBOARD)[0])?.id ?? null
 }
 
 /**
  * Kept for the session, whatever tab is opened meanwhile. A new launch starts
  * over: by then a device is controlled, or there is still something to welcome.
  */
-const progress = ref<Progress>({ phase: 'hello', picking: null, skipped: false, again: false })
+const progress = ref<Progress>({ ...START })
 
 export function useWelcome() {
   return {
@@ -169,17 +192,27 @@ export function useWelcome() {
     pick(device: string): void {
       progress.value = { ...progress.value, picking: device }
     },
+    choose(effect: string): void {
+      progress.value = { ...progress.value, effect }
+    },
+    drawLayer(drawnLayer: boolean): void {
+      progress.value = { ...progress.value, drawnLayer }
+    },
+    /** The layer added on the device, `null` once taken out. */
+    keepLayer(layer: string | null): void {
+      progress.value = { ...progress.value, layer }
+    },
     /** The way out to the whole screen, asked for or reached. */
     leave(): void {
-      progress.value = { phase: 'hello', picking: null, skipped: true, again: false }
+      progress.value = { ...START, skipped: true }
     },
     /** Every device was forgotten: there is a first light to make again. */
     restart(): void {
-      progress.value = { phase: 'hello', picking: null, skipped: false, again: false }
+      progress.value = { ...START }
     },
     /** *See the guide again*, in *Settings*. */
     replay(): void {
-      progress.value = { phase: 'hello', picking: null, skipped: false, again: true }
+      progress.value = { ...START, again: true }
     },
   }
 }
