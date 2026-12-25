@@ -36,6 +36,9 @@ Then:
 1. Open **Devices** and click *Control* next to your keyboard.
 2. Pick an effect and *Apply* it. It keeps running when you close the window.
 
+Candeo follows your system's language: English, French, Spanish, German,
+Brazilian Portuguese, simplified Chinese or Japanese. *Settings* changes it.
+
 ## The tour
 
 ### Twenty-seven effects, tuned while you watch

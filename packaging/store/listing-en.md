@@ -1,8 +1,8 @@
 # Store listing — English (en-US)
 
 For the Microsoft Store submission (#126). The release workflow sends this text
-and `listing-fr.md` to Partner Center at every release (#162,
-`docs/releasing.md`); keep the four sections in this order. *What's new* is not
+and its translations, the other `listing-*.md`, to Partner Center at every
+release, for the languages the Store lists (#162, `docs/releasing.md`); keep the four sections in this order. *What's new* is not
 here: each change adds its line to `news/` (#220).
 
 ## Short description (shown in search results)
@@ -29,7 +29,7 @@ HIGHLIGHTS
 • Your AI assistant, invited in: Claude, Codex, GitHub Copilot, Cursor or VS Code write an effect with you through MCP: describe it, they try it on a drawing of your keyboard, correct it, add it to your effects and light your keyboard with it once you agree — on this computer only, only once you turn it on.
 • Always on, never in the way: effects keep running with the window closed, from the notification area.
 • Private by design: no account, nothing collected, nothing sent — this Store version makes no network request at all, and updates come from the Store.
-• Starts with Windows if you want it to. Light and dark themes. English and French.
+• Starts with Windows if you want it to. Light and dark themes. In seven languages: English, French, Spanish, German, Brazilian Portuguese, simplified Chinese and Japanese.
 
 Open source, under the GPL-3.0.
 
@@ -50,7 +50,7 @@ Open source, under the GPL-3.0.
 - Signals from scripts and Home Assistant drive rules and settings
 - AI assistants write effects and light your keyboard once you agree, off until you turn it on
 - No account, nothing collected, no network request
-- English and French, light and dark themes
+- In seven languages, with light and dark themes
 
 ## Search terms (7 at most, 30 characters each)
 

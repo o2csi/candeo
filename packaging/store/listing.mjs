@@ -3,17 +3,12 @@
 // *What's new* is not in the listings: each change users will see adds its line
 // to `news/`, and a release gathers the lines added since the previous one (#220).
 //
-//   node packaging/store/listing.mjs <version>                   what would be sent
-//   node packaging/store/listing.mjs <version> <submission.json> the submission, updated
-//   node packaging/store/listing.mjs <version> <submission.json> v<version>
-//                                                                the same, What's new as released:
-//                                                                the listing sent again between releases
-//   node packaging/store/listing.mjs --preview [<version>]       the release pull request's comment
+//   node packaging/store/listing.mjs <version>             what would be sent
+//   node packaging/store/listing.mjs --preview [<version>] the release pull request's comment
 //
-// The submission is what `msstore submission get` prints. The updated one goes to
-// standard output, for `msstore submission update`. Exit code 3 means no line was
-// added since the previous release: Store users would be told nothing, and the
-// submission must stay a draft until someone writes its What's new.
+// `submit-listing.mjs` sends it. Exit code 3 means no line was added since the
+// previous release: Store users would be told nothing, and the submission must
+// stay a draft until someone writes its What's new.
 import { execFileSync } from 'node:child_process'
 import { readFileSync, readdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -38,6 +33,11 @@ const RELEASES = 'https://github.com/o2csi/candeo/releases/tag/'
 const FRAME = {
   en: { version: 'Version {version}', all: 'All changes: {url}' },
   fr: { version: 'Version {version}', all: 'Tous les changements : {url}' },
+  es: { version: 'Versión {version}', all: 'Todos los cambios: {url}' },
+  de: { version: 'Version {version}', all: 'Alle Änderungen: {url}' },
+  pt: { version: 'Versão {version}', all: 'Todas as mudanças: {url}' },
+  zh: { version: '版本 {version}', all: '所有更改：{url}' },
+  ja: { version: 'バージョン {version}', all: 'すべての変更点: {url}' },
 }
 
 // Partner Center's limits, checked here rather than discovered at certification.
@@ -163,7 +163,7 @@ export function previewComment(since, news, problem, listing) {
       `No line added to \`packaging/store/news/\` since ${since}. Without one, the Store submission waits as a draft.`,
     )
   } else {
-    lines.push(`Gathered from \`packaging/store/news/\` since ${since}, sent with this release.`)
+    lines.push(`Gathered from \`packaging/store/news/\` since ${since}, in every language written here: this release sends those the Store already lists.`)
     for (const [language, notes] of Object.entries(news)) lines.push('', `**${language}**`, '', notes)
   }
   if (listing && listing.features.length > 0) lines.push('', ...listingCheck(since, listing))
@@ -291,29 +291,42 @@ export function newsAdded(since, ref = 'HEAD', cwd = HERE) {
     .filter(isFragment)
 }
 
+/**
+ * The listings with the *What's new* of `version`, from the lines added up to
+ * `ref`; as they are when none was.
+ */
+export function listingsOf(version, ref = 'HEAD') {
+  const listings = readListings()
+  const added = newsAdded(previousRelease(version, ref), ref)
+  if (added.length === 0) return { listings, news: false }
+  const fragments = Object.fromEntries(added.map((path) => [path, readFileSync(join(HERE, path), 'utf8')]))
+  const news = whatsNew(fragments, listings.map(languageOf), version)
+  return {
+    listings: listings.map((listing) => ({
+      ...listing,
+      fields: { ...listing.fields, releaseNotes: news[languageOf(listing)] },
+    })),
+    news: true,
+  }
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const [first, second, newsRef = 'HEAD'] = process.argv.slice(2)
+  const [first, second, ...others] = process.argv.slice(2)
   const preview = first === '--preview'
   // In a preview, the version the release pull request proposes, when its title
   // was read: the comment then shows exactly what will be sent.
   const version = preview ? second : first
-  const submissionPath = preview ? undefined : second
   const isVersion = /^\d+\.\d+\.\d+$/.test(version ?? '')
-  if (preview ? version !== undefined && !isVersion : !isVersion) {
-    console.error('usage: node packaging/store/listing.mjs <version> [submission.json] | --preview [<version>]')
+  if ((preview ? version !== undefined && !isVersion : !isVersion || second) || others.length > 0) {
+    console.error('usage: node packaging/store/listing.mjs <version> | --preview [<version>]')
     process.exit(2)
   }
 
-  const listings = readListings()
-  const languages = listings.map(languageOf)
-  // A preview counts from the last release; a release, from the one before it.
-  const since = previousRelease(preview ? undefined : version, newsRef)
-  // Up to the release's tag when only the listing is sent again: lines merged
-  // since then belong to the next release.
-  const added = newsAdded(since, newsRef)
-  const fragments = Object.fromEntries(added.map((path) => [path, readFileSync(join(HERE, path), 'utf8')]))
-
   if (preview) {
+    const languages = readListings().map(languageOf)
+    const since = previousRelease()
+    const added = newsAdded(since)
+    const fragments = Object.fromEntries(added.map((path) => [path, readFileSync(join(HERE, path), 'utf8')]))
     const listing = { features: featuresSince(since), changed: listingsChanged(since) }
     let comment
     try {
@@ -325,23 +338,10 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     process.exit(0)
   }
 
-  if (added.length === 0) {
-    console.error(`No line added to packaging/store/news/ since ${since}.`)
+  const { listings, news } = listingsOf(version)
+  if (!news) {
+    console.error(`No line added to packaging/store/news/ since ${previousRelease(version)}.`)
     process.exit(NO_NEWS)
   }
-  const news = whatsNew(fragments, languages, version)
-  const complete = listings.map((listing) => ({
-    ...listing,
-    fields: { ...listing.fields, releaseNotes: news[languageOf(listing)] },
-  }))
-
-  if (!submissionPath) {
-    console.log(JSON.stringify(complete, null, 2))
-    process.exit(0)
-  }
-  // `msstore` writes JSON; PowerShell redirection may have put a BOM before it.
-  const submission = JSON.parse(readFileSync(submissionPath, 'utf8').replace(/^﻿/, ''))
-  const { submission: updated, skipped } = applyListings(submission, complete)
-  for (const line of skipped) console.error(`skipped ${line}`)
-  console.log(JSON.stringify(updated))
+  console.log(JSON.stringify(listings, null, 2))
 }

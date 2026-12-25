@@ -147,8 +147,8 @@ the serial itself. Test fixtures use made-up values such as `XY24ABCDEFG0001`.
   request, not in the commit.
 - **Pull requests:** English, with *What changed*, *Tests* and *Not verified*
   sections, and `Fixes #N` when they close an issue. Re-read the published text.
-- **A change users will see** adds its Store *What's new* line, in English and
-  French, under `packaging/store/news/`. A new feature also goes into what
+- **A change users will see** adds its Store *What's new* line, in each
+  language, under `packaging/store/news/`. A new feature also goes into what
   presents Candeo: the Store listings (`packaging/store/listing-*.md`), the
   README and the site, before the release that ships it.
 - **Pull request titles in plain language**, not as a Conventional Commit:
