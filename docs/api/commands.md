@@ -524,7 +524,7 @@ a file over 1 MiB or not UTF-8 text.
 Rust loads the module **once**, under the time budget swatch sampling uses, and
 reads what it declares: `description`, `params`, `apiVersion`. `description`,
 each parameter's `label` and each `choice` option's label are a string or a map
-of languages (`{ en, fr }`), kept
+of languages (`{ en, fr, … }`), kept
 as is: the window shows its language, then English, then the first entry. A
 description that is neither is dropped. The parameters are
 stored **as is**: their shape is that of `ParamSpec` in `@candeo/effects-api`, and
@@ -775,7 +775,7 @@ a rule draws over all of it. Neither command writes anything.
 {
   preferences: {
     logLevel?: 'error' | 'warn' | 'info' | 'debug' | 'trace',
-    language?: 'en' | 'fr',       // absent : la langue du système
+    language?: Language,          // absent: the system's; one this version does not know reads as absent
     resumeEffects?: false,        // absent: a device that opens resumes its applied effect
     logFilesKept?: number,        // absent: 7; 0 keeps every log file
     theme?: 'light' | 'dark',     // absent: the system's
@@ -1221,10 +1221,12 @@ just been erased from the file, leaving it applied would make the screen lie.
 
 ```ts
 {
-  setting: 'system' | 'en' | 'fr',   // ce qui a été choisi
-  language: 'en' | 'fr',             // ce que l'interface affiche
-  system: 'en' | 'fr'                // la langue du système, pour le choix « Système »
+  setting: 'system' | Language,   // what was chosen
+  language: Language,             // what the interface shows
+  system: Language                // the system's, which the *System* choice names
 }
+
+type Language = 'en' | 'fr' | 'es' | 'de' | 'pt' | 'zh' | 'ja'
 ```
 
 `system`, the default, is not written to `settings.json`. It resolves in Rust, so

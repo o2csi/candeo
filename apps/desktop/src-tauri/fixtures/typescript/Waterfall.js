@@ -1,4 +1,4 @@
-// TypeScript 5.9.3 (Monaco 0.57.0), transpileModule for ES2020, before #381. Source SHA-256: 368cdc37cdf1960bcaea6bb46ca9079118afc4c85d78dc8dfc2c3eb2f6a024a3
+// TypeScript 6.0.3, transpileModule for ES2020, which gives the output of 5.9.3 (Monaco 0.57.0) byte for byte on the sources of before #381. Source SHA-256: 2272a2150c120dd989232c8d1fefe94bf7bb6e593824c761021bc7cbc022f5ed
 // Waterfall — the sound playing as it goes by: what plays now comes in on the
 // right and slides to the left.
 //
@@ -36,17 +36,42 @@ export default defineEffect({
     description: {
         en: 'The sound playing as it goes by, sliding from right to left, a row per pitch',
         fr: 'Le son joué qui défile de droite à gauche, une rangée par hauteur',
+        es: 'El sonido a medida que pasa, de derecha a izquierda, una fila por altura',
+        de: 'Der Ton, wie er vorbeizieht, von rechts nach links, eine Reihe pro Tonhöhe',
+        pt: 'O som à medida que passa, da direita para a esquerda, uma fileira por altura',
+        zh: '正在播放的声音从右向左流过，每行对应一个音高',
+        ja: '再生中の音が右から左へ流れる。1 行が 1 つの音の高さ',
     },
     kinds: 'all',
     requires: ['matrix', 'geometry'],
     inputs: ['audio'],
     params: {
-        quiet: { kind: 'color', label: { en: 'Quiet', fr: 'Faible' }, default: QUIET },
-        loud: { kind: 'color', label: { en: 'Loud', fr: 'Fort' }, default: LOUD },
-        background: { kind: 'color', label: { en: 'Background', fr: 'Fond' }, default: BACKGROUND },
+        quiet: {
+            kind: 'color',
+            label: { en: 'Quiet', fr: 'Faible', es: 'Bajo', de: 'Leise', pt: 'Baixo', zh: '轻声', ja: '小さい音' },
+            default: QUIET,
+        },
+        loud: {
+            kind: 'color',
+            label: { en: 'Loud', fr: 'Fort', es: 'Fuerte', de: 'Laut', pt: 'Alto', zh: '响亮', ja: '大きい音' },
+            default: LOUD,
+        },
+        background: {
+            kind: 'color',
+            label: { en: 'Background', fr: 'Fond', es: 'Fondo', de: 'Hintergrund', pt: 'Fundo', zh: '背景', ja: '背景' },
+            default: BACKGROUND,
+        },
         speed: {
             kind: 'number',
-            label: { en: 'Speed (keys per second)', fr: 'Vitesse (touches par seconde)' },
+            label: {
+                en: 'Speed (keys per second)',
+                fr: 'Vitesse (touches par seconde)',
+                es: 'Velocidad (teclas por segundo)',
+                de: 'Geschwindigkeit (Tasten pro Sekunde)',
+                pt: 'Velocidade (teclas por segundo)',
+                zh: '速度（按键/秒）',
+                ja: '速さ（キー/秒）',
+            },
             min: 2,
             max: 30,
             step: 1,

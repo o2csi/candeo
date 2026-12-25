@@ -11,7 +11,7 @@
 
 import type { EffectEntry, HeldSignal, Settings } from '../api/candeo'
 import type { DeviceInfo, DeviceRef } from '../api/types'
-import { t } from '../i18n'
+import { joinNames, t } from '../i18n'
 import { localized } from '../i18n/text'
 import { boundSignal } from './bindings'
 import { editable, ruleEffect, switchedOn } from './rules'
@@ -165,7 +165,7 @@ export function readerText(reader: SignalReader): string {
       return reader.devices.length > 0
         ? t('settings.signals.readerRule', {
             rule: reader.rule,
-            devices: reader.devices.join(', '),
+            devices: joinNames(reader.devices),
             value: reader.equals,
           })
         : t('settings.signals.readerRuleNoDevice', { rule: reader.rule, value: reader.equals })

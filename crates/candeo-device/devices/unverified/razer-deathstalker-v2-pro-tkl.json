@@ -39,7 +39,12 @@
         "name": "Spectrum Cycle",
         "summary": {
           "en": "The whole keyboard changes hue together, endlessly.",
-          "fr": "Tout le clavier change de teinte ensemble, sans fin."
+          "fr": "Tout le clavier change de teinte ensemble, sans fin.",
+          "es": "Todo el teclado cambia de tono a la vez, sin fin.",
+          "de": "Die ganze Tastatur wechselt endlos gemeinsam den Farbton.",
+          "pt": "O teclado inteiro muda de matiz junto, sem parar.",
+          "zh": "整个键盘同步不断变换色相。",
+          "ja": "キーボード全体の色相がそろって変わり続けます。"
         }
       },
       {
@@ -50,7 +55,12 @@
         "name": "Wave",
         "summary": {
           "en": "A gradient crosses the keyboard from side to side.",
-          "fr": "Un dégradé traverse le clavier de part en part."
+          "fr": "Un dégradé traverse le clavier de part en part.",
+          "es": "Un degradado cruza el teclado de lado a lado.",
+          "de": "Ein Farbverlauf läuft von einer Seite der Tastatur zur anderen.",
+          "pt": "Um gradiente cruza o teclado de lado a lado.",
+          "zh": "渐变色从键盘一侧流向另一侧。",
+          "ja": "グラデーションがキーボードの端から端へ流れます。"
         }
       }
     ]

@@ -43,7 +43,7 @@ import { setValveGames, valveGames } from '../composables/games'
 import { useSettings } from '../composables/useSettings'
 import { useTheme } from '../composables/useTheme'
 import { useUpdateCheck, type Found } from '../composables/useUpdateCheck'
-import { showIn, t } from '../i18n'
+import { LANGUAGES, showIn, t } from '../i18n'
 
 const { busy, refresh } = useDevice()
 const { dropAll } = useSettings()
@@ -54,9 +54,6 @@ const { load: loadTheme } = useTheme()
 
 const language = ref<LanguageStatus | null>(null)
 const languageProblem = ref<string | null>(null)
-
-/** Each language named in itself: whoever cannot read the current one finds theirs. */
-const LANGUAGES = ['en', 'fr'] as const
 
 async function readLanguage(): Promise<void> {
   language.value = await getLanguage()
@@ -350,6 +347,7 @@ onMounted(() => {
               })
             }}
           </option>
+          <!-- Each named in itself: whoever cannot read the current one finds theirs. -->
           <option v-for="code in LANGUAGES" :key="code" :value="code">
             {{ t(`settings.language.names.${code}`) }}
           </option>

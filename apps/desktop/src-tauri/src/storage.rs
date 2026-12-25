@@ -611,7 +611,10 @@ pub struct Preferences {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub log_level: Option<LogLevel>,
     /// Interface language. `system`, the default, is not written.
-    #[serde(skip_serializing_if = "LanguageSetting::is_system")]
+    #[serde(
+        skip_serializing_if = "LanguageSetting::is_system",
+        deserialize_with = "LanguageSetting::from_file"
+    )]
     pub language: LanguageSetting,
     /// A device that opens starts its applied effect again. On by default, and
     /// written only when turned off. See [`crate::runtime::resume_applied`].
@@ -3869,6 +3872,7 @@ mod tests {
     use std::collections::BTreeSet;
 
     use super::*;
+    use crate::language::Language;
 
     /// The editor names a file of yours, never a path: anything else is refused
     /// before touching the disk.
@@ -5533,7 +5537,7 @@ mod tests {
             version: SETTINGS_VERSION,
             preferences: Preferences {
                 log_level: Some(LogLevel::Debug),
-                language: LanguageSetting::Fr,
+                language: LanguageSetting::Chosen(Language::Fr),
                 resume_effects: false,
                 log_files_kept: 30,
                 theme: Theme::Light,
@@ -5929,14 +5933,86 @@ mod tests {
         assert!(!fs::read_to_string(&file).unwrap().contains("language"));
 
         let mut settings = store.read_settings().unwrap();
-        settings.preferences.language = LanguageSetting::En;
+        settings.preferences.language = LanguageSetting::Chosen(Language::En);
         store.write_settings(&settings).unwrap();
         assert!(fs::read_to_string(&file)
             .unwrap()
             .contains(r#""language": "en""#));
         assert_eq!(
             store.read_settings().unwrap().preferences.language,
-            LanguageSetting::En
+            LanguageSetting::Chosen(Language::En)
+        );
+    }
+
+    /// Each language by the code `settings.json` holds, both ways.
+    #[test]
+    fn each_language_is_read_and_written_by_its_code() {
+        let (tmp, store) = temp_store();
+        let config = tmp.path().join("config");
+        fs::create_dir_all(&config).unwrap();
+        let file = config.join("settings.json");
+        for (code, language) in [
+            ("en", Language::En),
+            ("fr", Language::Fr),
+            ("es", Language::Es),
+            ("de", Language::De),
+            ("pt", Language::Pt),
+            ("zh", Language::Zh),
+            ("ja", Language::Ja),
+        ] {
+            fs::write(
+                &file,
+                format!(r#"{{"preferences":{{"language":"{code}"}}}}"#),
+            )
+            .unwrap();
+            let settings = store.read_settings().unwrap();
+            assert_eq!(
+                settings.preferences.language,
+                LanguageSetting::Chosen(language),
+                "{code}"
+            );
+            // Without the language: only the write can put it back.
+            fs::write(&file, "{}").unwrap();
+            store.write_settings(&settings).unwrap();
+            let written: serde_json::Value =
+                serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+            assert_eq!(written["preferences"]["language"], code);
+        }
+    }
+
+    /// A language a newer version wrote is the system's here, not a file that
+    /// cannot be read, and the next write leaves it out. A value of another kind
+    /// is no language of any version: the file is still refused.
+    #[test]
+    fn a_language_unknown_to_this_version_reads_as_the_system_s() {
+        let (tmp, store) = temp_store();
+        let config = tmp.path().join("config");
+        fs::create_dir_all(&config).unwrap();
+        let file = config.join("settings.json");
+        let newer = r#"{"preferences":{"language":"xx","logFilesKept":3,"later":true}}"#;
+        fs::write(&file, newer).unwrap();
+
+        let settings = store.read_settings().unwrap();
+        assert_eq!(settings.preferences.language, LanguageSetting::System);
+        assert_eq!(settings.preferences.log_files_kept, 3);
+        assert_eq!(
+            fs::read_to_string(&file).unwrap(),
+            newer,
+            "reading rewrote it"
+        );
+
+        store.write_settings(&settings).unwrap();
+        let written: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!(
+            written["preferences"],
+            serde_json::json!({ "logFilesKept": 3, "later": true })
+        );
+
+        fs::write(&file, r#"{"preferences":{"language":5}}"#).unwrap();
+        assert_eq!(
+            store.read_settings().unwrap_err().code,
+            "settingsUnreadable"
         );
     }
 
@@ -6978,7 +7054,7 @@ mod tests {
         let settings: Settings = serde_json::from_value(file).expect("settings");
         assert_eq!(
             settings.preferences.language,
-            LanguageSetting::Fr,
+            LanguageSetting::Chosen(Language::Fr),
             "what it knows is read"
         );
         assert_eq!(settings.devices[0].state, DeviceState::Adopted);
@@ -7019,7 +7095,7 @@ mod tests {
         // exactly what it watches for.
         let preferences = Preferences {
             log_level: Some(LogLevel::Debug),
-            language: LanguageSetting::En,
+            language: LanguageSetting::Chosen(Language::En),
             resume_effects: false,
             log_files_kept: 0,
             theme: Theme::Dark,

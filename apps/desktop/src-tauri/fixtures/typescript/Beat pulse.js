@@ -1,4 +1,4 @@
-// TypeScript 5.9.3 (Monaco 0.57.0), transpileModule for ES2020, before #381. Source SHA-256: 3877f8e51620b396e42c83bcc7c35585ae4a7f8a70d92f5aec214c7e7021e48a
+// TypeScript 6.0.3, transpileModule for ES2020, which gives the output of 5.9.3 (Monaco 0.57.0) byte for byte on the sources of before #381. Source SHA-256: c01da34faf26fa97b8b52250da0fc23561e4b0ca49f2b97f5e3ce3ccb35285c0
 // Beat pulse — the whole keyboard flashes on each beat of the sound playing,
 // and glows with its level in between.
 //
@@ -33,14 +33,31 @@ export default defineEffect({
     description: {
         en: 'The whole keyboard flashing on each beat, glowing with the sound in between',
         fr: 'Tout le clavier qui s’illumine à chaque temps fort, et luit avec le son entre deux',
+        es: 'Todo el teclado destella en cada golpe y brilla con el sonido entre uno y otro',
+        de: 'Die ganze Tastatur blitzt bei jedem Beat und glüht dazwischen mit dem Ton',
+        pt: 'O teclado inteiro pisca a cada batida e brilha com o som entre elas',
+        zh: '整个键盘随节拍闪亮，间隙中随声音发光',
+        ja: 'ビートごとにキーボード全体が光り、合間は音に合わせてほのかに輝く',
     },
     kinds: 'all',
     inputs: ['audio'],
     params: {
-        color: { kind: 'color', label: { en: 'Colour', fr: 'Couleur' }, default: COLOR },
+        color: {
+            kind: 'color',
+            label: { en: 'Colour', fr: 'Couleur', es: 'Color', de: 'Farbe', pt: 'Cor', zh: '颜色', ja: '色' },
+            default: COLOR,
+        },
         fade: {
             kind: 'number',
-            label: { en: 'Flash length (s)', fr: 'Durée du flash (s)' },
+            label: {
+                en: 'Flash length (s)',
+                fr: 'Durée du flash (s)',
+                es: 'Duración del destello (s)',
+                de: 'Dauer des Blitzes (s)',
+                pt: 'Duração do clarão (s)',
+                zh: '闪光时长（秒）',
+                ja: '光る長さ（秒）',
+            },
             min: 0.05,
             max: 1,
             step: 0.05,
@@ -48,7 +65,15 @@ export default defineEffect({
         },
         turn: {
             kind: 'boolean',
-            label: { en: 'Change colour on each beat', fr: 'Changer de couleur à chaque temps' },
+            label: {
+                en: 'Change colour on each beat',
+                fr: 'Changer de couleur à chaque temps',
+                es: 'Cambiar de color en cada golpe',
+                de: 'Farbe bei jedem Beat wechseln',
+                pt: 'Mudar de cor a cada batida',
+                zh: '每个节拍更换颜色',
+                ja: 'ビートごとに色を変える',
+            },
             default: true,
         },
     },
