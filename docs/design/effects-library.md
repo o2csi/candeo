@@ -73,7 +73,8 @@ export default defineEffect({
 - **Text fields** — `description`, parameter `label`, and a `choice` option's
   `label` (`{ value, label }`, or a plain string shown as it is) — accept a
   string or a map of languages. The display picks the current language, then
-  English, then the first entry. The name is not translated: it is a file name.
+  English, then the first entry. Shipped effects give every language of the
+  interface. The name is not translated: it is a file name.
 - **`kinds`** says which lights the effect makes sense on: `['keys']`,
   `['zones']`, both, or `'all'` (`device-sdk.md` §2). A missing `kinds` is read
   as `['keys']`, what every effect was written for before zones existed, and the

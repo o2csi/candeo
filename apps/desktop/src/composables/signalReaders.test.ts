@@ -380,6 +380,15 @@ describe('readerText', () => {
     ).toBe('Rule “CI failed” · Fixed gradient · Colour')
   })
 
+  it('separates the devices as the language does', () => {
+    showIn('ja')
+    expect(readerText(rule)).toContain('（DeathStalker V2 Pro、Alienware m18）')
+    showIn('zh')
+    expect(readerText(rule)).toContain('设备：DeathStalker V2 Pro、Alienware m18，')
+    showIn('de')
+    expect(readerText(rule)).toContain('auf DeathStalker V2 Pro, Alienware m18, wenn')
+  })
+
   it('says it in French', () => {
     showIn('fr')
     expect(readerText({ ...rule, devices: [DEATHSTALKER] })).toBe(

@@ -9,18 +9,21 @@ use std::sync::OnceLock;
 
 use crate::language::Language;
 
-const EN: &str = include_str!("../../src/locales/en.json");
-const FR: &str = include_str!("../../src/locales/fr.json");
-
 fn catalog(language: Language) -> &'static serde_json::Value {
-    static EN_CATALOG: OnceLock<serde_json::Value> = OnceLock::new();
-    static FR_CATALOG: OnceLock<serde_json::Value> = OnceLock::new();
-    let (cell, raw) = match language {
-        Language::En => (&EN_CATALOG, EN),
-        Language::Fr => (&FR_CATALOG, FR),
+    /// One per language, each read when it is first shown.
+    static CATALOGS: [OnceLock<serde_json::Value>; 7] = [const { OnceLock::new() }; 7];
+    let raw = match language {
+        Language::En => include_str!("../../src/locales/en.json"),
+        Language::Fr => include_str!("../../src/locales/fr.json"),
+        Language::Es => include_str!("../../src/locales/es.json"),
+        Language::De => include_str!("../../src/locales/de.json"),
+        Language::Pt => include_str!("../../src/locales/pt.json"),
+        Language::Zh => include_str!("../../src/locales/zh.json"),
+        Language::Ja => include_str!("../../src/locales/ja.json"),
     };
     // The catalogs are part of the binary and checked by tests: they parse.
-    cell.get_or_init(|| serde_json::from_str(raw).expect("catalog is valid JSON"))
+    CATALOGS[language as usize]
+        .get_or_init(|| serde_json::from_str(raw).expect("catalog is valid JSON"))
 }
 
 fn lookup(language: Language, key: &str) -> Option<&'static str> {
@@ -135,7 +138,25 @@ mod tests {
         );
     }
 
-    /// Every key the Rust sources translate exists in both catalogs: read from the
+    /// The languages the window names are those Rust knows, each with its own
+    /// catalog.
+    #[test]
+    fn the_languages_are_those_the_catalogs_name() {
+        for language in Language::ALL {
+            let mut names: Vec<&str> = catalog(language)["settings"]["language"]["names"]
+                .as_object()
+                .unwrap()
+                .keys()
+                .map(String::as_str)
+                .collect();
+            names.sort_unstable();
+            let mut codes = Language::ALL.map(Language::code);
+            codes.sort_unstable();
+            assert_eq!(names, codes, "{language:?}");
+        }
+    }
+
+    /// Every key the Rust sources translate exists in every catalog: read from the
     /// sources themselves, so that no list has to be kept in step.
     #[test]
     fn every_key_used_from_rust_exists() {
@@ -176,8 +197,10 @@ mod tests {
             .filter(|k| !k.contains('{'))
             .collect();
         for key in keys {
-            assert!(exists(Language::En, key), "{key} missing from en.json");
-            assert!(exists(Language::Fr, key), "{key} missing from fr.json");
+            for language in Language::ALL {
+                let file = language.code();
+                assert!(exists(language, key), "{key} missing from {file}.json");
+            }
         }
     }
 }

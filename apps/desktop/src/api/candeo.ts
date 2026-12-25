@@ -699,11 +699,11 @@ export function setTheme(theme: ThemeSetting): Promise<void> {
   return invoke('set_theme', { theme })
 }
 
-/** What someone chose for the interface language. */
-export type LanguageSetting = 'system' | 'en' | 'fr'
-
 /** A language the interface is written in. */
-export type Language = 'en' | 'fr'
+export type Language = 'en' | 'fr' | 'es' | 'de' | 'pt' | 'zh' | 'ja'
+
+/** What someone chose for the interface language. */
+export type LanguageSetting = 'system' | Language
 
 /** The setting, the language it resolves to, and the system's. */
 export interface LanguageStatus {

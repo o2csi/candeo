@@ -16,7 +16,7 @@ import { message } from '../api/journal'
 import FailureNote from '../components/FailureNote.vue'
 import { causeText, changeText, whenText } from '../composables/activity'
 import { named } from '../composables/useEffects'
-import { currentLanguage, t } from '../i18n'
+import { languageTag, t } from '../i18n'
 import { localized } from '../i18n/text'
 
 const lines = ref<ActivityLine[] | null>(null)
@@ -90,7 +90,7 @@ function place(line: ActivityLine): string {
       </thead>
       <tbody>
         <tr v-for="line in lines" :key="line.id">
-          <td class="when">{{ whenText(line.at, now, currentLanguage()) }}</td>
+          <td class="when">{{ whenText(line.at, now, languageTag()) }}</td>
           <td>{{ place(line) }}</td>
           <td class="change">{{ changeText(line.change, nameOf) }}</td>
           <td class="cause">{{ causeText(line.cause, nameOf) }}</td>

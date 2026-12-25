@@ -218,7 +218,7 @@ mod tests {
             );
             // Shipped effects describe themselves in every language the
             // interface speaks, English first.
-            for language in ["en", "fr"] {
+            for language in crate::language::Language::ALL.map(|l| l.code()) {
                 assert!(
                     declared["description"][language]
                         .as_str()

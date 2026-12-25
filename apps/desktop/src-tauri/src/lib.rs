@@ -2354,6 +2354,35 @@ mod tests {
         );
         let en = warning_text(language::Language::En, &warning);
         assert!(en.contains("“effect”"), "{en}");
+
+        // Both warnings that name a command, in the five other languages.
+        let differs = Warning::ReadBackDiffers {
+            name: "brightness",
+            command: candeo_protocol::SET_EFFECT,
+            wrote: "a".into(),
+            read: "b".into(),
+        };
+        use language::Language;
+        for (language, begins, effect, brightness) in [
+            (Language::Es, "Este firmware", "«efecto»", "«brillo»"),
+            (Language::De, "Diese Firmware", "„Effekt“", "„Helligkeit“"),
+            (Language::Pt, "Este firmware", "“efeito”", "“brilho”"),
+            (Language::Zh, "此固件", "“灯效”", "“亮度”"),
+            (
+                Language::Ja,
+                "このファームウェア",
+                "「エフェクト」",
+                "「明るさ」",
+            ),
+        ] {
+            let refused = warning_text(language, &warning);
+            assert!(
+                refused.starts_with(begins) && refused.contains(effect),
+                "{refused}"
+            );
+            let other = warning_text(language, &differs);
+            assert!(other.contains(brightness), "{other}");
+        }
     }
 
     /// A stored level goes back to a device that has a brightness command, and
