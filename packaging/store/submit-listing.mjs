@@ -217,7 +217,11 @@ export function resend(published, listings, screenshots, notes) {
   }
 }
 
-/** Each locale's *What's new* as `tag` holds it: none when it was written in fewer languages. */
+/**
+ * Each locale's *What's new* for `tag`: the lines added up to it, as they read
+ * now, a translation corrected since included. None when they were written in
+ * fewer languages.
+ */
 function notesOf(tag) {
   try {
     const { listings } = listingsOf(tag.slice(1), tag)
@@ -261,7 +265,7 @@ async function main() {
     return
   }
 
-  // Up to the tag: lines merged since then belong to the next release.
+  // Lines added up to the tag: those merged since then belong to the next release.
   const notes = notesOf(tag)
   const listings = readListings()
   const screenshots = readScreenshots()
@@ -315,8 +319,8 @@ async function main() {
       await sleep(30_000)
       const status = await api('GET', `/submissions/${id}/status`)
       console.log(`status: ${status.status}`)
-      if (status.status === 'CommitFailed') {
-        throw new Error(`commit failed: ${JSON.stringify(status.statusDetails ?? {}).slice(0, 1500)}`)
+      if (/Failed$|^Canceled$/.test(status.status)) {
+        throw new Error(`${status.status}: ${JSON.stringify(status.statusDetails ?? {}).slice(0, 1500)}`)
       }
       if (status.status !== 'CommitStarted') return
     }

@@ -101,9 +101,9 @@ job submits it (#162):
 
 So **a change users will see brings its line**, in each language, in its own
 pull request (`packaging/store/news/README.md`). The release pull request
-carries a comment with the *What's new* as it will be sent, to the languages the
-Store lists, updated at each merge; `node packaging/store/listing.mjs X.Y.Z`
-prints everything that would be.
+carries a comment with the *What's new* in every language, updated at each merge;
+the release sends those the Store already lists. `node
+packaging/store/listing.mjs X.Y.Z` prints them with the listings.
 
 **The listing ships as the repository has it.** The same comment lists the
 features since the previous release next to whether `listing-*.md` changed, with

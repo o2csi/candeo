@@ -163,7 +163,7 @@ export function previewComment(since, news, problem, listing) {
       `No line added to \`packaging/store/news/\` since ${since}. Without one, the Store submission waits as a draft.`,
     )
   } else {
-    lines.push(`Gathered from \`packaging/store/news/\` since ${since}, sent with this release to the languages the Store lists.`)
+    lines.push(`Gathered from \`packaging/store/news/\` since ${since}, in every language written here: this release sends those the Store already lists.`)
     for (const [language, notes] of Object.entries(news)) lines.push('', `**${language}**`, '', notes)
   }
   if (listing && listing.features.length > 0) lines.push('', ...listingCheck(since, listing))

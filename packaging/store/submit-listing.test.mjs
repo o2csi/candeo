@@ -86,7 +86,11 @@ test('sent again, a listing keeps its What’s new, and a language with screensh
   assert.deepEqual([base('de-de').description, base('de-de').releaseNotes], ['New de-de.', 'Neu.'])
   assert.deepEqual(base('de-de').images.map((image) => image.fileName), ['de-de-01.png'])
   assert.deepEqual(entries.map((entry) => entry.name), ['en-us-01.png', 'de-de-01.png'])
-  assert.deepEqual(submission.applicationPackages, published.applicationPackages, 'the package stays')
+  assert.deepEqual(
+    submission.applicationPackages,
+    [{ fileName: 'Candeo_1.2.0_x64.msix', fileStatus: 'Uploaded' }],
+    'the package stays',
+  )
   assert.deepEqual(log, ['language added: de-de', 'listing skipped: ja-jp: not a language of this Store listing'])
   const without = resend(published, listings, screenshots, {}).submission
   assert.equal(without.listings['de-de'].baseListing.releaseNotes, '', 'a tag in fewer languages leaves it empty')
