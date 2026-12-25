@@ -152,12 +152,12 @@ describe('applying an effect', () => {
     expect(ask({ ...apply, rule }).sentences[1]).toBe('What a rule shows there ends: Rule “Flash”.')
   })
 
-  it('tells two texts apart, whatever draws nothing in them', () => {
+  it('writes by number what draws nothing in a text', () => {
     const value = (text: string) =>
       ask({ ...apply, settings: [set({ name: 'words', spec: null, value: text })] }).settings?.rows[0]
         .value
     expect(
-      ['A B', 'A  B', ' A', 'A ', 'A\u00a0B', 'A\u200bB', 'A\nB', 'A\u202eB', ''].map(value),
+      ['A B', 'A  B', ' A', 'A ', 'A\u00a0B', 'A\u200bB', 'A\nB', 'A\u202eB', 'A⟨B', ''].map(value),
     ).toEqual([
       'A B',
       'A ⟨U+0020⟩B',
@@ -167,6 +167,7 @@ describe('applying an effect', () => {
       'A⟨U+200B⟩B',
       'A⟨U+000A⟩B',
       'A⟨U+202E⟩B',
+      'A⟨U+27E8⟩B',
       '',
     ])
   })
@@ -233,7 +234,11 @@ describe('stopping an effect', () => {
       lights: true,
     })
     showIn('fr')
-    expect(ask(stop).sentences).toEqual(["« Rain » s'arrête sur Alienware m18 R1."])
+    expect(ask(stop)).toMatchObject({
+      title: 'Arrêter un effet ?',
+      sentences: ["« Rain » s'arrête sur Alienware m18 R1."],
+      action: 'Arrêter',
+    })
   })
 
   it('says the region, the rule ended, and the applied effect that will not come back', () => {
@@ -351,6 +356,7 @@ describe('deleting an effect', () => {
     expect(ask(change)).toMatchObject({
       title: 'Supprimer un effet ?',
       sentences: ['« Rain » est supprimé.', 'Les règles qui le nomment restent, et ne montrent rien.'],
+      uses: ['Règle « Doorbell »'],
       goes: [
         'Préréglage « Calm »',
         'Préréglage « Storm »',
@@ -401,6 +407,16 @@ describe('replacing a preset', () => {
       ],
       action: 'Remplacer',
     })
+  })
+
+  it('never shows two different texts the same', () => {
+    const word = (value: string) => set({ name: 'words', spec: null, value })
+    const shown = (before: string, after: string) =>
+      ask({ ...replacePreset, changes: [{ before: word(before), after: word(after) }] }).changes.map(
+        (row) => [row.before.value, row.after.value],
+      )
+    expect(shown('A B', 'A  B')).toEqual([['A B', 'A ⟨U+0020⟩B']])
+    expect(shown('A\u200bB', 'A⟨U+200B⟩B')).toEqual([['A⟨U+200B⟩B', 'A⟨U+27E8⟩U+200B⟩B']])
   })
 })
 
