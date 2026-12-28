@@ -1,0 +1,122 @@
+# Scenes — a device's whole lighting, kept under a name
+
+A lighting is an effect, its settings and the layers over it
+([`composition.md`](composition.md) §3.2). Each part could be kept — settings as
+a preset, a layer as a saved layer — but not the whole: going back to it meant
+building it again. A **scene** keeps all of it and puts it back in one click
+([#477](https://github.com/o2csi/candeo/issues/477)).
+
+Status: implemented on one device. Sharing a scene as a file is the second part
+of #477, not built. A lighting for several devices at once is
+[#367](https://github.com/o2csi/candeo/issues/367).
+
+## 1. The record
+
+```json
+"scenes": [
+  {
+    "name": "Calm evening",
+    "vid": 5426, "pid": 661,
+    "effect": "shipped:Aurora",
+    "values": { "speed": 0.4 },
+    "layers": [
+      { "effect": "shipped:Fill", "values": { "r": 200 }, "mask": { "keys": ["11", "1e", "1f", "20"] } }
+    ]
+  }
+]
+```
+
+- **At the root of `settings.json`**, absent while empty, in the order saved.
+  `layers` goes bottom to top. No version bump.
+- **`vid` and `pid` are the model it was saved on.** They say whether a mask's
+  lights and region mean something on the target, nothing more: a scene is
+  offered on every device.
+- **Every value it starts with is kept**, not only what departs from the declared
+  ones: a later default does not change a scene someone saw and named. A
+  parameter added since takes its default.
+- **A saved mask is copied, not linked**: editing or deleting it leaves the
+  scene as it was.
+- **No brightness**: it belongs to the device, as for presets and layers.
+- **Each entry is read on its own.** One that cannot be read is not offered,
+  stays in the file as it is, and costs the others nothing. Of two of one name,
+  the first is offered. Fields this version does not know are written back.
+- **Names** are trimmed, 1 to 64 characters, unique whatever the case.
+
+## 2. Saving
+
+What is saved is the lighting **kept** for the target, whatever a rule or a
+hardware effect shows at that moment. The window first writes the settings moved
+just before; if one cannot be written, nothing is saved.
+
+- Refused without a library effect as the base, with one that cannot run there,
+  or while an effect of the lighting is missing or not ready: a scene is never
+  saved poorer because a file could not be read.
+- A layer that cannot run for a reason of its own — its mask lights nothing, its
+  blend is unknown — is left out. The dialog says which before, and the window
+  after if that changed.
+- *Update* replaces what a scene holds, its model included, and keeps its name
+  and its place.
+
+A hardware effect gives no scene: Candeo does not know its colours for sure.
+
+## 3. On a target
+
+One function (`plan`, in `scenes.rs`) says what a scene is on a target, for the
+preview and for *Apply* alike.
+
+- **The base** must exist, be ready and suit the lights, or the scene cannot be
+  applied there. One sentence says why.
+- **A layer** whose effect is missing or not ready, or whose mask lights nothing
+  there, is left out and named. The rest applies.
+- **On another model**, a mask keeps its key group and its keys, which name the
+  same keys everywhere, and loses its lights and its region. A mask left with
+  nothing leaves its layer out: read as empty, it would light the whole device.
+- **Chosen keys the target does not have** are counted, and the layer runs on
+  the others.
+- **Seven layers at most**, as on any target ([`composition.md`](composition.md)).
+
+## 4. Applying, and Undo
+
+*Apply* replaces the target's effect, settings and stack. No confirmation is
+asked: the preview showed the result, and *Undo* gives back what was there.
+
+**Load, then write, then show.** The new loop is loaded while the old one runs;
+the file is written; then the new one takes over. A base that does not load or a
+disk that refuses changes neither the file nor the lighting.
+
+On a region, the others keep their records and start again with them: a device
+has one loop. *Send to the device* stays as it was; off, the device receives
+nothing.
+
+***Undo* lasts until the next change of that device's lighting**, whoever makes
+it, on any of its regions. Rust keeps the one application that can be undone, in
+memory, with the lighting it left; it compares that with the lighting now. An
+effect or a saved mask that changed ends it too. Brightness and the rules' layers
+do not: they are not what *Apply* replaced. Asking again rather than following
+each event means a new way to change the lighting cannot be forgotten, provided
+it goes through the file or the engine.
+
+Two limits, accepted: a rule or a plugged device at the very moment of the click
+can win over the scene, as over any *Apply*; and a disk that starts refusing
+writes in the middle of an effect's renaming breaks what uses that effect, scenes
+included.
+
+## 5. Effects renamed or deleted
+
+A scene names its effects by key. Renaming one in Candeo renames it in the
+scenes. **Deleting one leaves the scenes as they are**, unlike presets and
+layers: a scene is worth more than one of its effects, and it works again once an
+effect has that key. Until then its layer is left out and named, or the scene
+cannot be applied.
+
+## 6. In the window
+
+- *Your scenes* stands above the effects while the base row is selected, as *Your
+  layers* does for a layer.
+- A picked scene is previewed whole and its card shows its settings, which cannot
+  be changed there: apply it, change it, then *Update*. Two places to change one
+  lighting would need a rule for which one wins.
+- *Save the scene…* is in the base's card while what is shown is what is applied.
+- A deleted scene leaves *Undo* in its place until the scenes change.
+
+The tray, the rules and the assistants do not offer scenes.

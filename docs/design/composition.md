@@ -35,7 +35,7 @@ first four exist today.
 | **Overlay** | a layer a rule adds while it is under way, instead of interrupting the device | §3.6 |
 | **Saved layer** | a named layer, put back as a copy on any target | `savedLayers`, step 2 ([`layers-ui.md`](layers-ui.md) §5) |
 | **Saved mask** | named keys or lights, linked to the layers drawn through it | `savedMasks`, step 2 ([`layers-ui.md`](layers-ui.md) §5) |
-| **Saved stack** | a named stack, picked again later, as a preset is | after the first version: §4, idea 9 |
+| **Scene** | a named base and its stack, put back later on any target | `scenes` ([`scenes.md`](scenes.md)) |
 | **Saved setup** | effects assigned to several devices at once | [#367](https://github.com/o2csi/candeo/issues/367) |
 | **Spatial scene** | devices placed on one canvas, one animation sampled across them | not planned (#360) |
 
@@ -523,8 +523,8 @@ overlay), with the blend and opacity under it.
   §2).
 - **`stack`** bottom to top, the base excluded. `id` is short, unique within the
   stack, and what commands and MCP name a layer by. `values` keeps what departs
-  from the declared values, as `effectParams` does; a saved stack keeps every
-  value, as a preset does (§4, idea 9).
+  from the declared values, as `effectParams` does; a scene keeps every
+  value, as a preset does ([`scenes.md`](scenes.md)).
 - **Same economy as the rest of the file**: no entry without a layer, no field at
   its default — the first layer above is drawn with *screen* at 100 %.
 - **Checked when read and when saved**, each refusal one sentence: an effect the
@@ -580,7 +580,7 @@ builds anyway; **M**, a pull request of its own with a design paragraph;
 | 6 | **Opacity that follows** the sound, the computer or a signal, per layer | Artemis's data bindings, through node scripts | a spectrum that appears only while music plays; a heat layer that rises with the load | the brightness follow, per layer | **S** |
 | 7 | **Time-based layers**: an overlay on a schedule, a warm *multiply* layer through the evening | Artemis's time conditions and keyframes | lighting that changes with the day without a rule taking the keyboard | a cron overlay already is one (**S**); a ramp over the hours — 20:00 to 22:00 — is a new follow source, the time of day (**M**). Sunset needs a location (`inputs-and-automations.md` §2.1) | **S**/**M** |
 | 8 | **A preview with simulated inputs**: the stack as it will look when `build` is `failed`, when the CPU is hot, when music plays | not found | an overlay can be judged before its sender exists; the agent of §3.12 shows its proposal the same way | the preview loop takes overridden values for its parts; a few controls under the preview | **M** |
-| 9 | **Saved stacks**, picked like presets, exported as a file | KeyGlow's profiles, Artemis's zips, Hypercolor's backups | a look made once, carried to another device, shared | a `stacks` list as `presets` is, every value kept; export and import as a file with its own version, never code, effects named by key and missing ones reported | **S** save, **M** files |
+| 9 | **Saved stacks**, picked like presets, exported as a file | KeyGlow's profiles, Artemis's zips, Hypercolor's backups | a look made once, carried to another device, shared | shipped as scenes, base included ([`scenes.md`](scenes.md)); export and import as a file with its own version, never code, effects named by key and missing ones reported | **S** save, **M** files |
 | 10 | **Composed by an agent**, as data (§3.12) | Hypercolor's MCP activates scenes; SignalRGB's is undocumented | *show my CI on Escape over Aurora* without a line of TypeScript, previewed before anything lights | the MCP server of #359; this schema and its validation | **S** on top of #359 |
 | 11 | **The shortcuts of the application in front**: holding Ctrl lights C, V, X, Z, S in Word, other keys in Blender | KeyGlow lights shortcuts while a modifier is held; Artemis can condition a layer on the focused window | learning an application's keys; striking on a keyboard that can light each key | an `app` trigger, planned and not built; the modifiers held, which capture tracks but does not report (`key-input.md` §6); shortcut maps as data, per application — bundled for a few, written by the person, or by an agent. The foreground process name is read locally and never logged | **L** |
 
@@ -628,7 +628,8 @@ step 2 ([`layers-ui.md`](layers-ui.md) §5).
 
 1. **Press to acknowledge** (idea 2), on top of overlay rules.
 2. **Fades for overlays** (idea 3, the **S** half), then the base's cross-fade.
-3. **Saved stacks** (idea 9), then their files.
+3. **Saved stacks** (idea 9): shipped as scenes ([`scenes.md`](scenes.md)); then
+   their files.
 4. **Simulated inputs in the preview** (idea 8), which the MCP tools reuse.
 5. **MCP composition tools** (idea 10), with #359.
 6. **Effects returning transparency**, if an effect needs it.

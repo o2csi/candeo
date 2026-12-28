@@ -348,6 +348,23 @@ mod tests {
         }
     }
 
+    /// A scene takes the place of what was stopped for it, and of itself alone.
+    #[test]
+    fn a_scene_is_a_line_as_an_effect_is() {
+        let scene = |name: &str| Change::Scene { name: name.into() };
+        let both = [
+            line(0, stopped("shipped:Aurora"), Cause::Window),
+            line(300, scene("Calm"), Cause::Window),
+            line(400, scene("Calm"), Cause::Window),
+            line(500, scene("Other"), Cause::Window),
+        ];
+        assert_eq!(kept(both), [scene("Other"), scene("Calm")]);
+        assert_eq!(
+            serde_json::to_value(scene("Calm")).unwrap(),
+            serde_json::json!({ "kind": "scene", "name": "Calm" })
+        );
+    }
+
     #[test]
     fn two_layers_of_one_effect_are_two_lines() {
         let clock = || "shipped:Clock".to_owned();

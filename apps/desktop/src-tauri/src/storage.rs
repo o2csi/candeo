@@ -1444,7 +1444,9 @@ impl Settings {
         }
     }
 
-    /// Forgets an effect **everywhere**: its parameters, and where it is applied.
+    /// Forgets an effect: its parameters, its presets, and where it is applied.
+    /// A scene keeps naming it, and works again once an effect has its name
+    /// (`docs/design/scenes.md` §5).
     ///
     /// Called when the effect is deleted. Without it, its parameters would stay
     /// in `settings.json` for an id nothing designates any more, and the file
@@ -1457,8 +1459,8 @@ impl Settings {
     /// question did not arise; now that `activeEffects` is written, it does, and
     /// the two possible answers do not cost the same:
     ///
-    /// - **purge on delete** — chosen: the file never holds an id the library
-    ///   does not know, and that invariant can be checked without running
+    /// - **purge on delete** — chosen: outside the scenes, the file holds no id
+    ///   the library does not know, and that can be checked without running
     ///   anything;
     /// - silently fall back at startup — rejected *as the only measure*: a silent
     ///   failure at launch is exactly the kind of breakage that costs a debugging
