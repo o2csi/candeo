@@ -7,7 +7,7 @@ import { message } from '../api/journal'
 import type { ListedScene, SceneLayer, ScenePreview, SceneUndo } from '../api/scenes'
 import { targetFor, targetKey, type Target } from '../api/target'
 import { t } from '../i18n'
-import { nameTaken, SAVED_NAME_MAX, type SavedItem, type Selection } from './layers'
+import { cutName, nameTaken, SAVED_NAME_MAX, type SavedItem, type Selection } from './layers'
 
 /** A scene picked in the gallery, for the target it was picked on. */
 export interface ScenePick {
@@ -44,6 +44,14 @@ export function canApplyScene(picked: string | null, shown: ScenePreview | null)
   return picked !== null && shown?.name === picked && shown.refused === undefined
 }
 
+/** Whether nothing of a picked scene can be drawn: its base cannot run, nor any of its layers. */
+export function drawsNothing(shown: ScenePreview | null): boolean {
+  return (
+    shown?.refused !== undefined &&
+    !shown.layers.some((l) => l.id !== undefined && l.error === undefined)
+  )
+}
+
 /** The *Undo* shown with a target: its own alone. */
 export function undoFor(offer: SceneUndo | null, target: Target | null): SceneUndo | null {
   if (offer === null || target === null) return null
@@ -53,10 +61,10 @@ export function undoFor(offer: SceneUndo | null, target: Target | null): SceneUn
 /** The name proposed for a scene: its effect's, or the first free after it. */
 export function proposedScene(effect: string, scenes: readonly ListedScene[]): string {
   const names = scenes.map((s) => s.name)
-  let name = effect.slice(0, SAVED_NAME_MAX)
+  let name = cutName(effect, SAVED_NAME_MAX)
   for (let n = 2; nameTaken(name, names); n++) {
     const suffix = ` (${n})`
-    name = effect.slice(0, SAVED_NAME_MAX - suffix.length) + suffix
+    name = cutName(effect, SAVED_NAME_MAX - suffix.length) + suffix
   }
   return name
 }

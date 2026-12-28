@@ -10,6 +10,7 @@ import {
   sceneRows,
   showsScenes,
   undoFor,
+  drawsNothing,
 } from './scenes'
 
 const base = { kind: 'base' } as const
@@ -39,6 +40,12 @@ describe('scenes in the gallery', () => {
     const scenes = ['aurora', 'Aurora (2)'].map((name) => ({ name, effect: 'user:x', layers: 0 }))
     expect(proposedScene('Rain', scenes)).toBe('Rain')
     expect(proposedScene('Aurora', scenes)).toBe('Aurora (3)')
+    // Never half of a character.
+    const long = `${'x'.repeat(63)}🌊`
+    expect(proposedScene(long, [])).toBe('x'.repeat(63))
+    expect(proposedScene(long, [{ name: 'x'.repeat(63), effect: 'user:x', layers: 0 }])).toBe(
+      `${'x'.repeat(60)} (2)`,
+    )
   })
 })
 
@@ -59,6 +66,18 @@ describe('the buttons', () => {
     expect(canApplyScene('Calm', null)).toBe(false)
     expect(canApplyScene('Other', shown)).toBe(false)
     expect(canApplyScene('Calm', { ...shown, refused: missing })).toBe(false)
+  })
+
+  it('tells a scene nothing of which can be drawn', () => {
+    const shown: ScenePreview = { name: 'Calm', effect: 'user:Wave', values: {}, bindings: {}, layers: [] }
+    const left = { effect: 'user:Rain', reason: missing, missingKeys: 0 }
+    const failed = { id: 'l1', effect: 'user:Rain', error: 'no', missingKeys: 0 }
+    const runs = { id: 'l2', effect: 'user:Rain', missingKeys: 0 }
+    expect(drawsNothing(null)).toBe(false)
+    expect(drawsNothing(shown)).toBe(false)
+    expect(drawsNothing({ ...shown, refused: missing })).toBe(true)
+    expect(drawsNothing({ ...shown, refused: missing, layers: [left, failed] })).toBe(true)
+    expect(drawsNothing({ ...shown, refused: missing, layers: [left, runs] })).toBe(false)
   })
 
   it('offers Undo with the target it was applied on', () => {

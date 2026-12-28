@@ -277,12 +277,16 @@ describe('a picked scene', () => {
   let unmount = () => {}
   afterEach(() => unmount())
 
+  const board = { name: 'board', rows: 1, cols: 1, frameLen: 1, keys: [] }
+
   function sceneFeed() {
     const picked = ref<string | null>(null)
+    const dark = ref(false)
     const start = vi.fn((_name: string) => Promise.resolve())
     const mounted = withSetup(() =>
       useSimulatorFeed({
-        layout: () => null,
+        layout: () => board,
+        dark: () => dark.value,
         device: () => keyboard,
         // Its base is the effect that runs.
         showsDevice: () => true,
@@ -301,7 +305,7 @@ describe('a picked scene', () => {
       await vi.advanceTimersByTimeAsync(180)
     }
     unmount = mounted.unmount
-    return { picked, start, settle, ...mounted }
+    return { picked, dark, start, settle, ...mounted }
   }
 
   it('is previewed in the place of the device, the effect and the stack', async () => {
@@ -320,6 +324,21 @@ describe('a picked scene', () => {
     expect(api.startPreview).not.toHaveBeenCalled()
     expect(layersApi.startPreviewStack).not.toHaveBeenCalled()
     expect(api.subscribePreviewFrames).toHaveBeenCalledTimes(1)
+  })
+
+  it('is black when nothing of it can be drawn, not the scene before', async () => {
+    let send = (_: Uint8Array) => {}
+    api.subscribePreviewFrames.mockImplementation(async (on: typeof send) => {
+      send = on
+      return () => {}
+    })
+    const f = sceneFeed()
+    f.picked.value = 'Calm'
+    await f.settle()
+    send(new Uint8Array([9, 9, 9]))
+    expect(f.result.frame.value).toEqual([[9, 9, 9]])
+    f.dark.value = true
+    expect(f.result.frame.value).toEqual([[0, 0, 0]])
   })
 
   it('is previewed again for another scene, and when what it holds changed', async () => {

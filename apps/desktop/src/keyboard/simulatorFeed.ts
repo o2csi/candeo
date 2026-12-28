@@ -115,6 +115,8 @@ export interface SimulatorFeedOptions {
    * frames included: its effect may be the one that runs, with other settings.
    */
   previewedScene?: () => PreviewedScene | null
+  /** Whether what is previewed draws nothing: black then, not the last frame. */
+  dark?: () => boolean
   /**
    * The firmware effect to **illustrate** instead, or `null`.
    *
@@ -318,7 +320,7 @@ export function useSimulatorFeed(options: SimulatorFeedOptions) {
   const frame = computed<readonly Rgb[]>(() => {
     if (drawn.value) return drawn.value
     const length = options.layout()?.frameLen ?? 0
-    const f = live.value ?? held.value
+    const f = options.dark?.() ? null : (live.value ?? held.value)
     // A frame of another length is another device's: a black one instead, of
     // the right length, until this device's first arrives.
     return f !== null && f.length === length ? f : new Array<Rgb>(length).fill(BLACK)

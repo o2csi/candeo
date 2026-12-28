@@ -746,9 +746,14 @@ export function nameTaken(name: string, names: readonly string[], except: string
   })
 }
 
+/** The start of a name, never half of a character that takes two units. */
+export function cutName(name: string, max: number): string {
+  return name.slice(0, max).replace(/[\uD800-\uDBFF]$/, '')
+}
+
 /** The name the save dialog proposes: `{effect} · {mask}`, cut at the limit. */
 export function proposedName(effect: string, mask: string): string {
-  return `${effect} · ${mask}`.slice(0, SAVED_NAME_MAX)
+  return cutName(`${effect} · ${mask}`, SAVED_NAME_MAX)
 }
 
 /** What a follow is said as, after *follows*: *the sound*, *the signal "lux"*. */

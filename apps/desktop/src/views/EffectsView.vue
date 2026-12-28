@@ -268,6 +268,7 @@ import {
   sceneRows,
   showsScenes,
   undoFor,
+  drawsNothing,
   type ScenePick,
 } from '../composables/scenes'
 import { overlaySentence, ruleLines, type RuleLine } from '../composables/ruleLines'
@@ -1532,6 +1533,7 @@ const { frame, restartPreview } = useSimulatorFeed({
   previewedStack: () => stackPreview.value,
   // A picked scene over both: Rust composes it.
   previewedScene: () => (welcome.value ? null : scenePreviewed.value),
+  dark: () => !welcome.value && drawsNothing(sceneShown.value),
   // What it *is* drawn as, which is a different promise: a legend of what the
   // effect was seen doing, not the device's frames. The note below says so.
   illustrated: () => {
