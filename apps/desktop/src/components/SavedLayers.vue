@@ -53,7 +53,7 @@ function rows(): Array<Item | { deleted: string }> {
 <template>
   <section class="saved" :aria-labelledby="'saved-layers-title'">
     <p id="saved-layers-title" class="title">{{ title }}</p>
-    <template v-for="(row, i) in rows()" :key="'deleted' in row ? `deleted-${i}` : row.name">
+    <template v-for="(row, i) in rows()" :key="'deleted' in row ? `deleted-${i}` : `item-${row.name}`">
       <div v-if="'deleted' in row" class="gone" role="status">
         <span>{{ gone(row.deleted) }}</span>
         <button type="button" class="undo" @click="emit('undo')">{{ t('layers.saved.undo') }}</button>

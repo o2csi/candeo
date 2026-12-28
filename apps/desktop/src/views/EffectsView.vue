@@ -279,7 +279,7 @@ import {
   useEffects,
   type HardwareEffect,
 } from '../composables/useEffects'
-import { apart, merge, sendLive, useSettings, writing } from '../composables/useSettings'
+import { apart, merge, replacing, sendLive, useSettings, writing } from '../composables/useSettings'
 import {
   DRAWN_KEYBOARD,
   drawnEffect,
@@ -1816,6 +1816,8 @@ async function readLibrary(list = refreshLibrary): Promise<void> {
   if (mine !== reading) return
   library.value = entries
   missingBuiltinNames.value = missing
+  // A picked scene may hold any effect that changed.
+  if (scenePicked.value !== null) restartPreview()
 }
 
 /**
@@ -2992,9 +2994,9 @@ const sceneViews = computed(() =>
   }),
 )
 
-/** *Update* takes the lighting kept for the target: there must be one. */
+/** *Update* takes the lighting kept for the target: its effect must be there. */
 const sceneMenu = computed<MenuItem[]>(() => [
-  ...(lastAppliedOn(target.value) !== null ? [{ id: 'update', label: t('scenes.update') }] : []),
+  ...(library.value.some((e) => e.id === lastAppliedOn(target.value)) ? [{ id: 'update', label: t('scenes.update') }] : []),
   { id: 'rename', label: t('layers.saved.rename') },
   { id: 'delete', label: t('layers.saved.delete'), danger: true },
 ])
@@ -3106,15 +3108,11 @@ async function readSceneUndo(): Promise<void> {
   if (sceneOffer.value === before) sceneOffer.value = now
 }
 
-/** From the click to the answer, nothing on this screen changes the lighting. */
-const replacing = ref(false)
-
 /** Replaces the lighting whole, a scene or its *Undo*, and reads everything back. */
 async function replaceLighting(command: () => Promise<void>): Promise<void> {
   if (working.value) return
   problem.value = null
   working.value = true
-  replacing.value = true
   try {
     await command()
   } catch (e) {
@@ -3123,7 +3121,6 @@ async function replaceLighting(command: () => Promise<void>): Promise<void> {
     await reloadSettings()
     await refreshStatus()
     working.value = false
-    replacing.value = false
   }
 }
 
@@ -3454,10 +3451,7 @@ onMounted(async () => {
     void readLibrary(relistLibrary)
       .then(() => {
         // Same effect, new code: nothing the preview watches has changed.
-        // A scene may hold any of them.
-        if (scenePicked.value !== null || (before !== undefined && versionOf() !== before)) {
-          restartPreview()
-        }
+        if (before !== undefined && versionOf() !== before) restartPreview()
         // Their effect may have another name.
         return loadScenes()
       })

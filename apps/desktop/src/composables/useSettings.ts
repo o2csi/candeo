@@ -446,6 +446,12 @@ export function writing<T>(target: Target, command: Promise<T>): Promise<T> {
   return command
 }
 
+/**
+ * A scene, or its *Undo*, is replacing a lighting: from the click to the answer
+ * no tab may change it, nor another be opened to.
+ */
+export const replacing = ref(false)
+
 /** Whether a table's key, `vid:pid`, `@region`, `#layer` or `/effect` after it, is this device's. */
 const isOf = (device: DeviceRef, k: string) => k.split(/[@#/]/, 1)[0] === modelKey(device)
 
@@ -939,7 +945,7 @@ export function useSettings() {
     const next = declaredBindings(specs, rebound(bindingsFor(device, effect, specs), id, source))
     bound.value = { ...bound.value, [key(device, effect)]: next }
     if (applied) {
-      void api.setEffectBindings(device, next).catch((e: unknown) => {
+      void writing(device, api.setEffectBindings(device, next)).catch((e: unknown) => {
         error.value = message(e)
       })
     }
@@ -1094,7 +1100,7 @@ export function useSettings() {
     // which may be running something else.
     if (applied) {
       hot(targetKey(device), (p) => api.setEffectParams(device, p), complete)
-      void api.setEffectBindings(device, next).catch((e: unknown) => {
+      void writing(device, api.setEffectBindings(device, next)).catch((e: unknown) => {
         error.value = message(e)
       })
     }
@@ -1277,14 +1283,24 @@ export function useSettings() {
     return saved.leftOut
   }
 
+  /** Holds {@link replacing} while a command replaces a device's lighting whole. */
+  async function whole<T>(command: Promise<T>): Promise<T> {
+    replacing.value = true
+    try {
+      return await command
+    } finally {
+      replacing.value = false
+    }
+  }
+
   /** Puts a scene on a target; answers the *Undo* to offer. */
   function applyScene(name: string, target: Target): Promise<SceneUndo> {
-    return onceSettled(target, (at) => sceneApi.applyScene(name, at))
+    return whole(onceSettled(target, (at) => sceneApi.applyScene(name, at)))
   }
 
   /** Gives back what a scene replaced. */
   function undoScene(offer: SceneUndo): Promise<void> {
-    return onceSettled(offer.device, () => sceneApi.undoScene(offer.application))
+    return whole(onceSettled(offer.device, () => sceneApi.undoScene(offer.application)))
   }
 
   /**

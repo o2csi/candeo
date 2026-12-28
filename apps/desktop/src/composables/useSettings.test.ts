@@ -62,8 +62,12 @@ function settings(part: Partial<Settings> = {}): Settings {
 /** A promise settled from outside, to hold a call in flight. */
 function deferred<T>() {
   let resolve!: (value: T) => void
-  const promise = new Promise<T>((r) => (resolve = r))
-  return { promise, resolve }
+  let reject!: (reason: Error) => void
+  const promise = new Promise<T>((yes, no) => {
+    resolve = yes
+    reject = no
+  })
+  return { promise, resolve, reject }
 }
 
 /** The module keeps its state between calls: each test starts from a fresh one. */
@@ -999,15 +1003,45 @@ describe('scenes', () => {
     expect(called[command]).not.toHaveBeenCalled()
   })
 
+  it.each(commands)('%s gives up when a layer could not be written', async (command) => {
+    const { writing, run, called } = await ready()
+    const write = deferred<void>()
+    writing(keyboard, write.promise).catch(() => {})
+    const done = run[command]()
+    write.reject(new Error('disk full'))
+    await expect(done).rejects.toThrow('disk full')
+    expect(called[command]).not.toHaveBeenCalled()
+  })
+
+  it('waits for a binding on its way to the engine, and lets no tab be opened meanwhile', async () => {
+    const { s, run, called } = await ready()
+    const { replacing } = await import('./useSettings')
+    const sent = deferred<void>()
+    api.setEffectBindings.mockReturnValue(sent.promise)
+    s.bind(keyboard, 'Wave', specs, 'color', 'signal:x', true)
+    const done = run.apply()
+    await tick()
+    expect(called.apply).not.toHaveBeenCalled()
+    expect(replacing.value).toBe(true)
+    sent.resolve()
+    await done
+    expect(called.apply).toHaveBeenCalledTimes(1)
+    expect(replacing.value).toBe(false)
+
+    sceneApi.applyScene.mockRejectedValue(new Error('no'))
+    await expect(run.apply()).rejects.toThrow('no')
+    expect(replacing.value).toBe(false)
+  })
+
   it('writes what was moved on another region before applying', async () => {
     const { s } = await ready()
     const lid = { ...keyboard, region: 'lid' }
     const order: string[] = []
-    api.rememberEffectParams.mockImplementation(async (t: { region: string }) => void order.push(t.region))
+    api.rememberEffectParams.mockImplementation(async (t: { region: string }, _: string, p: { speed: number }) => void order.push(`${t.region} ${p.speed}`))
     sceneApi.applyScene.mockImplementation(async () => void order.push('apply'))
     s.adjust({ ...keyboard, region: 'base' }, 'Wave', specs, 'speed', 1.5, false)
     await s.applyScene('Calm', lid)
-    expect(order).toEqual(['base', 'apply'])
+    expect(order).toEqual(['base 1.5', 'apply'])
   })
 
   it('sends nothing to the engine after applying', async () => {

@@ -274,6 +274,9 @@ describe('a region of a split device', () => {
 })
 
 describe('a picked scene', () => {
+  let unmount = () => {}
+  afterEach(() => unmount())
+
   function sceneFeed() {
     const picked = ref<string | null>(null)
     const start = vi.fn((_name: string) => Promise.resolve())
@@ -297,6 +300,7 @@ describe('a picked scene', () => {
       await nextTick()
       await vi.advanceTimersByTimeAsync(180)
     }
+    unmount = mounted.unmount
     return { picked, start, settle, ...mounted }
   }
 

@@ -94,7 +94,8 @@ memory, with the lighting it left; it compares that with the lighting now. An
 effect or a saved mask that changed ends it too. Brightness and the rules' layers
 do not: they are not what *Apply* replaced. Asking again rather than following
 each event means a new way to change the lighting cannot be forgotten, provided
-it goes through the file or the engine.
+it goes through the file or the engine. A change taken back before it is asked
+again leaves the lighting as *Apply* left it, and *Undo* with it.
 
 Two limits, accepted: a rule or a plugged device at the very moment of the click
 can win over the scene, as over any *Apply*; and a disk that starts refusing
