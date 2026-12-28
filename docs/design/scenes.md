@@ -151,7 +151,8 @@ folder. *Import…* reads such a file, says what it brings, and adds it.
   and 1 MiB, in UTF-8.
 - **Effects by name, never their code.** A file from a stranger is data. An
   effect the library does not have is said before the import, and the scene is
-  kept whole: it works once an effect has that key (§5). A key names the effect of
+  kept whole: once an effect has that key, it is judged on the device as any
+  other (§5). A key names the effect of
   *this* library, so one of the user's effects is marked as theirs: it may not be
   the sender's.
 - **Nothing unknown, in or out.** A field this version does not know refuses the

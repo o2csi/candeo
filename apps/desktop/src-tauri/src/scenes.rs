@@ -1392,6 +1392,11 @@ mod tests {
             self.store.read_settings().unwrap()
         }
 
+        /// The whole settings, as they are written.
+        fn everything(&self) -> Value {
+            serde_json::to_value(self.settings()).unwrap()
+        }
+
         fn change<T>(&self, change: impl FnOnce(&mut Settings) -> T) -> T {
             let mut settings = self.settings();
             let answer = change(&mut settings);
@@ -2957,7 +2962,8 @@ mod tests {
     fn a_file_that_is_not_a_scene_is_refused() {
         let bench = Bench::new();
         bench.write_scenes(json!([scene("Kept", "user:Paint", json!([]))]));
-        let before = bench.settings().scenes;
+        bench.change(|s| s.preferences.automations_paused = true);
+        let before = bench.everything();
         let whole_file = json!({ "candeo": "scene", "version": 1, "scene": full("Calm") });
         let with = |at: &str, field: &str, value: Value| {
             let mut file = whole_file.clone();
@@ -3022,6 +3028,22 @@ mod tests {
             ),
             with("/scene/values", "tint", json!({ "r": 1, "g": 2, "b": "3" })),
             with(layer, "values", json!({ "deep": { "a": {} } })),
+            with("/scene/values", "tint", Value::Null),
+            with(layer, "values", json!({ "tint": null })),
+            // Of a newer version, if they could be read.
+            twice("\"version\":1", "\"version\":2").replace("\"version\":1", "\"version\":2"),
+            with("", "version", 2.into()).replace(
+                "\"candeo\":\"scene\"",
+                "\"candeo\":\"scene\",\"candeo\":\"scene\"",
+            ),
+            with("", "version", 2.into())
+                .trim_end_matches('}')
+                .to_owned(),
+            format!(
+                r#"{{"candeo":"scene","version":2,"scene":{}{}}}"#,
+                "[".repeat(200),
+                "]".repeat(200)
+            ),
             twice("\"version\":1", "\"version\":1"),
             twice("\"candeo\":\"scene\"", "\"candeo\":\"scene\""),
             twice("\"vid\":5426", "\"vid\":5426"),
@@ -3045,10 +3067,11 @@ mod tests {
             json!({ "candeo": "scene", "version": 2, "scene": [1] }).to_string(),
             with("", "version", 2.into()),
             with("", "version", u64::MAX.into()),
+            json!({ "candeo": "scene", "version": 2, "made": "later", "scene": {} }).to_string(),
         ] {
             assert_eq!(code(bench.import(&newer)), "sceneFileNewer");
         }
-        assert_eq!(bench.settings().scenes, before);
+        assert_eq!(bench.everything(), before);
 
         // Absent, in other words.
         let empty = json!({ "name": "Empty", "vid": 1, "pid": 2, "effect": "user:Paint",
@@ -3063,12 +3086,27 @@ mod tests {
                     "follows": { "source": "signal:a", "floor": 20 } }] })
         );
 
+        let none = json!({ "name": "None", "vid": 1, "pid": 2, "effect": "user:Paint",
+            "values": {}, "layers": [] });
+        bench.import(&in_file(&none)).unwrap();
+        let mut plain = none.clone();
+        plain.as_object_mut().unwrap().remove("layers");
+        assert_eq!(bench.settings().scenes[2], plain);
+        let masked = json!({ "name": "Masked", "vid": 1, "pid": 2, "effect": "user:Paint",
+            "values": {}, "layers": [{ "effect": "user:Paint",
+                "mask": { "group": "wasd", "keys": [], "lights": [] } }] });
+        bench.import(&in_file(&masked)).unwrap();
+        assert_eq!(
+            bench.settings().scenes[3]["layers"][0]["mask"],
+            json!({ "group": "wasd" })
+        );
+
         // As many layers as a target can have.
         let most = vec![json!({ "effect": "user:Paint" }); MAX_LAYERS];
         bench
             .import(&with("/scene", "layers", most.into()))
             .unwrap();
-        let kept = &bench.settings().scenes[2]["layers"];
+        let kept = &bench.settings().scenes[4]["layers"];
         assert_eq!(kept.as_array().unwrap().len(), 7);
     }
 

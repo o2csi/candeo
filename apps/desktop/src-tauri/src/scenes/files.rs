@@ -190,7 +190,11 @@ fn read(text: &str) -> CmdResult<SceneRecord> {
         Some(VERSION) => {}
         // Before the rest is looked at: it may be written in a way this
         // version has no word for.
-        Some(newer) if newer > VERSION => return Err(Failure::new("sceneFileNewer")),
+        Some(newer) if newer > VERSION => {
+            // Nested deeper than this version reads, it is not known to be one.
+            serde_json::from_str::<Value>(text).map_err(|_| not_a_scene())?;
+            return Err(Failure::new("sceneFileNewer"));
+        }
         _ => return Err(not_a_scene()),
     }
     let Once(file) = serde_json::from_str(text).map_err(|_| not_a_scene())?;

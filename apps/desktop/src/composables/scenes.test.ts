@@ -59,7 +59,10 @@ describe("a scene's file", () => {
   })
 
   it('reads one of 1 MiB, and refuses a larger one unread', async () => {
-    expect(await sceneFileText(file(new TextEncoder().encode('été'), 1_048_576))).toBe('été')
+    const text = `${'x'.repeat(1_048_574)}é`
+    const bytes = new TextEncoder().encode(text)
+    expect(bytes.length).toBe(1_048_576)
+    expect((await sceneFileText(file(bytes))) === text).toBe(true)
     const large = file(new Uint8Array(), 1_048_577)
     await expect(sceneFileText(large)).rejects.toEqual({ code: 'sceneFileTooLarge', params: {} })
     expect(large.arrayBuffer).not.toHaveBeenCalled()
@@ -148,6 +151,7 @@ describe("a scene's file", () => {
 
   /** The view, reduced to what it is told, in order. */
   function importView(target = true) {
+    const there = { target }
     const told: unknown[] = []
     const say =
       (what: string) =>
@@ -162,10 +166,10 @@ describe("a scene's file", () => {
       show: say('show'),
       refuse: say('refuse'),
       added: say('added'),
-      hasTarget: () => target,
+      hasTarget: () => there.target,
       preview: say('preview'),
     })
-    return { told, add, imports, answer: (scene: ImportedScene) => answer(scene) }
+    return { told, there, add, imports, answer: (scene: ImportedScene) => answer(scene) }
   }
 
   it('takes the review away as soon as another file is chosen', async () => {
@@ -199,6 +203,26 @@ describe("a scene's file", () => {
     }
   })
 
+  it('shows the last one chosen alone, whichever is read last', async () => {
+    const { told, imports } = importView()
+    const [a, b] = [slow('a'), slow('b')]
+    const [first, second] = [imports.choose(a.chosen), imports.choose(b.chosen)]
+    b.end()
+    await second
+    a.end()
+    await first
+    expect(told).toEqual([['clear'], ['clear'], ['show', { text: 'b', review: brought('b') }]])
+  })
+
+  it('previews nothing when the device left before the answer', async () => {
+    const { told, there, imports, answer } = importView()
+    const added = imports.add('the text')
+    there.target = false
+    answer({ name: 'Calm', scenes: [] })
+    await added
+    expect(told).toEqual([['added', [], '“Calm” added to Your scenes']])
+  })
+
   it('says why the last one is refused', async () => {
     const read = fileReviews(() => Promise.reject(new Error('refused')))
     await expect(read(file(new Uint8Array()))).rejects.toThrow('refused')
@@ -210,7 +234,7 @@ describe("a scene's file", () => {
         name: 'calm',
         renamed: 'calm (2)',
         base: { effect: 'user:Rain', reason: missing },
-        layers: [{ effect: 'shipped:Rain' }, { effect: 'user:Snow' }, { effect: 'Old' }],
+        layers: [{ effect: 'shipped:Rain' }, { effect: 'user:Snow', reason: missing }, { effect: 'Old' }],
       },
       (key) => key.replace(/^\w+:/, ''),
     )
@@ -223,7 +247,12 @@ describe("a scene's file", () => {
         left: true,
       },
       { label: 'Layer 1', value: 'Rain' },
-      { label: 'Layer 2', value: 'Snow (one of your effects)' },
+      {
+        label: 'Layer 2',
+        value: 'Snow (one of your effects)',
+        note: 'The effect “Rain” is no longer in the library.',
+        left: true,
+      },
       { label: 'Layer 3', value: 'Old' },
     ])
   })
