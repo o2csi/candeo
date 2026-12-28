@@ -45,6 +45,9 @@ pub struct Definition {
     pub file: String,
     pub origin: Origin,
     pub layout: &'static Layout,
+    /// What a file of yours says; empty for a built-in one, which never
+    /// changes while Candeo runs.
+    content: String,
 }
 
 /// The file of yours chosen per device, by `(vid, pid)`; a device absent from
@@ -107,6 +110,15 @@ fn install(catalog: Catalog) -> &'static Catalog {
     catalog
 }
 
+/// The file that defines a device now, and what it says.
+pub fn content_of(device: crate::DeviceRef) -> Option<(String, String)> {
+    let catalog = current();
+    let layouts = &catalog.layouts;
+    let layout = layouts.iter().find(|l| crate::DeviceRef::of(l) == device)?;
+    let used = catalog.definition(layout)?;
+    Some((used.file.clone(), used.content.clone()))
+}
+
 /// Reads the folder again, `None` for the built-in devices alone.
 pub fn reload(yours: Option<&Path>, choices: Choices) -> &'static Catalog {
     install(build(yours, choices, crate::machine::model()))
@@ -147,20 +159,23 @@ fn build(folder: Option<&Path>, choices: Choices, machine: Option<&str>) -> Cata
             file: file.to_owned(),
             origin: Origin::BuiltIn,
             layout,
+            content: String::new(),
         })
         .collect();
     let built_in = definitions.len();
 
     let mut problems = Vec::new();
     for (file, text) in folder.map(files).unwrap_or_default() {
-        let loaded = text
-            .and_then(|json| definition::load(&json))
-            .and_then(|layout| for_machine(layout, machine));
+        let loaded = text.and_then(|json| {
+            let layout = for_machine(definition::load(&json)?, machine)?;
+            Ok((layout, json))
+        });
         match loaded {
-            Ok(layout) => definitions.push(Definition {
+            Ok((layout, content)) => definitions.push(Definition {
                 file,
                 origin: Origin::Yours,
                 layout,
+                content,
             }),
             Err(reason) => problems.push(Problem { file, reason }),
         }
@@ -248,6 +263,18 @@ fn files(folder: &Path) -> Vec<(String, Result<String, String>)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_content_of_a_device_is_its_definition_s() {
+        let catalog = current();
+        let (layout, other) = (catalog.layouts[0], catalog.layouts[1]);
+        let used = catalog.definition(layout).unwrap();
+        let expected = (used.file.clone(), used.content.clone());
+        let device = crate::DeviceRef::of(layout);
+        assert_eq!(content_of(device), Some(expected.clone()));
+        assert_ne!(content_of(crate::DeviceRef::of(other)), Some(expected));
+        assert_eq!(content_of(crate::DeviceRef { vid: 1, pid: 1 }), None);
+    }
 
     /// A peripheral: no machine named.
     const RAZER: &str = definition::BUILTIN[0].1;

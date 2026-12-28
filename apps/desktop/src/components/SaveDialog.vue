@@ -25,6 +25,8 @@ const props = defineProps<{
   title: string
   /** The name proposed, selected so that typing replaces it. */
   name: string
+  /** The name stays: only what is saved under it changes. */
+  fixed?: boolean
   /** *What is saved*; empty for a rename. */
   items: readonly SavedItem[]
   /** The target's layout, for an item drawn on it. */
@@ -45,6 +47,7 @@ const emit = defineEmits<{
 const uid = useId()
 const dialog = ref<HTMLDialogElement | null>(null)
 const field = ref<HTMLInputElement | null>(null)
+const submitButton = ref<HTMLButtonElement | null>(null)
 const draft = ref('')
 const busy = ref(false)
 const problem = ref<string | null>(null)
@@ -66,6 +69,7 @@ watch(
       await nextTick()
       opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
       if (!dialog.value?.open) dialog.value?.showModal()
+      if (props.fixed) submitButton.value?.focus()
       field.value?.focus()
       field.value?.select()
     } else if (dialog.value?.open) {
@@ -111,7 +115,7 @@ async function onSubmit(): Promise<void> {
     <form class="body" @submit.prevent="onSubmit">
       <h2 :id="`${uid}-title`">{{ title }}</h2>
 
-      <label class="name">
+      <label v-if="!fixed" class="name">
         <span>{{ t('layers.save.name') }}</span>
         <input
           ref="field"
@@ -130,7 +134,10 @@ async function onSubmit(): Promise<void> {
         <p :id="`${uid}-list`" class="list-title">{{ t('layers.save.whatIsSaved') }}</p>
         <ul class="list" :aria-labelledby="`${uid}-list`">
           <li v-for="item in items" :key="item.label" class="item" :class="{ drawn: item.lit }">
-            <svg class="tick" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <svg v-if="item.left" class="cross" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+              <path d="M2.5 2.5l7 7M9.5 2.5l-7 7" />
+            </svg>
+            <svg v-else class="tick" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
               <path d="M2 6.5 4.8 9 10 3" />
             </svg>
             <span class="key">{{ item.label }}</span>
@@ -150,6 +157,7 @@ async function onSubmit(): Promise<void> {
           {{ t('layers.save.cancel') }}
         </button>
         <button
+          ref="submitButton"
           type="submit"
           class="solid"
           :disabled="busy || savedName(draft) === '' || clash"
@@ -258,6 +266,10 @@ h2 {
 
 .tick {
   color: var(--ok);
+}
+
+.cross {
+  color: var(--warn);
 }
 
 .key {

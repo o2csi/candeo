@@ -182,6 +182,7 @@ mod tests {
             include_str!("mcp/server.rs"),
             include_str!("presets.rs"),
             include_str!("runtime/mod.rs"),
+            include_str!("scenes.rs"),
             include_str!("storage.rs"),
             include_str!("tray.rs"),
             include_str!("unsupported.rs"),
