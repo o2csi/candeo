@@ -91,7 +91,12 @@ function close(): void {
 /** Escape: the dialog's own `cancel`, turned into the parent's state. */
 function onCancel(e: Event): void {
   e.preventDefault()
-  close()
+  if (!busy.value) close()
+}
+
+/** While a command runs, Escape is stopped at the key: a browser closes a dialog on the second one, whatever `cancel` said. */
+function onEscape(e: KeyboardEvent): void {
+  if (busy.value) e.preventDefault()
 }
 
 async function onSubmit(): Promise<void> {
@@ -111,7 +116,7 @@ async function onSubmit(): Promise<void> {
 </script>
 
 <template>
-  <dialog ref="dialog" class="dialog" :aria-labelledby="`${uid}-title`" @cancel="onCancel">
+  <dialog ref="dialog" class="dialog" :aria-labelledby="`${uid}-title`" @cancel="onCancel" @keydown.esc="onEscape">
     <form class="body" @submit.prevent="onSubmit">
       <h2 :id="`${uid}-title`">{{ title }}</h2>
 

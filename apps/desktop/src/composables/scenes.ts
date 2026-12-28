@@ -4,8 +4,10 @@
  */
 
 import { message } from '../api/journal'
-import type { ListedScene, SceneLayer, ScenePreview, SceneUndo } from '../api/scenes'
+import type { ListedScene, SceneLayer, ScenePreview, SceneReview, SceneUndo } from '../api/scenes'
+import { isShippedKey } from '../api/effectKey'
 import { targetFor, targetKey, type Target } from '../api/target'
+import type { Failure } from '../api/types'
 import { t } from '../i18n'
 import { cutName, nameTaken, SAVED_NAME_MAX, type SavedItem, type Selection } from './layers'
 
@@ -24,9 +26,9 @@ export function pickedScene(
   return pick !== null && pick.target === target && selection.kind === 'base' ? pick.name : null
 }
 
-/** *Your scenes* shows for the base alone: a layer's row takes a layer. */
-export function showsScenes(selection: Selection, target: Target | null, items: number): boolean {
-  return selection.kind === 'base' && target !== null && items > 0
+/** *Your scenes* shows for the base alone, empty too: *Import…* is in its title. */
+export function showsScenes(selection: Selection, target: Target | null): boolean {
+  return selection.kind === 'base' && target !== null
 }
 
 /** *Save the scene…* saves what is applied: absent while the card shows anything else. */
@@ -84,6 +86,76 @@ export function sceneItems(
       value: effectName(layer.effect),
       ...(layer.reason ? { note: message(layer.reason), left: true } : {}),
     })),
+  ]
+}
+
+/** The largest file read, in bytes: `MAX_BYTES` of `src-tauri/src/scenes/files.rs`. */
+const MAX_FILE_BYTES = 1024 * 1024
+
+const refusal = (code: string): Failure => ({ code, params: {} })
+
+/** A chosen file's text; one too large is refused before it is read. */
+export async function sceneFileText(file: Pick<File, 'size' | 'arrayBuffer'>): Promise<string> {
+  if (file.size > MAX_FILE_BYTES) throw refusal('sceneFileTooLarge')
+  const bytes = await file.arrayBuffer()
+  try {
+    // `fatal`: replaced characters would be saved as if they were the sender's.
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+  } catch {
+    throw refusal('sceneFileInvalid')
+  }
+}
+
+/** A chosen file's text, and what it brings: *Import* sends the text reviewed. */
+export interface ReviewedFile {
+  text: string
+  review: SceneReview
+}
+
+/**
+ * Reads then reviews each file chosen; answers `null` for one chosen before the
+ * last, whichever of the two steps ends late.
+ */
+export function fileReviews(
+  review: (text: string) => Promise<SceneReview>,
+): (file: Pick<File, 'size' | 'arrayBuffer'>) => Promise<ReviewedFile | null> {
+  let last = 0
+  return async (file) => {
+    const mine = ++last
+    try {
+      const text = await sceneFileText(file)
+      const answer = { text, review: await review(text) }
+      return mine === last ? answer : null
+    } catch (e) {
+      if (mine === last) throw e
+      return null
+    }
+  }
+}
+
+/** What a file brings: its name, its effect, its layers, and what is wrong with each. */
+export function reviewItems(
+  review: SceneReview,
+  effectName: (key: string) => string,
+): SavedItem[] {
+  const row = (label: string, { effect, reason }: SceneLayer): SavedItem => ({
+    label,
+    // A user's effect is this library's, which may not be the sender's (§7).
+    value: isShippedKey(effect)
+      ? effectName(effect)
+      : t('scenes.yours', { effect: effectName(effect) }),
+    ...(reason ? { note: message(reason), left: true } : {}),
+  })
+  return [
+    {
+      label: t('layers.save.name'),
+      value: review.name,
+      ...(review.renamed
+        ? { note: t('scenes.importNamed', { name: review.name, free: review.renamed }) }
+        : {}),
+    },
+    row(t('scenes.base'), review.base),
+    ...review.layers.map((layer, i) => row(t('scenes.layer', { n: i + 1 }), layer)),
   ]
 }
 

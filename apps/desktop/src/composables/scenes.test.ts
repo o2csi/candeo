@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import type { ScenePreview } from '../api/scenes'
 import {
@@ -6,11 +6,14 @@ import {
   canSaveScene,
   pickedScene,
   proposedScene,
+  reviewItems,
+  sceneFileText,
   sceneItems,
   sceneRows,
   showsScenes,
   undoFor,
   drawsNothing,
+  fileReviews,
 } from './scenes'
 
 const base = { kind: 'base' } as const
@@ -20,12 +23,11 @@ const missing = { code: 'sceneEffectMissing', params: { name: 'Rain' } }
 const named = (key: string) => key.replace('user:', '')
 
 describe('scenes in the gallery', () => {
-  it('shows them for the base of a device, when there are any', () => {
-    expect(showsScenes(base, keyboard, 1)).toBe(true)
-    expect(showsScenes(layer, keyboard, 1)).toBe(false)
-    expect(showsScenes({ kind: 'new' }, keyboard, 1)).toBe(false)
-    expect(showsScenes(base, null, 1)).toBe(false)
-    expect(showsScenes(base, keyboard, 0)).toBe(false)
+  it('shows them for the base of a device, without any too', () => {
+    expect(showsScenes(base, keyboard)).toBe(true)
+    expect(showsScenes(layer, keyboard)).toBe(false)
+    expect(showsScenes({ kind: 'new' }, keyboard)).toBe(false)
+    expect(showsScenes(base, null)).toBe(false)
   })
 
   it('leaves the picked one on another target or on a layer', () => {
@@ -46,6 +48,99 @@ describe('scenes in the gallery', () => {
     expect(proposedScene(long, [{ name: 'x'.repeat(63), effect: 'user:x', layers: 0 }])).toBe(
       `${'x'.repeat(60)} (2)`,
     )
+  })
+})
+
+describe("a scene's file", () => {
+  const file = (bytes: Uint8Array, size = bytes.length) => ({
+    size,
+    arrayBuffer: vi.fn(async () => bytes.slice().buffer),
+  })
+
+  it('reads one of 1 MiB, and refuses a larger one unread', async () => {
+    expect(await sceneFileText(file(new TextEncoder().encode('été'), 1_048_576))).toBe('été')
+    const large = file(new Uint8Array(), 1_048_577)
+    await expect(sceneFileText(large)).rejects.toEqual({ code: 'sceneFileTooLarge', params: {} })
+    expect(large.arrayBuffer).not.toHaveBeenCalled()
+  })
+
+  it('refuses what is not UTF-8', async () => {
+    // An `é` of Latin-1.
+    const latin = file(new Uint8Array([0x22, 0xe9, 0x22]))
+    await expect(sceneFileText(latin)).rejects.toEqual({ code: 'sceneFileInvalid', params: {} })
+  })
+
+  it('leaves out a byte order mark', async () => {
+    expect(await sceneFileText(file(new Uint8Array([0xef, 0xbb, 0xbf, 0x7b, 0x7d])))).toBe('{}')
+  })
+
+  /** A file whose reading ends when told to. */
+  function slow(text: string) {
+    let end = () => {}
+    const bytes = new TextEncoder().encode(text)
+    const arrayBuffer = () =>
+      new Promise<ArrayBuffer>((resolve) => (end = () => resolve(bytes.slice().buffer)))
+    return { chosen: { size: bytes.length, arrayBuffer }, end: () => end() }
+  }
+  const brought = (name: string) => ({ name, base: { effect: 'user:Rain' }, layers: [] })
+
+  it('reviews the last one chosen, with its own text, when the first is read last', async () => {
+    const read = fileReviews(async (text) => brought(text))
+    const [a, b] = [slow('a'), slow('b')]
+    const [first, second] = [read(a.chosen), read(b.chosen)]
+    b.end()
+    expect(await second).toEqual({ text: 'b', review: brought('b') })
+    a.end()
+    expect(await first).toBeNull()
+  })
+
+  it('reviews the last one chosen when the first answer comes last, refused or not', async () => {
+    for (const refused of [false, true]) {
+      const answers = new Map<string, () => void>()
+      const read = fileReviews(
+        (text) =>
+          new Promise((resolve, reject) =>
+            answers.set(text, () =>
+              refused && text === 'a' ? reject(new Error(text)) : resolve(brought(text)),
+            ),
+          ),
+      )
+      const files = ['a', 'b'].map((text) => read(file(new TextEncoder().encode(text))))
+      await vi.waitFor(() => expect(answers.size).toBe(2))
+      // While the second is still under review, the first says nothing.
+      answers.get('a')?.()
+      expect(await files[0]).toBeNull()
+      answers.get('b')?.()
+      expect(await files[1]).toEqual({ text: 'b', review: brought('b') })
+    }
+  })
+
+  it('says why the last one is refused', async () => {
+    const read = fileReviews(() => Promise.reject(new Error('refused')))
+    await expect(read(file(new Uint8Array()))).rejects.toThrow('refused')
+  })
+
+  it('says what it brings, and what is wrong here', () => {
+    const items = reviewItems(
+      {
+        name: 'calm',
+        renamed: 'calm (2)',
+        base: { effect: 'user:Rain', reason: missing },
+        layers: [{ effect: 'shipped:Rain' }, { effect: 'user:Snow' }],
+      },
+      (key) => key.replace(/^\w+:/, ''),
+    )
+    expect(items).toEqual([
+      { label: 'Name', value: 'calm', note: '“calm” is taken: it will be called “calm (2)”.' },
+      {
+        label: 'Effect',
+        value: 'Rain (one of your effects)',
+        note: 'The effect “Rain” is no longer in the library.',
+        left: true,
+      },
+      { label: 'Layer 1', value: 'Rain' },
+      { label: 'Layer 2', value: 'Snow (one of your effects)' },
+    ])
   })
 })
 

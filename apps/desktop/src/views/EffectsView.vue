@@ -159,13 +159,17 @@ import {
 } from '../api/layers'
 import {
   deleteScene,
+  exportScene,
+  importScene,
   renameScene,
   restoreScene,
   sceneUndo,
+  reviewSceneFile,
   startPreviewScene,
   type SceneContent,
   type SceneLayer,
   type ScenePreview,
+  type SceneReview,
   type SceneUndo,
 } from '../api/scenes'
 import { deviceOf, regionOf, targetFor, targetKey, type Target } from '../api/target'
@@ -264,11 +268,13 @@ import {
   canSaveScene,
   pickedScene,
   proposedScene,
+  reviewItems,
   sceneItems,
   sceneRows,
   showsScenes,
   undoFor,
   drawsNothing,
+  fileReviews,
   type ScenePick,
 } from '../composables/scenes'
 import { overlaySentence, ruleLines, type RuleLine } from '../composables/ruleLines'
@@ -2470,7 +2476,8 @@ function leaveRow(): void {
   solo.value = false
   selecting.value = null
   draft.value = null
-  dialog.value = null
+  // A file's review is about no row.
+  if (dialog.value?.kind !== 'importScene') dialog.value = null
   maskDeleted.value = null
 }
 
@@ -2980,7 +2987,7 @@ async function undoDeleteSaved(): Promise<void> {
 const sceneDeleted = ref<{ deletion: number; at: number; name: string } | null>(null)
 
 const showScenes = computed(() =>
-  showsScenes(selection.value, target.value, scenes.value.length + (sceneDeleted.value ? 1 : 0)),
+  showsScenes(selection.value, target.value),
 )
 
 const sceneViews = computed(() =>
@@ -3000,6 +3007,7 @@ const sceneViews = computed(() =>
 const sceneMenu = computed<MenuItem[]>(() => [
   ...(library.value.some((e) => e.id === lastAppliedOn(target.value)) ? [{ id: 'update', label: t('scenes.update') }] : []),
   { id: 'rename', label: t('layers.saved.rename') },
+  { id: 'export', label: t('scenes.export') },
   { id: 'delete', label: t('layers.saved.delete'), danger: true },
 ])
 
@@ -3016,6 +3024,7 @@ function onSavedLayerAct(name: string, action: string): void {
 function onSceneAct(name: string, action: string): void {
   if (action === 'update') void askScene(name)
   else if (action === 'rename') dialog.value = { kind: 'renameScene', name }
+  else if (action === 'export') void giveScene(name)
   else void removeScene(name)
 }
 
@@ -3095,6 +3104,59 @@ async function undoRemoveScene(): Promise<void> {
     announce(t('scenes.restored'))
   } catch (e) {
     problem.value = e
+  }
+}
+
+/** A scene's file written, or a scene taken in from one, until closed. */
+const sceneFileSaid = ref<string | null>(null)
+
+async function giveScene(name: string): Promise<void> {
+  problem.value = null
+  sceneFileSaid.value = null
+  try {
+    sceneFileSaid.value = t('scenes.exported', { name, file: await exportScene(name) })
+  } catch (e) {
+    problem.value = e
+  }
+}
+
+const sceneFileInput = ref<HTMLInputElement | null>(null)
+
+const reviewLastFile = fileReviews(reviewSceneFile)
+
+/** Whether *Import* was confirmed and not answered yet. */
+let importing = false
+
+async function chooseSceneFile(e: Event): Promise<void> {
+  const input = e.target as HTMLInputElement
+  const file = input.files?.[0]
+  // Emptied, so that the same file can be chosen again.
+  input.value = ''
+  if (!file || importing) return
+  problem.value = null
+  sceneFileSaid.value = null
+  if (dialog.value?.kind === 'importScene') dialog.value = null
+  try {
+    const read = await reviewLastFile(file)
+    if (read) dialog.value = { kind: 'importScene', ...read }
+  } catch (refused) {
+    problem.value = refused
+  }
+}
+
+/** Adds the scene a review showed, and previews it where a device is chosen. */
+async function takeScene(text: string): Promise<void> {
+  importing = true
+  try {
+    const added = await importScene(text)
+    installScenes(added.scenes)
+    sceneDeleted.value = null
+    sceneFileSaid.value = t('scenes.imported', { name: added.name })
+    if (targetId.value === null) return
+    if (selection.value.kind !== 'base') selectRow(BASE)
+    pickScene(added.name)
+  } finally {
+    importing = false
   }
 }
 
@@ -3228,6 +3290,7 @@ type Dialog =
   | { kind: 'renameLayer'; name: string }
   | { kind: 'scene'; where: Target; content: SceneContent; update: string | null }
   | { kind: 'renameScene'; name: string }
+  | { kind: 'importScene'; text: string; review: SceneReview }
 const dialog = ref<Dialog | null>(null)
 
 interface DialogContent {
@@ -3318,6 +3381,18 @@ const dialogContent = computed<DialogContent | null>(() => {
         sceneChanged()
         announce(update === null ? t('scenes.saved', { name }) : t('scenes.updated', { name }))
       },
+    }
+  }
+  if (d.kind === 'importScene') {
+    return {
+      title: t('scenes.importTitle'),
+      name: d.review.name,
+      fixed: true,
+      items: reviewItems(d.review, (id) => effectName(id) ?? nameOfKey(id)),
+      note: t('scenes.importNote'),
+      confirm: t('scenes.importConfirm'),
+      taken: () => false,
+      submit: () => takeScene(d.text),
     }
   }
   if (d.kind === 'renameScene') {
@@ -3857,6 +3932,7 @@ onBeforeUnmount(() => {
         <SavedLayers
           v-if="showScenes"
           :title="t('scenes.title')"
+          :action="t('scenes.import')"
           :layout="board"
           :items="sceneViews"
           :actions="(name) => t('scenes.actions', { name })"
@@ -3866,7 +3942,9 @@ onBeforeUnmount(() => {
           @pick="pickScene"
           @act="onSceneAct"
           @undo="undoRemoveScene"
+          @action="sceneFileInput?.click()"
         />
+        <input ref="sceneFileInput" type="file" accept=".json" hidden @change="chooseSceneFile" />
         <template v-for="g in grouped" :key="g.nature">
           <!--
             The title attribute names the button once the column is collapsed
@@ -4092,6 +4170,9 @@ onBeforeUnmount(() => {
         <span v-for="(l, i) in sceneLeft.layers" :key="i" class="left-out">
           {{ effectName(l.effect) ?? nameOfKey(l.effect) }} — {{ message(l.reason) }}
         </span>
+      </FailureNote>
+      <FailureNote v-if="sceneFileSaid" class="notice" @close="sceneFileSaid = null">
+        {{ sceneFileSaid }}
       </FailureNote>
       <p v-if="sceneOffered" class="notice scene-applied">
         {{ t('scenes.applied', { name: sceneOffered.name }) }}
