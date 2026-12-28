@@ -100,11 +100,13 @@ describe('what a scene holds', () => {
         { id: 'l2', effect: 'user:Rain', missingKeys: 0 },
       ],
     }
+    shown.layers.push({ id: 'l3', effect: 'user:Rain', error: 'no', missingKeys: 0 })
     const running = [
       { layer: 'l1', error: null },
       { layer: 'l2', error: 'boom' },
     ]
     expect(sceneRows(shown, running, named)).toEqual([
+      { n: 4, name: 'Rain', problem: 'no', note: null },
       { n: 3, name: 'Rain', problem: 'boom', note: null },
       { n: 2, name: 'Rain', problem: null, note: '2 of its keys are not on this device.' },
       { n: 1, name: 'Rain', problem: 'The effect “Rain” is no longer in the library.', note: null },

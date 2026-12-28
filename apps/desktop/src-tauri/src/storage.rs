@@ -2126,10 +2126,16 @@ impl Store {
         for source in Source::ALL {
             for name in self.names(source)? {
                 let key = EffectKey { source, name };
-                let read = fs::metadata(self.source_path(&key))
+                match fs::metadata(self.source_path(&key))
                     .and_then(|m| Ok((m.len(), m.modified()?)))
-                    .map_err(|e| Failure::unexpected(format!("cannot read “{key}”: {e}")))?;
-                files.insert(key, read);
+                {
+                    Ok(read) => {
+                        files.insert(key, read);
+                    }
+                    // Deleted since it was listed.
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(e) => return Err(Failure::unexpected(format!("cannot read “{key}”: {e}"))),
+                }
             }
         }
         Ok(files)
@@ -3484,7 +3490,7 @@ pub fn rename_effect(
     if settings.rename_effect(&from, &target) {
         store.write_settings(&settings)?;
     }
-    crate::scenes::effect_renamed(&app);
+    crate::scenes::forget_deletion(&app);
     Ok(target)
 }
 

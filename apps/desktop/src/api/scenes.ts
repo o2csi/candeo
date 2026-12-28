@@ -53,8 +53,8 @@ export interface ScenePreview {
   refused?: Failure
   values: EffectParams
   bindings: Bindings
-  /** Bottom to top; `id` names the ones previewed in the preview's status. */
-  layers: Array<SceneLayer & { id?: string; missingKeys: number }>
+  /** Bottom to top; `id` names the ones previewed in the preview's status, `error` why one did not load. */
+  layers: Array<SceneLayer & { id?: string; error?: string; missingKeys: number }>
 }
 
 /** The last scene applied, while it can be undone. */

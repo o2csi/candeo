@@ -101,7 +101,7 @@ export function sceneRows(
       return {
         n: i + 1,
         name: effectName(layer.effect),
-        problem: layer.reason ? message(layer.reason) : (failed ?? null),
+        problem: layer.reason ? message(layer.reason) : (failed ?? layer.error ?? null),
         note:
           !layer.reason && layer.missingKeys > 0
             ? t('scenes.missingKeys', { n: layer.missingKeys }, layer.missingKeys)

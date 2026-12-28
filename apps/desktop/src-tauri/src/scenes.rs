@@ -954,15 +954,16 @@ struct Undone {
     nothing: bool,
 }
 
-/// An effect was renamed: a scene deleted before names it as it was called.
-pub(crate) fn effect_renamed(app: &AppHandle) {
+/// The scenes changed, or an effect was renamed, which a scene deleted before
+/// names as it was called: that one is not put back any more.
+pub(crate) fn forget_deletion(app: &AppHandle) {
     if let Some(scenes) = app.try_state::<Scenes>() {
-        scenes.effect_renamed();
+        scenes.forget_deletion();
     }
 }
 
 impl Scenes {
-    fn effect_renamed(&self) {
+    fn forget_deletion(&self) {
         self.0.lock().unwrap().deleted = None;
     }
 }
@@ -1047,9 +1048,11 @@ pub fn save_scene(
     region: Option<String>,
 ) -> CmdResult<SavedScene> {
     let aim = Aim::of(&app, device, region.as_deref())?;
-    keep(&crate::storage::store(&app)?, &aim, |settings, content| {
+    let saved = keep(&crate::storage::store(&app)?, &aim, |settings, content| {
         settings.save_scene(&name, &aim, content)
-    })
+    })?;
+    forget_deletion(&app);
+    Ok(saved)
 }
 
 /// Replaces what a scene holds by the lighting kept for a target.
@@ -1061,9 +1064,11 @@ pub fn update_scene(
     region: Option<String>,
 ) -> CmdResult<SavedScene> {
     let aim = Aim::of(&app, device, region.as_deref())?;
-    keep(&crate::storage::store(&app)?, &aim, |settings, content| {
+    let saved = keep(&crate::storage::store(&app)?, &aim, |settings, content| {
         settings.update_scene(&name, &aim, content)
-    })
+    })?;
+    forget_deletion(&app);
+    Ok(saved)
 }
 
 #[tauri::command]
@@ -1072,6 +1077,7 @@ pub fn rename_scene(app: AppHandle, from: String, to: String) -> CmdResult<Vec<L
     let mut settings = store.read_settings()?;
     settings.rename_scene(&from, &to)?;
     store.write_settings(&settings)?;
+    forget_deletion(&app);
     Ok(settings.listed_scenes())
 }
 
@@ -1118,6 +1124,10 @@ pub struct PreviewedLayer {
     /// Why it is left out.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reason: Option<Failure>,
+    /// Why it did not load: with no part that runs, the preview has no status
+    /// to say it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
     /// How many of its chosen keys have no light there.
     pub missing_keys: usize,
 }
@@ -1143,12 +1153,18 @@ fn preview(store: &Store, engine: &Engine, name: &str, aim: &Aim) -> CmdResult<S
             .start_preview_stack(aim.device, aim.target, stack, aim.layout)
             .map_err(Failure::unexpected)
     };
-    if let Err(error) = start(stack)?.base {
+    let mut verdict = start(stack)?;
+    if let Err(error) = verdict.base {
         refused.get_or_insert_with(|| crate::runtime::not_started(&plan.effect, error));
         // A base that does not load takes its layers with it.
         let layers = plan.layer_starts(store, &ids)?;
-        start(StackStart { base: None, layers })?;
+        verdict = start(StackStart { base: None, layers })?;
     }
+    let mut errors: BTreeMap<String, String> = verdict
+        .layers
+        .into_iter()
+        .filter_map(|(id, loaded)| Some((id, loaded.err()?.to_string())))
+        .collect();
     let (values, bindings) = plan.base.unwrap_or((scene.values, scene.bindings));
     Ok(ScenePreview {
         name: scene.name,
@@ -1161,6 +1177,7 @@ fn preview(store: &Store, engine: &Engine, name: &str, aim: &Aim) -> CmdResult<S
             .into_iter()
             .zip(ids)
             .map(|(layer, id)| PreviewedLayer {
+                error: id.as_ref().and_then(|id| errors.remove(id)),
                 id,
                 effect: layer.spec.effect,
                 reason: layer.verdict.err(),
@@ -1473,8 +1490,10 @@ mod tests {
 
     impl Drop for ReadOnly {
         fn drop(&mut self) {
-            assert_eq!(std::fs::read(&self.file).unwrap(), self.kept);
             std::fs::remove_dir_all(self.file.with_extension("json.tmp")).unwrap();
+            if !std::thread::panicking() {
+                assert_eq!(std::fs::read(&self.file).unwrap(), self.kept);
+            }
         }
     }
 
@@ -1574,6 +1593,8 @@ mod tests {
             { "id": "l1", "effect": "user:Other", "values": { "r": 1, "g": 2 }, "mask": { "keys": ["1e"] } },
             { "id": "l2", "effect": "user:Other", "values": { "r": 3, "g": 4 }, "mask": { "keys": ["1f"] } }
         ]);
+        let without = PAINT.replace(", default: 20", "");
+        bench.effect("Paint", &without);
         bench.light(&aim, "user:Paint", json!({ "r": 200 }), layers);
         bench.change(|s| {
             s.set_effect_bindings(vid, pid, "user:Paint", of_json(json!({ "g": "signal:a" })));
@@ -1587,11 +1608,12 @@ mod tests {
             s.set_effect_params(vid, pid, "user:Paint", of_json(json!({ "r": 6 })));
             s.set_effect_bindings(vid, pid, "user:Paint", of_json(json!({ "r": "signal:b" })));
         });
-        // Another default, and a parameter that had none: the scene keeps the
-        // value it was saved with, and takes the new one.
+        // Another default for one, a first one for another, and a new
+        // parameter: the scene keeps the value it was saved with, and takes
+        // the two others.
         bench.effect(
             "Paint",
-            &PAINT.replace("default: 20", "default: 99").replace(
+            &PAINT.replace("default: 10", "default: 99").replace(
                 "params: {",
                 "params: { b: { kind: 'number', label: 'b', min: 0, max: 255, default: 33 },",
             ),
@@ -1618,7 +1640,8 @@ mod tests {
             bench.change(|s| {
                 s.saved_masks = of_json(json!([{ "id": "k1", "name": "Mine", "keys": ["1e"] }]))
             });
-            let layers = json!([{ "id": "l1", "effect": "user:Other", "mask": { "saved": "k1" } }]);
+            let layers = json!([{ "id": "l1", "effect": "user:Other", "blend": "cover",
+                "values": { "r": 99 }, "mask": { "saved": "k1" } }]);
             bench.light(&aim, "user:Paint", json!({}), layers);
             bench.save("Calm", &aim).unwrap();
             bench.change(|s| {
@@ -1631,6 +1654,13 @@ mod tests {
             bench.apply("Calm", &aim).unwrap();
             let specs = specs(&bench.settings(), &aim);
             assert_eq!(specs[0]["mask"], json!({ "keys": ["1e"] }));
+            // Drawn there, and there alone.
+            let at = |code: u16| {
+                let key = aim.layout.keys.iter().find(|k| k.scancode == code);
+                usize::from(key.unwrap().index)
+            };
+            bench.until_red(at(0x1e), 99);
+            bench.until_red(at(0x1f), 10);
             bench.engine.stop_all();
         }
     }
@@ -1653,6 +1683,8 @@ mod tests {
             .collect();
         assert_eq!(codes, ["layerBlendUnknown", "maskNotFound"]);
         assert_eq!(saved.scenes[0].layers, 1);
+        let kept = &bench.settings().scenes[0]["layers"][0]["mask"];
+        assert_eq!(kept, &json!({ "keys": ["1e"] }));
     }
 
     /// An effect that is there and could not be used is no reason to save less.
@@ -1665,16 +1697,19 @@ mod tests {
         let before = bench.settings().scenes;
 
         bench.source("Late", PAINT);
-        for (effect, expected) in [
-            ("user:Late", "sceneEffectNotReady"),
-            ("user:Gone", "sceneEffectMissing"),
+        // With its mask gone too, its effect is what is said.
+        let masks = [json!({ "keys": ["1e"] }), json!({ "saved": "gone" })];
+        for (effect, name, expected, mask) in [
+            ("user:Late", "Late", "sceneEffectNotReady", &masks[0]),
+            ("user:Late", "Late", "sceneEffectNotReady", &masks[1]),
+            ("user:Gone", "Gone", "sceneEffectMissing", &masks[0]),
+            ("user:Gone", "Gone", "sceneEffectMissing", &masks[1]),
         ] {
-            // Its mask is gone too: its effect is what is said.
-            let layers = json!([{ "id": "l1", "effect": effect, "mask": { "saved": "gone" } }]);
+            let layers = json!([{ "id": "l1", "effect": effect, "mask": mask }]);
             bench.light(&aim, "user:Paint", json!({}), layers);
             let refused = bench.save("Other", &aim).unwrap_err();
             assert_eq!(refused.code, expected);
-            assert_eq!(refused.params["name"], effect_name(effect));
+            assert_eq!(refused.params["name"], name);
             assert_eq!(code(bench.update("Calm", &aim)), expected);
             bench.light(&aim, effect, json!({}), json!([]));
             assert_eq!(code(bench.save("Other", &aim)), expected);
@@ -1733,8 +1768,9 @@ mod tests {
     #[test]
     fn an_update_keeps_the_name_the_place_and_what_is_unknown() {
         let bench = Bench::new();
-        let mut first = scene("Calm", "user:Other", json!([]));
+        let mut first = scene("Calm", "user:Other", json!([{ "effect": "user:Paint" }]));
         first["later"] = json!({ "a": 1 });
+        first["bindings"] = json!({ "r": "signal:x" });
         bench.write_scenes(json!([first, scene("Last", "user:Other", json!([]))]));
         let aim = whole(m18());
         bench.light(&aim, "user:Paint", json!({}), json!([]));
@@ -1776,7 +1812,7 @@ mod tests {
         let bench = Bench::new();
         bench.write_scenes(json!([scene("Calm", "user:Paint", json!([]))]));
         let gone = bench.stage(|s| s.delete("Calm")).unwrap();
-        bench.memory.effect_renamed();
+        bench.memory.forget_deletion();
         let late = bench.stage(|s| s.restore(gone.deletion));
         assert_eq!(code(late), "sceneRestoreOver");
         assert!(bench.settings().scenes.is_empty());
@@ -2031,6 +2067,12 @@ mod tests {
         assert_eq!(previewed.layers[0].error, None);
         assert_eq!(bench.settings(), before);
         assert!(bench.offered().is_none());
+        let failing = scene("5", "user:Fails", json!([{ "effect": "user:Fails" }]));
+        bench.write_scenes(json!([failing]));
+        let shown = bench.preview("5", &aim);
+        assert!(shown.refused.is_some());
+        let error = shown.layers[0].error.as_deref().unwrap();
+        assert!(error.contains("Error: no"), "{error}");
         bench.engine.stop_all();
     }
 
@@ -2105,6 +2147,7 @@ mod tests {
             .map(|l| l.id.as_str())
             .collect();
         assert_eq!(ids.len(), 7);
+        assert_eq!(settings.stack_of(aim.device, None).len(), 7);
         assert!(!ids.contains("l1"));
         // The scene keeps it as it was written.
         assert_eq!(settings.scenes[0]["layers"][1]["id"], "l1");
@@ -2190,6 +2233,10 @@ mod tests {
 
         let same = bench();
         same.light(&aim, "user:Paint", json!({ "r": 4 }), layers.clone());
+        same.change(|s| {
+            let DeviceRef { vid, pid } = aim.device;
+            s.set_effect_bindings(vid, pid, "user:Paint", of_json(json!({ "g": "signal:a" })));
+        });
         round_trip(&same, true);
 
         let baseless = bench();
@@ -2202,7 +2249,10 @@ mod tests {
         let missing = bench();
         missing.light(&aim, "user:Gone", json!({}), layers.clone());
         round_trip(&missing, true);
-        assert_eq!(missing.status(&aim).unwrap().layers.len(), 1);
+        let status = missing.status(&aim).unwrap();
+        assert_eq!(status.effect_id, None);
+        assert_eq!(status.layers.len(), 1);
+        assert!(status.layers[0].running);
     }
 
     #[test]
@@ -2296,6 +2346,10 @@ mod tests {
             ("an effect changed", true, |b, _| {
                 b.source("Keys", "export default { render() { } }");
             }),
+            ("an effect renamed", true, |b, _| {
+                let renamed = b.store.rename_effect(&EffectKey::user("Keys"), "Notes");
+                renamed.unwrap();
+            }),
             ("an effect deleted", true, |b, _| {
                 std::fs::remove_file(b.file("Keys")).unwrap();
             }),
@@ -2356,6 +2410,7 @@ mod tests {
                 let overlays = b.engine.overlays();
                 let drawn = crate::runtime::overlays::Overlay::new(two_regions(), start).unwrap();
                 assert!(overlays.set(overlays.epoch(), d, vec![drawn]));
+                assert!(b.offered().is_some(), "while it is drawn");
                 assert!(overlays.set(overlays.epoch(), d, Vec::new()));
             }),
             ("a scene refused", false, |b, d| {
@@ -2454,7 +2509,8 @@ mod tests {
             json!({ "r": 40 }),
             json!([]),
         );
-        bench.light(&on(layout, "base"), "user:Gone", json!({}), json!([]));
+        bench.effect_that_fails();
+        bench.light(&on(layout, "base"), "user:Fails", json!({}), json!([]));
         let before = bench.settings();
 
         let lid = on(layout, "lid");
@@ -2504,8 +2560,10 @@ mod tests {
         bench.until_red(usize::from(layout.keys[0].index), 200);
         bench.engine.set_to_keyboard(aim.device, false);
         let undoable = {
-            let undoable = bench.apply("Calm", &aim).unwrap();
+            // The loop that ran sends nothing more.
+            std::thread::sleep(Duration::from_millis(100));
             let sent = bench.lights.received.load(Ordering::Relaxed);
+            let undoable = bench.apply("Calm", &aim).unwrap();
             // Long enough for several frames.
             std::thread::sleep(Duration::from_millis(200));
             assert_eq!(bench.lights.received.load(Ordering::Relaxed), sent);
