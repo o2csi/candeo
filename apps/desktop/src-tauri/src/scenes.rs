@@ -2476,6 +2476,11 @@ mod tests {
                 assert!(bench.offered().is_some(), "{event}");
                 bench.undo(undoable.application).expect(event);
                 if event.ends_with("still there") {
+                    // A frame of the lighting given back, not the last before it.
+                    let sent = bench.lights.received.load(Ordering::Relaxed);
+                    wait_for("new frames", || {
+                        bench.lights.received.load(Ordering::Relaxed) >= sent + 3
+                    });
                     bench.until_red(0, 250);
                 }
             }

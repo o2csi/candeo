@@ -115,7 +115,7 @@ export interface SimulatorFeedOptions {
    * frames included: its effect may be the one that runs, with other settings.
    */
   previewedScene?: () => PreviewedScene | null
-  /** Whether what is previewed draws nothing: black then, not the last frame. */
+  /** Whether what is previewed draws nothing: it is black then, not the last frame. */
   dark?: () => boolean
   /**
    * The firmware effect to **illustrate** instead, or `null`.
@@ -289,6 +289,13 @@ export function useSimulatorFeed(options: SimulatorFeedOptions) {
     void stopPreview()
   })
 
+  const black = () => new Array<Rgb>(options.layout()?.frameLen ?? 0).fill(BLACK)
+  const dark = computed(() => options.dark?.() ?? false)
+  // Its last frame is another preview's, and would show again before the next.
+  watch(dark, (on) => {
+    if (on) onPreview.stop(true)
+  })
+
   /**
    * What the chosen source has to show, `null` until it has received a frame:
    * the device's frames, the preview's, or the preview's laid over the
@@ -297,7 +304,7 @@ export function useSimulatorFeed(options: SimulatorFeedOptions) {
    */
   const live = computed<readonly Rgb[] | null>(() => {
     if (showsDevice.value) return onDevice.last.value
-    const shown = onPreview.last.value
+    const shown = dark.value ? black() : onPreview.last.value
     const positions = focus.value
     const around = under.value ? onDevice.last.value : null
     return shown !== null && positions !== null && around !== null
@@ -320,10 +327,10 @@ export function useSimulatorFeed(options: SimulatorFeedOptions) {
   const frame = computed<readonly Rgb[]>(() => {
     if (drawn.value) return drawn.value
     const length = options.layout()?.frameLen ?? 0
-    const f = options.dark?.() ? null : (live.value ?? held.value)
+    const f = live.value ?? held.value
     // A frame of another length is another device's: a black one instead, of
     // the right length, until this device's first arrives.
-    return f !== null && f.length === length ? f : new Array<Rgb>(length).fill(BLACK)
+    return f !== null && f.length === length ? f : black()
   })
 
   return { frame, restartPreview }

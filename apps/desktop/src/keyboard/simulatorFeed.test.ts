@@ -167,7 +167,7 @@ describe('a region of a split device', () => {
     }
   }
 
-  function regionFeed(loop: string | null) {
+  function regionFeed(loop: string | null, dark = false) {
     const deviceLoop = ref<string | null>(loop)
     const mounted = withSetup(() =>
       useSimulatorFeed({
@@ -175,6 +175,7 @@ describe('a region of a split device', () => {
         device: () => lid,
         showsDevice: () => false,
         focus: () => [1],
+        dark: () => dark,
         deviceLoop: () => deviceLoop.value,
         previewed: () => 'Rain',
         params: () => ({}),
@@ -199,6 +200,18 @@ describe('a region of a split device', () => {
     expect(f.result.frame.value).toEqual([
       [10, 0, 0],
       [0, 0, 99],
+      [30, 0, 0],
+    ])
+  })
+
+  it('keeps the other regions as they are when nothing of it can be drawn', async () => {
+    const push = channels()
+    const f = regionFeed('lid=shipped:Breathing|', true)
+    await vi.advanceTimersByTimeAsync(180)
+    push.device([10, 0, 0, 20, 0, 0, 30, 0, 0])
+    expect(f.result.frame.value).toEqual([
+      [10, 0, 0],
+      [0, 0, 0],
       [30, 0, 0],
     ])
   })
@@ -338,6 +351,12 @@ describe('a picked scene', () => {
     send(new Uint8Array([9, 9, 9]))
     expect(f.result.frame.value).toEqual([[9, 9, 9]])
     f.dark.value = true
+    expect(f.result.frame.value).toEqual([[0, 0, 0]])
+    // Nor while the next one starts.
+    await nextTick()
+    f.dark.value = false
+    f.picked.value = 'Other'
+    await nextTick()
     expect(f.result.frame.value).toEqual([[0, 0, 0]])
   })
 
