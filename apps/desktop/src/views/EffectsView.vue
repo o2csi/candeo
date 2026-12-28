@@ -1486,6 +1486,27 @@ const phaseAfter = computed<Phase | null>(() =>
     : (phases.value[phases.value.indexOf(phaseOf(welcome.value)) + 1] ?? null),
 )
 
+/** Counts the previews asked for: an answer to an earlier one is dropped. */
+let scenesAsked = 0
+
+const scenePreviewed = computed<PreviewedScene | null>(() => {
+  const name = scenePicked.value
+  const where = target.value
+  if (name === null || !where) return null
+  return {
+    key: name,
+    start: async () => {
+      const mine = ++scenesAsked
+      try {
+        const answer = await startPreviewScene(name, where)
+        if (mine === scenesAsked) sceneAnswer.value = answer
+      } catch (e) {
+        if (mine === scenesAsked) throw e
+      }
+    },
+  }
+})
+
 const { frame, restartPreview } = useSimulatorFeed({
   layout: () => (guidePreview.value && welcome.value ? fallback.value : board.value),
   // The guide's drawing is a keyboard of its own, whatever device is selected.
@@ -2947,27 +2968,6 @@ async function undoDeleteSaved(): Promise<void> {
 }
 
 // ---------------------------------------------------------------- scenes
-
-/** Counts the previews asked for: an answer to an earlier one is dropped. */
-let scenesAsked = 0
-
-const scenePreviewed = computed<PreviewedScene | null>(() => {
-  const name = scenePicked.value
-  const where = target.value
-  if (name === null || !where) return null
-  return {
-    key: name,
-    start: async () => {
-      const mine = ++scenesAsked
-      try {
-        const answer = await startPreviewScene(name, where)
-        if (mine === scenesAsked) sceneAnswer.value = answer
-      } catch (e) {
-        if (mine === scenesAsked) throw e
-      }
-    },
-  }
-})
 
 /** One just deleted, at its place, until the next change to the scenes. */
 const sceneDeleted = ref<{ deletion: number; at: number; name: string } | null>(null)
@@ -5349,6 +5349,13 @@ onBeforeUnmount(() => {
 
 /* A gap between what was asked and what is happening. Color does not carry it
    alone: the text says it too. */
+.scene-applied {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gap-2);
+  align-items: center;
+}
+
 .left-out {
   display: block;
 }

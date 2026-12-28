@@ -165,7 +165,9 @@ defineExpose({ close: () => close(false) })
   top: calc(100% + 4px);
   right: 0;
   z-index: 5;
-  min-width: 200px;
+  /* Narrower than the gallery, which cuts what goes past its edge: a long
+     action takes two lines. */
+  width: 200px;
   padding: var(--gap-1) 0;
   background: var(--raised);
   border: 1px solid var(--line-strong);
@@ -187,7 +189,6 @@ defineExpose({ close: () => close(false) })
   padding: 6px var(--gap-3);
   text-align: left;
   font-size: 13px;
-  white-space: nowrap;
 }
 
 .item:hover,
