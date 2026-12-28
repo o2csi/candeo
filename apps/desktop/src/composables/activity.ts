@@ -24,6 +24,8 @@ export function changeText(change: ActivityChange, effectName: (key: string) => 
       return change.effect === null
         ? t('activity.backToLighting')
         : t('activity.back', { effect: effectName(change.effect) })
+    case 'scene':
+      return t('activity.scene', { name: change.name })
     case 'brightness':
       // A percentage, as the slider shows it.
       return t('activity.brightness', {

@@ -272,3 +272,55 @@ describe('a region of a split device', () => {
     expect(api.stopPreview).toHaveBeenCalled()
   })
 })
+
+describe('a picked scene', () => {
+  function sceneFeed() {
+    const picked = ref<string | null>(null)
+    const start = vi.fn((_name: string) => Promise.resolve())
+    const mounted = withSetup(() =>
+      useSimulatorFeed({
+        layout: () => null,
+        device: () => keyboard,
+        // Its base is the effect that runs.
+        showsDevice: () => true,
+        previewed: () => 'Rain',
+        previewedStack: () => ({ key: 'stack', base: null, layers: [] }),
+        previewedScene: () => {
+          const name = picked.value
+          return name === null ? null : { key: name, start: () => start(name) }
+        },
+        params: () => ({}),
+        onError: vi.fn(),
+      }),
+    )
+    const settle = async () => {
+      await nextTick()
+      await vi.advanceTimersByTimeAsync(180)
+    }
+    return { picked, start, settle, ...mounted }
+  }
+
+  it('is previewed in the place of the device, the effect and the stack', async () => {
+    const f = sceneFeed()
+    await f.settle()
+    expect(f.start).not.toHaveBeenCalled()
+
+    f.picked.value = 'Calm'
+    await f.settle()
+    expect(f.start.mock.calls).toEqual([['Calm']])
+    expect(api.startPreview).not.toHaveBeenCalled()
+    expect(layersApi.startPreviewStack).not.toHaveBeenCalled()
+    expect(api.subscribePreviewFrames).toHaveBeenCalledTimes(1)
+  })
+
+  it('is previewed again for another scene, and when what it holds changed', async () => {
+    const f = sceneFeed()
+    f.picked.value = 'Calm'
+    await f.settle()
+    f.picked.value = 'Calm, faster'
+    await f.settle()
+    f.result.restartPreview()
+    await f.settle()
+    expect(f.start.mock.calls).toEqual([['Calm'], ['Calm, faster'], ['Calm, faster']])
+  })
+})

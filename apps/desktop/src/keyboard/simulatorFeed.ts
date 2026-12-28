@@ -67,6 +67,17 @@ export interface PreviewedStack {
   layers: LayerRecord[]
 }
 
+/**
+ * A scene to preview: Rust composes it, the window asks for it by its name
+ * (`docs/design/scenes.md`).
+ */
+export interface PreviewedScene {
+  /** Changes when another scene is previewed. */
+  key: string
+  /** Starts its preview. */
+  start: () => Promise<void>
+}
+
 export interface SimulatorFeedOptions {
   /** The layout black frames are drawn with until the first frame arrives. */
   layout: () => LayoutView | null
@@ -99,6 +110,11 @@ export interface SimulatorFeedOptions {
    * {@link previewed}. Read when the preview starts, but for its `key`.
    */
   previewedStack?: () => PreviewedStack | null
+  /**
+   * A picked scene, or `null`. It wins over everything else, the device's
+   * frames included: its effect may be the one that runs, with other settings.
+   */
+  previewedScene?: () => PreviewedScene | null
   /**
    * The firmware effect to **illustrate** instead, or `null`.
    *
@@ -140,15 +156,18 @@ export function useSimulatorFeed(options: SimulatorFeedOptions) {
     const d = options.device()
     return d ? targetKey(d) : null
   })
-  const showsDevice = computed(() => options.showsDevice())
+  const sceneKey = computed(() => options.previewedScene?.()?.key ?? null)
+  const showsDevice = computed(() => sceneKey.value === null && options.showsDevice())
   const focus = computed(() => options.focus?.() ?? null)
   const deviceLoop = computed(() => options.deviceLoop?.() ?? null)
   // Doubling the device's real frames in a second engine would cost a context
   // for nothing.
-  const previewed = computed(() => (showsDevice.value ? null : options.previewed()))
+  const previewed = computed(() =>
+    showsDevice.value || sceneKey.value !== null ? null : options.previewed(),
+  )
   /** What restarts a stack preview; `null` while no stack is previewed. */
   const stackKey = computed(() =>
-    showsDevice.value ? null : (options.previewedStack?.()?.key ?? null),
+    showsDevice.value || sceneKey.value !== null ? null : (options.previewedStack?.()?.key ?? null),
   )
   /** The device's frames are wanted under a region's preview: they exist only while its loop runs. */
   const under = computed(() => !showsDevice.value && focus.value !== null && deviceLoop.value !== null)
@@ -176,10 +195,10 @@ export function useSimulatorFeed(options: SimulatorFeedOptions) {
   // running 180 ms after an apply would make the simulator flicker between two
   // sources.
   watch(
-    [previewed, stackKey, previewKey, revision],
-    ([id, stacked]) => {
+    [previewed, stackKey, previewKey, revision, sceneKey],
+    ([id, stacked, , , picked]) => {
       window.clearTimeout(timer)
-      if (id === null && stacked === null) {
+      if (id === null && stacked === null && picked === null) {
         onPreview.stop(true)
         void stopPreview()
         return
@@ -187,8 +206,10 @@ export function useSimulatorFeed(options: SimulatorFeedOptions) {
       timer = window.setTimeout(() => {
         const d = options.device()
         const stack = stacked === null ? null : (options.previewedStack?.() ?? null)
+        const scene = picked === null ? null : (options.previewedScene?.() ?? null)
         let started: Promise<void>
-        if (stack) started = startPreviewStack(d, stack.base, stack.layers)
+        if (scene) started = scene.start()
+        else if (stack) started = startPreviewStack(d, stack.base, stack.layers)
         else if (id !== null) started = startPreview(d, id, options.params(), options.bindings?.() ?? {})
         else return
         started
@@ -207,7 +228,7 @@ export function useSimulatorFeed(options: SimulatorFeedOptions) {
 
   /** The firmware effect drawn here, when one is selected and no device shows. */
   const illustrated = computed(() =>
-    showsDevice.value ? null : (options.illustrated?.() ?? null),
+    showsDevice.value || sceneKey.value !== null ? null : (options.illustrated?.() ?? null),
   )
   /** Ticks while an illustration runs: what makes the drawing below move. */
   const tick = ref(0)

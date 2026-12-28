@@ -781,8 +781,10 @@ export interface SavedItem {
   value: string
   /** Drawn in the value's place, which is then only read out: a mask's lights. */
   lit?: readonly number[]
-  /** Under the value: *Linked: …* for a saved mask. */
+  /** Under the value: *Linked: …* for a saved mask, why a scene's layer is left out. */
   note?: string
+  /** Left out: a cross in place of the check. */
+  left?: boolean
 }
 
 /** *What is saved*, for a layer (§5.2): the effect, the mask, the blend, the opacity. */
