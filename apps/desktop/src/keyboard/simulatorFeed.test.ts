@@ -301,13 +301,18 @@ describe('a picked scene', () => {
   }
 
   it('is previewed in the place of the device, the effect and the stack', async () => {
+    const leave = vi.fn()
+    api.subscribeFrames.mockResolvedValue(leave)
     const f = sceneFeed()
     await f.settle()
     expect(f.start).not.toHaveBeenCalled()
+    expect(leave).not.toHaveBeenCalled()
 
     f.picked.value = 'Calm'
     await f.settle()
     expect(f.start.mock.calls).toEqual([['Calm']])
+    // The keyboard's own picture gives way, though its effect is the one running.
+    expect(leave).toHaveBeenCalledTimes(1)
     expect(api.startPreview).not.toHaveBeenCalled()
     expect(layersApi.startPreviewStack).not.toHaveBeenCalled()
     expect(api.subscribePreviewFrames).toHaveBeenCalledTimes(1)

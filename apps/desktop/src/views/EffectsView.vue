@@ -1499,6 +1499,9 @@ const scenePreviewed = computed<PreviewedScene | null>(() => {
       const mine = ++scenesAsked
       try {
         const answer = await startPreviewScene(name, where)
+        // Its layers' errors come with the status: the one held is of the
+        // preview before, whose layers may bear the same ids.
+        await refreshStatus()
         if (mine === scenesAsked) sceneAnswer.value = answer
       } catch (e) {
         if (mine === scenesAsked) throw e
@@ -3013,7 +3016,8 @@ function onSceneAct(name: string, action: string): void {
 }
 
 function pickScene(name: string): void {
-  if (targetId.value === null) return
+  // The one shown already: its preview runs, and would not start again.
+  if (targetId.value === null || scenePicked.value === name) return
   leaveRow()
   sceneAnswer.value = null
   scenePick.value = { name, target: targetId.value }

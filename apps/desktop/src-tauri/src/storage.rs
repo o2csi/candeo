@@ -3488,8 +3488,9 @@ pub fn rename_effect(
     Ok(target)
 }
 
-/// Deletes an effect, **and everything `settings.json` kept about it**: its
-/// parameters, and where it is applied on devices.
+/// Deletes an effect, **and what `settings.json` kept about it**: its
+/// parameters, and where it is applied on devices. A scene keeps naming it
+/// (`docs/design/scenes.md` §5).
 ///
 /// Both go together: leaving the parameters behind would grow `settings.json`
 /// with entries pointing at a name nothing holds any more, and an effect written
