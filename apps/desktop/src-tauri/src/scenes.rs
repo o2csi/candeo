@@ -2960,6 +2960,7 @@ mod tests {
         let refused = [
             "Calm".to_owned(),
             "[]".to_owned(),
+            json!(["scene", 2]).to_string(),
             without("", "candeo"),
             with("", "candeo", "preset".into()),
             json!({ "candeo": "preset", "version": 2 }).to_string(),
@@ -2982,6 +2983,7 @@ mod tests {
             with(layer, "bindings", json!({ "g": 1 })),
             with(mask, "later", 1.into()),
             with(mask, "saved", "m1".into()),
+            with(mask, "saved", Value::Null),
             with("/scene/layers/0/follows", "later", 1.into()),
             with("/scene/values", "list", json!([1])),
             with("/scene/values", "deep", json!({ "r": { "r": 1 } })),

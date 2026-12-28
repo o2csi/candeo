@@ -101,9 +101,11 @@ struct Header {
 /// absent.
 fn object(value: &Value, known: &[&str]) -> Option<Map<String, Value>> {
     let mut object = value.as_object()?.clone();
+    if !object.keys().all(|key| known.contains(&key.as_str())) {
+        return None;
+    }
     object.retain(|_, field| !field.is_null());
-    let all_known = object.keys().all(|key| known.contains(&key.as_str()));
-    all_known.then_some(object)
+    Some(object)
 }
 
 /// Whether every value is one an effect can declare: a number, a text, a
@@ -175,6 +177,10 @@ fn read(text: &str) -> CmdResult<SceneRecord> {
     let not_a_scene = || Failure::new("sceneFileInvalid");
     if text.len() > MAX_BYTES {
         return Err(too_large());
+    }
+    // An array would be read as the header's fields, in their order.
+    if !text.trim_start().starts_with('{') {
+        return Err(not_a_scene());
     }
     let header: Header = serde_json::from_str(text).map_err(|_| not_a_scene())?;
     if header.candeo != "scene" {
