@@ -1315,6 +1315,10 @@ mod tests {
         fn take_over(&self) {
             self.received.fetch_add(1, Ordering::Relaxed);
         }
+
+        fn turn_off(&self) {
+            self.received.fetch_add(1, Ordering::Relaxed);
+        }
     }
 
     struct Bench {
@@ -1591,7 +1595,8 @@ mod tests {
         let DeviceRef { vid, pid } = aim.device;
         let layers = json!([
             { "id": "l1", "effect": "user:Other", "values": { "r": 1, "g": 2 }, "mask": { "keys": ["1e"] } },
-            { "id": "l2", "effect": "user:Other", "values": { "r": 3, "g": 4 }, "mask": { "keys": ["1f"] } }
+            { "id": "l2", "effect": "user:Other", "values": { "r": 3, "g": 4 }, "mask": { "keys": ["1f"] },
+              "blend": "multiply", "opacity": 40, "bindings": { "r": "signal:c" } }
         ]);
         let without = PAINT.replace(", default: 20", "");
         bench.effect("Paint", &without);
@@ -2095,7 +2100,9 @@ mod tests {
         let status = bench.engine.preview_status().unwrap();
         assert_eq!(failed(&status.layers), [true, false]);
         bench.apply("Calm", &aim).unwrap();
-        assert_eq!(failed(&bench.status(&aim).unwrap().layers), [true, false]);
+        let applied = bench.status(&aim).unwrap().layers;
+        assert_eq!(failed(&applied), [true, false]);
+        assert!(applied[1].running);
         assert_eq!(specs(&bench.settings(), &aim).len(), 2);
 
         let (_, scene) = bench.settings().scene("Calm").unwrap();
@@ -2126,7 +2133,8 @@ mod tests {
         });
         let mut layers = vec![json!({ "effect": "user:Other", "mask": { "saved": "k1" } })];
         for _ in 0..8 {
-            layers.push(json!({ "id": "l1", "effect": "user:Other" }));
+            let r = layers.len();
+            layers.push(json!({ "id": "l1", "effect": "user:Other", "values": { "r": r } }));
         }
         bench.write_scenes(json!([scene("Calm", "user:Paint", json!(layers))]));
         let aim = whole(deathstalker());
@@ -2147,7 +2155,9 @@ mod tests {
             .map(|l| l.id.as_str())
             .collect();
         assert_eq!(ids.len(), 7);
-        assert_eq!(settings.stack_of(aim.device, None).len(), 7);
+        let written = specs(&settings, &aim);
+        let first_seven: Vec<_> = written.iter().map(|l| l["values"]["r"].clone()).collect();
+        assert_eq!(first_seven, [1, 2, 3, 4, 5, 6, 7]);
         assert!(!ids.contains("l1"));
         // The scene keeps it as it was written.
         assert_eq!(settings.scenes[0]["layers"][1]["id"], "l1");
@@ -2413,6 +2423,23 @@ mod tests {
                 assert!(b.offered().is_some(), "while it is drawn");
                 assert!(overlays.set(overlays.epoch(), d, Vec::new()));
             }),
+            ("a rule drawn over, still there", false, |b, d| {
+                let start = LayerStart {
+                    id: "rule".into(),
+                    start: EffectStart {
+                        effect_id: "user:Paint".into(),
+                        js: crate::runtime::compile(PAINT).unwrap().js,
+                        params: r#"{"r":250}"#.into(),
+                        bindings: Bindings::new(),
+                    },
+                    mask: Mask::default(),
+                    look: look(json!({})),
+                    unreadable: None,
+                };
+                let overlays = b.engine.overlays();
+                let drawn = crate::runtime::overlays::Overlay::new(two_regions(), start).unwrap();
+                assert!(overlays.set(overlays.epoch(), d, vec![drawn]));
+            }),
             ("a scene refused", false, |b, d| {
                 let layout = two_regions();
                 let aim = Aim {
@@ -2448,9 +2475,27 @@ mod tests {
             } else {
                 assert!(bench.offered().is_some(), "{event}");
                 bench.undo(undoable.application).expect(event);
+                if event.ends_with("still there") {
+                    bench.until_red(0, 250);
+                }
             }
             bench.engine.stop_all();
         }
+    }
+
+    #[test]
+    fn a_scene_changed_since_its_preview_is_applied_as_it_is() {
+        let bench = Bench::new();
+        let aim = whole(deathstalker());
+        calm(&bench);
+        bench.preview("Calm", &aim);
+        let mut changed = scene("Calm", "user:Other", json!([]));
+        changed["values"] = json!({ "r": 77 });
+        bench.write_scenes(json!([changed]));
+        bench.apply("Calm", &aim).unwrap();
+        bench.until_red(0, 77);
+        assert!(specs(&bench.settings(), &aim).is_empty());
+        bench.engine.stop_all();
     }
 
     #[test]

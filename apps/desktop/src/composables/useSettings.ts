@@ -468,10 +468,14 @@ async function settled(device: DeviceRef): Promise<void> {
   }
   // Sent rather than dropped: the lighting stays if what follows is refused.
   const live = [...senders].filter(([k]) => isOf(device, k.replace(/^(layer|look):/, '')))
-  await Promise.all([
+  // All of them, a failure among them included: none may land once the caller
+  // has given up and the lighting can be changed again.
+  const answers = await Promise.allSettled([
     ...(unconfirmed.get(modelKey(device)) ?? []),
     ...live.map(([, s]) => sendRest(s)),
   ])
+  const failed = answers.find((a) => a.status === 'rejected')
+  if (failed) throw failed.reason
 }
 
 /** A deferred write, and the means to trigger it right away. */

@@ -3840,6 +3840,7 @@ pub fn reset_settings(app: AppHandle, state: State<'_, AppState>) -> CmdResult<(
     }
     crate::release_devices(&state);
     store.reset_settings()?;
+    crate::scenes::forget_deletion(&app);
     state.engine.set_dimmings(Default::default());
     crate::journal::reset_level_to_default();
     // The API goes off with the rest, and stops listening now rather than at

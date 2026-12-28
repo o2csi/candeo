@@ -1013,6 +1013,21 @@ describe('scenes', () => {
     expect(called[command]).not.toHaveBeenCalled()
   })
 
+  it('gives up only once nothing is on its way any more', async () => {
+    const { s, writing, run } = await ready()
+    const sent = deferred<void>()
+    api.setEffectBindings.mockReturnValue(sent.promise)
+    s.bind(keyboard, 'Wave', specs, 'color', 'signal:x', true)
+    writing(keyboard, Promise.reject(new Error('disk full'))).catch(() => {})
+    const over = vi.fn()
+    const done = run.apply().catch(over)
+    await tick()
+    expect(over).not.toHaveBeenCalled()
+    sent.resolve()
+    await done
+    expect(over).toHaveBeenCalledWith(new Error('disk full'))
+  })
+
   it('waits for a binding on its way to the engine, and lets no tab be opened meanwhile', async () => {
     const { s, run, called } = await ready()
     const { replacing } = await import('./useSettings')
