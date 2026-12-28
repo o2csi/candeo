@@ -36,6 +36,7 @@ mod msix;
 mod paths;
 mod presets;
 mod runtime;
+mod scenes;
 mod shipped;
 mod signals;
 mod single_instance;
@@ -2067,6 +2068,7 @@ pub fn run() {
             keep_openings(app.handle(), &state, openings);
             app.manage(state);
             app.manage(activity::Activity::default());
+            app.manage(scenes::Scenes::default());
             // Before anything starts an effect: starting one asks whether a
             // rule interrupts the device.
             app.manage(automations::Automations::default());
@@ -2250,6 +2252,17 @@ pub fn run() {
             presets::update_preset,
             presets::rename_preset,
             presets::delete_preset,
+            scenes::list_scenes,
+            scenes::scene_content,
+            scenes::save_scene,
+            scenes::update_scene,
+            scenes::rename_scene,
+            scenes::delete_scene,
+            scenes::restore_scene,
+            scenes::start_preview_scene,
+            scenes::apply_scene,
+            scenes::scene_undo,
+            scenes::undo_scene,
             layers::mask_choices,
             layers::resolve_mask,
             layers::mask_of_positions,
@@ -2922,6 +2935,7 @@ mod tests {
                 opacity: 100,
                 follows: None,
             },
+            unreadable: None,
         };
         let drawn = runtime::overlays::Overlay::new(layout, start).expect("lights");
         let before = overlays.epoch();

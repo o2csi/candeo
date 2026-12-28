@@ -24,6 +24,8 @@ describe('what changed', () => {
   it('says what the device goes back to, when one effect names it', () => {
     expect(changeText({ kind: 'back', effect: 'shipped:Aurora' }, named)).toBe('Back to Aurora')
     expect(changeText({ kind: 'back', effect: null }, named)).toBe('Back to your lighting')
+    // A name that reads like an effect's key, or like markup, stays a name.
+    expect(changeText({ kind: 'scene', name: 'user:<b>x</b>' }, named)).toBe('Scene “user:<b>x</b>”')
   })
 
   it('gives the brightness as the slider does', () => {

@@ -5,14 +5,13 @@
  *
  * Its header names the row and its effect — the swatch, *Layer 2 of 3*, the
  * effect as the screen's only `h1` — and carries *Save the layer…*, which
- * keeps both sections under it: the place answers what is saved before the
+ * keeps both sections under it, or *Save the scene…* for the base: the place answers what is saved before the
  * dialog does. The sections come as the default slot, *Mask and blend* then
  * *Effect*; the header's own actions, *Stop* for the base and *Resume* for any
  * row, as `actions`.
  */
 import { useId } from 'vue'
 
-import { t } from '../i18n'
 import EffectSwatch from './EffectSwatch.vue'
 
 defineProps<{
@@ -24,8 +23,8 @@ defineProps<{
   swatch: string[] | null
   /** Under the title, for a new layer without an effect. */
   hint?: string
-  /** Offers *Save the layer…*: a layer that previews nothing. */
-  saveable?: boolean
+  /** The saving button's words, *Save the layer…* or *Save the scene…*; none without them. */
+  save?: string
 }>()
 
 const emit = defineEmits<{
@@ -48,7 +47,7 @@ const uid = useId()
       <span class="spacer" />
       <slot name="actions" />
       <button
-        v-if="saveable"
+        v-if="save"
         type="button"
         class="save"
         aria-haspopup="dialog"
@@ -57,7 +56,7 @@ const uid = useId()
         <svg viewBox="0 0 12 14" width="12" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round">
           <path d="M2 1.5h8v11L6 9.5l-4 3z" />
         </svg>
-        {{ t('layers.card.saveLayer') }}
+        {{ save }}
       </button>
     </header>
     <slot />

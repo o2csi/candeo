@@ -1398,6 +1398,7 @@ export type ActivityChange =
   | { kind: 'effect' | 'stopped' | 'deleted' | 'layerAdded' | 'layerChanged' | 'layerRemoved'; effect: string }
   /** Back to what the device had before a rule; `null` for its regions, or its layers alone. */
   | { kind: 'back'; effect: string | null }
+  | { kind: 'scene'; name: string }
   | { kind: 'brightness'; level: number }
   | { kind: 'output'; on: boolean }
   | { kind: 'layersReordered' | 'split' | 'whole' | 'controlled' | 'released' }

@@ -59,6 +59,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::time::SystemTime;
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -750,6 +751,11 @@ pub struct Settings {
     /// Named masks, in the order they were saved; absent while there is none.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub saved_masks: Vec<crate::layers::SavedMaskRecord>,
+    /// Named lightings, an effect and its layers, in the order they were
+    /// saved; absent while there is none. **Raw JSON, read one by one**, as
+    /// `rules` are and for the same reason: see [`crate::scenes`].
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub scenes: Vec<serde_json::Value>,
     /// The shipped effects copied into the folder, by name: the hash of the
     /// version copied, or `None` when a file of that name was already there and
     /// was left alone. See [`Store::seed_shipped`].
@@ -833,6 +839,7 @@ impl Default for Settings {
             layers: Vec::new(),
             saved_layers: Vec::new(),
             saved_masks: Vec::new(),
+            scenes: Vec::new(),
             shipped_effects: BTreeMap::new(),
             rules: Vec::new(),
             signals: crate::signals::SignalsConfig::default(),
@@ -1437,7 +1444,9 @@ impl Settings {
         }
     }
 
-    /// Forgets an effect **everywhere**: its parameters, and where it is applied.
+    /// Forgets an effect: its parameters, its presets, and where it is applied.
+    /// A scene keeps naming it, and works again once an effect has its name
+    /// (`docs/design/scenes.md` §5).
     ///
     /// Called when the effect is deleted. Without it, its parameters would stay
     /// in `settings.json` for an id nothing designates any more, and the file
@@ -1450,8 +1459,8 @@ impl Settings {
     /// question did not arise; now that `activeEffects` is written, it does, and
     /// the two possible answers do not cost the same:
     ///
-    /// - **purge on delete** — chosen: the file never holds an id the library
-    ///   does not know, and that invariant can be checked without running
+    /// - **purge on delete** — chosen: outside the scenes, the file holds no id
+    ///   the library does not know, and that can be checked without running
     ///   anything;
     /// - silently fall back at startup — rejected *as the only measure*: a silent
     ///   failure at launch is exactly the kind of breakage that costs a debugging
@@ -1645,6 +1654,7 @@ impl Settings {
             let applied = split.regions.iter().filter_map(|r| r.effect.as_deref());
             applied.chain(split.effect_params.iter().map(|r| r.effect.as_str()))
         });
+        let scenes = self.scene_effects();
         let references: BTreeSet<&str> = self
             .active_effects
             .iter()
@@ -1653,6 +1663,7 @@ impl Settings {
             .chain(regions)
             .chain(self.presets.iter().map(|p| p.effect.as_str()))
             .chain(self.layer_effects())
+            .chain(scenes.iter().map(String::as_str))
             .collect();
         references.into_iter().map(str::to_owned).collect()
     }
@@ -1684,6 +1695,7 @@ impl Settings {
                 effect.clone_from(name);
             }
         }
+        self.rename_scene_effects(renames);
         // Read as [`Self::lights_up`] does: a rule stays as the file has it.
         for rule in &mut self.rules {
             for part in ["show", "layer"] {
@@ -2105,6 +2117,28 @@ impl Store {
             Some(existing) if existing == key.name => Ok(()),
             _ => Err(Failure::new("effectNotFound").with("name", &key.name)),
         }
+    }
+
+    /// What tells a version of each effect's file from another, without reading
+    /// any: its size and when it was written.
+    pub(crate) fn effect_files(&self) -> CmdResult<BTreeMap<EffectKey, (u64, SystemTime)>> {
+        let mut files = BTreeMap::new();
+        for source in Source::ALL {
+            for name in self.names(source)? {
+                let key = EffectKey { source, name };
+                match fs::metadata(self.source_path(&key))
+                    .and_then(|m| Ok((m.len(), m.modified()?)))
+                {
+                    Ok(read) => {
+                        files.insert(key, read);
+                    }
+                    // Deleted since it was listed.
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(e) => return Err(Failure::unexpected(format!("cannot read “{key}”: {e}"))),
+                }
+            }
+        }
+        Ok(files)
     }
 
     fn read_cache(&self, key: &EffectKey) -> Option<CacheRecord> {
@@ -3456,11 +3490,13 @@ pub fn rename_effect(
     if settings.rename_effect(&from, &target) {
         store.write_settings(&settings)?;
     }
+    crate::scenes::forget_deletion(&app);
     Ok(target)
 }
 
-/// Deletes an effect, **and everything `settings.json` kept about it**: its
-/// parameters, and where it is applied on devices.
+/// Deletes an effect, **and what `settings.json` kept about it**: its
+/// parameters, and where it is applied on devices. A scene keeps naming it
+/// (`docs/design/scenes.md` §5).
 ///
 /// Both go together: leaving the parameters behind would grow `settings.json`
 /// with entries pointing at a name nothing holds any more, and an effect written
@@ -3804,6 +3840,7 @@ pub fn reset_settings(app: AppHandle, state: State<'_, AppState>) -> CmdResult<(
     }
     crate::release_devices(&state);
     store.reset_settings()?;
+    crate::scenes::forget_deletion(&app);
     state.engine.set_dimmings(Default::default());
     crate::journal::reset_level_to_default();
     // The API goes off with the rest, and stops listening now rather than at
@@ -5627,6 +5664,10 @@ mod tests {
                 { "id": "k2", "name": "Lid logo", "vid": 6268, "pid": 1360, "lights": [3, 7] }
             ]))
             .unwrap(),
+            scenes: vec![serde_json::json!({
+                "name": "Calm", "vid": 5426, "pid": 658, "effect": "shipped:Rain",
+                "values": { "speed": 2 }
+            })],
             shipped_effects: BTreeMap::from([
                 ("Breathing".to_owned(), Some("abc".to_owned())),
                 ("Sweep".to_owned(), None),
@@ -6450,6 +6491,40 @@ mod tests {
 
         // Nothing refers to it: the file has no reason to be rewritten.
         assert!(!settings.rename_effect("Absent", "Ailleurs"));
+    }
+
+    #[test]
+    fn renaming_an_effect_reaches_the_scenes_that_can_be_read() {
+        let scene = |name: &str, effect: &str, over: &str| {
+            serde_json::json!({
+                "name": name, "vid": 1, "pid": 2, "effect": effect,
+                "layers": [{ "effect": over }, { "effect": "user:Rain" }]
+            })
+        };
+        let mut broken = scene("Broken", "user:Wave", "user:Wave");
+        broken["values"] = serde_json::json!(3);
+        let mut settings = Settings {
+            scenes: vec![
+                scene("Calm", "user:Wave", "user:Swirl"),
+                broken.clone(),
+                // Hidden by the first one.
+                scene("calm", "user:Glow", "user:Wave"),
+            ],
+            ..Settings::default()
+        };
+        assert_eq!(
+            settings.effect_references(),
+            ["user:Glow", "user:Rain", "user:Swirl", "user:Wave"]
+        );
+        settings.rename_effect("user:Wave", "user:Tide");
+        assert_eq!(
+            settings.scenes,
+            vec![
+                scene("Calm", "user:Tide", "user:Swirl"),
+                broken,
+                scene("calm", "user:Glow", "user:Tide"),
+            ]
+        );
     }
 
     /// What a rule shows or draws follows too, and nothing else of it changes,

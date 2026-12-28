@@ -7,7 +7,7 @@ import * as api from './api/candeo'
 import { warn, message } from './api/journal'
 import { controlledSummary } from './composables/deviceStatus'
 import { useDevice } from './composables/useDevice'
-import { useSettings } from './composables/useSettings'
+import { replacing, useSettings } from './composables/useSettings'
 import { useTheme } from './composables/useTheme'
 import { useUpdateCheck } from './composables/useUpdateCheck'
 import type { ThemeSetting } from './api/candeo'
@@ -106,7 +106,7 @@ onMounted(() => {
 
 <template>
   <div class="app" :class="{ full }">
-    <nav v-if="!full" class="rail">
+    <nav v-if="!full" class="rail" :inert="replacing || undefined">
       <RouterLink to="/" class="tab">{{ t('app.tabs.effects') }}</RouterLink>
       <RouterLink to="/automations" class="tab">{{ t('app.tabs.automations') }}</RouterLink>
       <RouterLink to="/devices" class="tab">{{ t('app.tabs.devices') }}</RouterLink>
