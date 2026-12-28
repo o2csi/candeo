@@ -42,6 +42,7 @@ Open source, under the GPL-3.0.
 - Every key its own colour, plus your device's firmware effects
 - Split a device into regions, one effect each
 - Layer effects over each other, on the keys you choose
+- Save your whole lighting as a scene, and share it as a file
 - Counter-Strike 2 and Dota 2 on your keyboard
 - CPU and GPU load and temperature drive the lighting
 - Automations: the time on the hour, dark at night or when you step away

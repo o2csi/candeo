@@ -6,8 +6,8 @@ a preset, a layer as a saved layer — but not the whole: going back to it meant
 building it again. A **scene** keeps all of it and puts it back in one click
 ([#477](https://github.com/o2csi/candeo/issues/477)).
 
-Status: implemented on one device. Sharing a scene as a file is the second part
-of #477, not built. A lighting for several devices at once is
+Status: implemented on one device, with its file (§7). A lighting for several
+devices at once is
 [#367](https://github.com/o2csi/candeo/issues/367).
 
 ## 1. The record
@@ -119,5 +119,55 @@ cannot be applied.
   lighting would need a rule for which one wins.
 - *Save the scene…* is in the base's card while what is shown is what is applied.
 - A deleted scene leaves *Undo* in its place until the scenes change.
+- *Your scenes* shows without any scene too: *Import…* is in its title.
 
 The tray, the rules and the assistants do not offer scenes.
+
+## 7. As a file
+
+*Export…*, in a scene's menu, writes `Calm evening.candeo.json` in the Downloads
+folder. *Import…* reads such a file, says what it brings, and adds it.
+
+```json
+{
+  "candeo": "scene",
+  "version": 1,
+  "scene": {
+    "name": "Calm evening",
+    "vid": 5426, "pid": 661,
+    "effect": "shipped:Aurora",
+    "values": { "speed": 0.4 },
+    "layers": [
+      { "effect": "shipped:Fill", "values": { "r": 200 }, "mask": { "keys": ["11", "1e", "1f", "20"] } }
+    ]
+  }
+}
+```
+
+- **`scene` is the record of §1.** `values`, `bindings` and `layers` may be
+  absent. A layer holds `effect` and, when set, `values`, `bindings`, `mask`
+  (`group`, `keys`, `lights`, `region`), `blend` (*screen* when absent),
+  `opacity` (100) and `follows` (`source`, and `floor`, 20). At most seven layers
+  and 1 MiB, in UTF-8.
+- **Effects by name, never their code.** A file from a stranger is data. An
+  effect the library does not have is said before the import, and the scene is
+  kept whole: it works once an effect has that key (§5). A key names the effect of
+  *this* library, so one of the user's effects is marked as theirs: it may not be
+  the sender's.
+- **Nothing unknown, in or out.** A field this version does not know refuses the
+  file, and refuses the export. Dropped instead, it could change what is lit: a
+  mask read without it can light everything. A value is what an effect's setting
+  can hold — a number, a text, a boolean, a colour — so nothing nests deeper than
+  `settings.json` can be read back.
+- **A `version` above 1 is said to come from a newer Candeo**, before the rest is
+  judged. A change of the format raises it.
+- **No file is replaced**: the creation itself refuses a name that exists, then
+  ` (2)`, ` (3)` are tried. The file's name is valid on Windows and Linux whatever
+  the scene's is.
+- **Import adds, last, under the first free name, and previews.** The lights
+  change at *Apply* only. Rust reads the text again rather than trusting what the
+  window reviewed.
+
+Rust writes the file, rather than a download of the window's: a download that
+fails says nothing. A *Save as* dialog would need another dependency for a choice
+the Downloads folder makes well enough.

@@ -51,7 +51,8 @@ Brazilian Portuguese, simplified Chinese or Japanese. *Settings* changes it.
 Waves, rain, a starry night, a clock, scrolling text, ripples from the keys you
 press, fireworks on the beat. Each effect is drawn on a picture of your
 keyboard as you change its settings, and the settings you like are kept as
-presets. Your keyboard's own built-in effects are there too.
+presets. A whole lighting, layers included, is kept as a scene, and shared as a
+file. Your keyboard's own built-in effects are there too.
 
 ### Laptops, not only keyboards
 
