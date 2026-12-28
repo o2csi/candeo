@@ -56,6 +56,8 @@ const problem = ref<string | null>(null)
 let opener: HTMLElement | null = null
 
 const clash = computed(() => props.taken(draft.value))
+/** A fixed name is the caller's: only one typed here is judged. */
+const unusable = computed(() => !props.fixed && (savedName(draft.value) === '' || clash.value))
 const refused = computed(() => (clash.value ? t('layers.save.taken') : problem.value))
 
 watch(
@@ -100,12 +102,11 @@ function onEscape(e: KeyboardEvent): void {
 }
 
 async function onSubmit(): Promise<void> {
-  const name = savedName(draft.value)
-  if (name === '' || clash.value || busy.value) return
+  if (unusable.value || busy.value) return
   busy.value = true
   problem.value = null
   try {
-    await props.submit(name)
+    await props.submit(props.fixed ? props.name : savedName(draft.value))
     close()
   } catch (e) {
     problem.value = message(e)
@@ -165,7 +166,7 @@ async function onSubmit(): Promise<void> {
           ref="submitButton"
           type="submit"
           class="solid"
-          :disabled="busy || savedName(draft) === '' || clash"
+          :disabled="busy || unusable"
         >
           {{ confirm }}
         </button>

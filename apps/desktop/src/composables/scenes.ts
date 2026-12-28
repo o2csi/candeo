@@ -4,8 +4,14 @@
  */
 
 import { message } from '../api/journal'
-import type { ListedScene, SceneLayer, ScenePreview, SceneReview, SceneUndo } from '../api/scenes'
-import { isShippedKey } from '../api/effectKey'
+import type {
+  ImportedScene,
+  ListedScene,
+  SceneLayer,
+  ScenePreview,
+  SceneReview,
+  SceneUndo,
+} from '../api/scenes'
 import { targetFor, targetKey, type Target } from '../api/target'
 import type { Failure } from '../api/types'
 import { t } from '../i18n'
@@ -97,7 +103,10 @@ const refusal = (code: string): Failure => ({ code, params: {} })
 /** A chosen file's text; one too large is refused before it is read. */
 export async function sceneFileText(file: Pick<File, 'size' | 'arrayBuffer'>): Promise<string> {
   if (file.size > MAX_FILE_BYTES) throw refusal('sceneFileTooLarge')
-  const bytes = await file.arrayBuffer()
+  // The engine's own words for it follow its language, not Candeo's.
+  const bytes = await file.arrayBuffer().catch(() => {
+    throw refusal('sceneFileNotRead')
+  })
   try {
     // `fatal`: replaced characters would be saved as if they were the sender's.
     return new TextDecoder('utf-8', { fatal: true }).decode(bytes)
@@ -124,12 +133,56 @@ export function fileReviews(
     const mine = ++last
     try {
       const text = await sceneFileText(file)
+      if (mine !== last) return null
       const answer = { text, review: await review(text) }
       return mine === last ? answer : null
     } catch (e) {
       if (mine === last) throw e
       return null
     }
+  }
+}
+
+/** What taking a file in does in the view. */
+export interface ImportView {
+  review: (text: string) => Promise<SceneReview>
+  add: (text: string) => Promise<ImportedScene>
+  /** Takes away the review shown, and what was said before. */
+  clear: () => void
+  show: (file: ReviewedFile) => void
+  refuse: (problem: unknown) => void
+  added: (scenes: ListedScene[], notice: string) => void
+  /** Whether a device is there to preview a scene on. */
+  hasTarget: () => boolean
+  preview: (name: string) => void
+}
+
+/** *Import…*: the file chosen is reviewed, then its scene added by *Import*. */
+export function sceneImports(view: ImportView) {
+  const reviewLast = fileReviews(view.review)
+  /** Whether *Import* was confirmed and not answered yet. */
+  let adding = false
+  return {
+    async choose(file: Pick<File, 'size' | 'arrayBuffer'>): Promise<void> {
+      if (adding) return
+      view.clear()
+      try {
+        const read = await reviewLast(file)
+        if (read) view.show(read)
+      } catch (e) {
+        view.refuse(e)
+      }
+    },
+    async add(text: string): Promise<void> {
+      adding = true
+      try {
+        const { name, scenes } = await view.add(text)
+        view.added(scenes, t('scenes.imported', { name }))
+        if (view.hasTarget()) view.preview(name)
+      } finally {
+        adding = false
+      }
+    },
   }
 }
 
@@ -141,9 +194,9 @@ export function reviewItems(
   const row = (label: string, { effect, reason }: SceneLayer): SavedItem => ({
     label,
     // A user's effect is this library's, which may not be the sender's (§7).
-    value: isShippedKey(effect)
-      ? effectName(effect)
-      : t('scenes.yours', { effect: effectName(effect) }),
+    value: effect.startsWith('user:')
+      ? t('scenes.yours', { effect: effectName(effect) })
+      : effectName(effect),
     ...(reason ? { note: message(reason), left: true } : {}),
   })
   return [

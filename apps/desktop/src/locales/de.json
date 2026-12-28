@@ -850,6 +850,7 @@
     "sceneUndoOver": "Die Beleuchtung hat sich seitdem geändert: Es gibt nichts mehr rückgängig zu machen.",
     "sceneRestoreOver": "Die Szenen haben sich seitdem geändert: Diese lässt sich nicht mehr wiederherstellen.",
     "sceneFileInvalid": "Diese Datei ist keine Candeo-Szene.",
+    "sceneFileNotRead": "Diese Datei konnte nicht gelesen werden: Prüfen Sie, ob sie noch da ist, und wählen Sie sie erneut aus.",
     "sceneFileNewer": "Diese Szene stammt aus einem neueren Candeo: Aktualisieren Sie Candeo und versuchen Sie es erneut.",
     "sceneFileTooLarge": "Eine Szenendatei ist höchstens 1 MB groß.",
     "sceneFileNotWritten": "Die Datei konnte nicht in Ihren Download-Ordner geschrieben werden: Prüfen Sie, ob Candeo dort schreiben darf, und versuchen Sie es erneut.",

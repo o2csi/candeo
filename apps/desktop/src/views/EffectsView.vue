@@ -274,7 +274,7 @@ import {
   showsScenes,
   undoFor,
   drawsNothing,
-  fileReviews,
+  sceneImports,
   type ScenePick,
 } from '../composables/scenes'
 import { overlaySentence, ruleLines, type RuleLine } from '../composables/ruleLines'
@@ -3122,42 +3122,39 @@ async function giveScene(name: string): Promise<void> {
 
 const sceneFileInput = ref<HTMLInputElement | null>(null)
 
-const reviewLastFile = fileReviews(reviewSceneFile)
+const imports = sceneImports({
+  review: reviewSceneFile,
+  add: importScene,
+  clear: () => {
+    problem.value = null
+    sceneFileSaid.value = null
+    if (dialog.value?.kind === 'importScene') dialog.value = null
+  },
+  // Never in place of a dialog opened meanwhile.
+  show: (file) => {
+    if (dialog.value === null) dialog.value = { kind: 'importScene', ...file }
+  },
+  refuse: (e) => {
+    problem.value = e
+  },
+  added: (list, notice) => {
+    installScenes(list)
+    sceneDeleted.value = null
+    sceneFileSaid.value = notice
+  },
+  hasTarget: () => targetId.value !== null,
+  preview: (name) => {
+    if (selection.value.kind !== 'base') selectRow(BASE)
+    pickScene(name)
+  },
+})
 
-/** Whether *Import* was confirmed and not answered yet. */
-let importing = false
-
-async function chooseSceneFile(e: Event): Promise<void> {
+function chooseSceneFile(e: Event): void {
   const input = e.target as HTMLInputElement
   const file = input.files?.[0]
   // Emptied, so that the same file can be chosen again.
   input.value = ''
-  if (!file || importing) return
-  problem.value = null
-  sceneFileSaid.value = null
-  if (dialog.value?.kind === 'importScene') dialog.value = null
-  try {
-    const read = await reviewLastFile(file)
-    if (read) dialog.value = { kind: 'importScene', ...read }
-  } catch (refused) {
-    problem.value = refused
-  }
-}
-
-/** Adds the scene a review showed, and previews it where a device is chosen. */
-async function takeScene(text: string): Promise<void> {
-  importing = true
-  try {
-    const added = await importScene(text)
-    installScenes(added.scenes)
-    sceneDeleted.value = null
-    sceneFileSaid.value = t('scenes.imported', { name: added.name })
-    if (targetId.value === null) return
-    if (selection.value.kind !== 'base') selectRow(BASE)
-    pickScene(added.name)
-  } finally {
-    importing = false
-  }
+  if (file) void imports.choose(file)
 }
 
 /** The last scene applied, on any target, while Rust can give back what it replaced. */
@@ -3392,7 +3389,7 @@ const dialogContent = computed<DialogContent | null>(() => {
       note: t('scenes.importNote'),
       confirm: t('scenes.importConfirm'),
       taken: () => false,
-      submit: () => takeScene(d.text),
+      submit: () => imports.add(d.text),
     }
   }
   if (d.kind === 'renameScene') {

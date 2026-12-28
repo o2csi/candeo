@@ -850,6 +850,7 @@
     "sceneUndoOver": "灯光已发生变化：没有可撤销的内容。",
     "sceneRestoreOver": "场景已发生变化：无法再恢复此场景。",
     "sceneFileInvalid": "此文件不是 Candeo 场景。",
+    "sceneFileNotRead": "无法读取此文件：请确认它仍然存在，然后重新选择。",
     "sceneFileNewer": "此场景由更新版本的 Candeo 创建：请更新 Candeo 后重试。",
     "sceneFileTooLarge": "场景文件最大为 1 MB。",
     "sceneFileNotWritten": "无法将文件写入“下载”文件夹：请确认 Candeo 可以写入该文件夹，然后重试。",

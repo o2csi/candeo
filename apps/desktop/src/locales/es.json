@@ -850,6 +850,7 @@
     "sceneUndoOver": "La iluminación ha cambiado desde entonces: ya no hay nada que deshacer.",
     "sceneRestoreOver": "Las escenas han cambiado desde entonces: esta ya no se puede recuperar.",
     "sceneFileInvalid": "Este archivo no es una escena de Candeo.",
+    "sceneFileNotRead": "No se pudo leer este archivo: comprueba que sigue ahí y vuelve a elegirlo.",
     "sceneFileNewer": "Esta escena se creó con un Candeo más reciente: actualiza Candeo y vuelve a intentarlo.",
     "sceneFileTooLarge": "Un archivo de escena ocupa 1 MB como máximo.",
     "sceneFileNotWritten": "No se pudo escribir el archivo en tu carpeta Descargas: comprueba que Candeo puede escribir ahí y vuelve a intentarlo.",

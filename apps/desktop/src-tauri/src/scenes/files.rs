@@ -204,7 +204,12 @@ fn too_large() -> Failure {
 }
 
 fn written(scene: &SceneRecord) -> CmdResult<String> {
-    let file = json!({ "candeo": "scene", "version": VERSION, "scene": scene.written()? });
+    let mut held = scene.written()?;
+    // `settings.json` writes them empty; a file says nothing of what is absent.
+    if let Some(held) = held.as_object_mut().filter(|_| scene.values.is_empty()) {
+        held.remove("values");
+    }
+    let file = json!({ "candeo": "scene", "version": VERSION, "scene": held });
     let text = serde_json::to_string_pretty(&file)
         .map_err(|e| Failure::unexpected(format!("scene not serialisable: {e}")))?;
     if text.len() > MAX_BYTES {
@@ -245,8 +250,8 @@ fn file_name(scene: &str, n: u32) -> String {
 }
 
 /// Writes `text` in a new file of `folder` and answers its name. The creation
-/// itself refuses a name that exists, so that no file is ever replaced; what is
-/// removed after a failure is the file created here.
+/// itself refuses a name that exists, so that no file is ever replaced. After a
+/// failure, what is at the name created here is removed.
 pub(super) fn write_new(
     folder: &Path,
     scene: &str,

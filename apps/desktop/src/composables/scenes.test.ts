@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import type { ScenePreview } from '../api/scenes'
+import type { ImportedScene, ScenePreview } from '../api/scenes'
 import {
   canApplyScene,
   canSaveScene,
@@ -14,6 +14,7 @@ import {
   undoFor,
   drawsNothing,
   fileReviews,
+  sceneImports,
 } from './scenes'
 
 const base = { kind: 'base' } as const
@@ -70,6 +71,11 @@ describe("a scene's file", () => {
     await expect(sceneFileText(latin)).rejects.toEqual({ code: 'sceneFileInvalid', params: {} })
   })
 
+  it('says that a file could not be read, in its own words', async () => {
+    const gone = { size: 1, arrayBuffer: () => Promise.reject(new DOMException('gone')) }
+    await expect(sceneFileText(gone)).rejects.toEqual({ code: 'sceneFileNotRead', params: {} })
+  })
+
   it('leaves out a byte order mark', async () => {
     expect(await sceneFileText(file(new Uint8Array([0xef, 0xbb, 0xbf, 0x7b, 0x7d])))).toBe('{}')
   })
@@ -77,25 +83,40 @@ describe("a scene's file", () => {
   /** A file whose reading ends when told to. */
   function slow(text: string) {
     let end = () => {}
+    let fail = () => {}
     const bytes = new TextEncoder().encode(text)
     const arrayBuffer = () =>
-      new Promise<ArrayBuffer>((resolve) => (end = () => resolve(bytes.slice().buffer)))
-    return { chosen: { size: bytes.length, arrayBuffer }, end: () => end() }
+      new Promise<ArrayBuffer>((resolve, reject) => {
+        end = () => resolve(bytes.slice().buffer)
+        fail = () => reject(new Error(text))
+      })
+    return { chosen: { size: bytes.length, arrayBuffer }, end: () => end(), fail: () => fail() }
   }
   const brought = (name: string) => ({ name, base: { effect: 'user:Rain' }, layers: [] })
 
   it('reviews the last one chosen, with its own text, when the first is read last', async () => {
-    const read = fileReviews(async (text) => brought(text))
-    const [a, b] = [slow('a'), slow('b')]
-    const [first, second] = [read(a.chosen), read(b.chosen)]
-    b.end()
-    expect(await second).toEqual({ text: 'b', review: brought('b') })
-    a.end()
-    expect(await first).toBeNull()
+    for (const readable of [true, false]) {
+      const review = vi.fn(async (text: string) => brought(text))
+      const read = fileReviews(review)
+      const [a, b] = [slow('a'), slow('b')]
+      const [first, second] = [read(a.chosen), read(b.chosen)]
+      b.end()
+      expect(await second).toEqual({ text: 'b', review: brought('b') })
+      if (readable) a.end()
+      else a.fail()
+      expect(await first).toBeNull()
+      // No work for an answer nobody would see.
+      expect(review.mock.calls).toEqual([['b']])
+    }
   })
 
   it('reviews the last one chosen when the first answer comes last, refused or not', async () => {
-    for (const refused of [false, true]) {
+    for (const [refused, last] of [
+      [false, 'a'],
+      [true, 'a'],
+      [false, 'b'],
+      [true, 'b'],
+    ]) {
       const answers = new Map<string, () => void>()
       const read = fileReviews(
         (text) =>
@@ -105,13 +126,76 @@ describe("a scene's file", () => {
             ),
           ),
       )
-      const files = ['a', 'b'].map((text) => read(file(new TextEncoder().encode(text))))
-      await vi.waitFor(() => expect(answers.size).toBe(2))
-      // While the second is still under review, the first says nothing.
-      answers.get('a')?.()
-      expect(await files[0]).toBeNull()
-      answers.get('b')?.()
-      expect(await files[1]).toEqual({ text: 'b', review: brought('b') })
+      const files: ReturnType<typeof read>[] = []
+      // The second is chosen once the first is under review.
+      for (const text of ['a', 'b']) {
+        files.push(read(file(new TextEncoder().encode(text))))
+        await vi.waitFor(() => expect(answers.has(text)).toBe(true))
+      }
+      const ends = [
+        async () => {
+          answers.get('a')?.()
+          expect(await files[0]).toBeNull()
+        },
+        async () => {
+          answers.get('b')?.()
+          expect(await files[1]).toEqual({ text: 'b', review: brought('b') })
+        },
+      ]
+      for (const end of last === 'a' ? ends.reverse() : ends) await end()
+    }
+  })
+
+  /** The view, reduced to what it is told, in order. */
+  function importView(target = true) {
+    const told: unknown[] = []
+    const say =
+      (what: string) =>
+      (...with_: unknown[]) =>
+        void told.push([what, ...with_])
+    let answer = (_: ImportedScene) => {}
+    const add = vi.fn((_: string) => new Promise<ImportedScene>((resolve) => (answer = resolve)))
+    const imports = sceneImports({
+      review: async (text) => brought(text),
+      add,
+      clear: say('clear'),
+      show: say('show'),
+      refuse: say('refuse'),
+      added: say('added'),
+      hasTarget: () => target,
+      preview: say('preview'),
+    })
+    return { told, add, imports, answer: (scene: ImportedScene) => answer(scene) }
+  }
+
+  it('takes the review away as soon as another file is chosen', async () => {
+    const { told, imports } = importView()
+    const b = slow('b')
+    await imports.choose(file(new TextEncoder().encode('a')))
+    const second = imports.choose(b.chosen)
+    expect(told).toEqual([['clear'], ['show', { text: 'a', review: brought('a') }], ['clear']])
+    b.fail()
+    await second
+    expect(told[3]).toEqual(['refuse', { code: 'sceneFileNotRead', params: {} }])
+  })
+
+  it('adds the text reviewed, and says then shows the name it took', async () => {
+    const scenes = [{ name: 'Calm (2)', effect: 'user:Rain', layers: 0 }]
+    for (const target of [true, false]) {
+      const { told, add, imports, answer } = importView(target)
+      const added = imports.add('the text')
+      expect(add.mock.calls).toEqual([['the text']])
+      // Nothing else is taken in before the answer.
+      await imports.choose(file(new TextEncoder().encode('b')))
+      expect(told).toEqual([])
+      answer({ name: 'Calm (2)', scenes })
+      await added
+      expect(told).toEqual([
+        ['added', scenes, '“Calm (2)” added to Your scenes'],
+        ...(target ? [['preview', 'Calm (2)']] : []),
+      ])
+      await imports.choose(file(new TextEncoder().encode('b')))
+      expect(told[told.length - 1]).toEqual(['show', { text: 'b', review: brought('b') }])
     }
   })
 
@@ -126,7 +210,7 @@ describe("a scene's file", () => {
         name: 'calm',
         renamed: 'calm (2)',
         base: { effect: 'user:Rain', reason: missing },
-        layers: [{ effect: 'shipped:Rain' }, { effect: 'user:Snow' }],
+        layers: [{ effect: 'shipped:Rain' }, { effect: 'user:Snow' }, { effect: 'Old' }],
       },
       (key) => key.replace(/^\w+:/, ''),
     )
@@ -140,6 +224,7 @@ describe("a scene's file", () => {
       },
       { label: 'Layer 1', value: 'Rain' },
       { label: 'Layer 2', value: 'Snow (one of your effects)' },
+      { label: 'Layer 3', value: 'Old' },
     ])
   })
 })

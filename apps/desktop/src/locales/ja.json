@@ -850,6 +850,7 @@
     "sceneUndoOver": "その後ライティングが変わったため、元に戻せるものはありません。",
     "sceneRestoreOver": "その後シーンが変わったため、このシーンは元に戻せません。",
     "sceneFileInvalid": "このファイルは Candeo のシーンではありません。",
+    "sceneFileNotRead": "このファイルを読み取れませんでした: ファイルがまだあることを確認してから、もう一度選択してください。",
     "sceneFileNewer": "このシーンは新しいバージョンの Candeo で作成されています。Candeo を更新してから、もう一度お試しください。",
     "sceneFileTooLarge": "シーンファイルは最大 1 MB です。",
     "sceneFileNotWritten": "ダウンロードフォルダーにファイルを書き込めませんでした。Candeo が書き込めることを確認してから、もう一度お試しください。",

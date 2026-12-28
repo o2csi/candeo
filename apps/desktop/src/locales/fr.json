@@ -850,6 +850,7 @@
     "sceneUndoOver": "L'éclairage a changé depuis : il n'y a plus rien à annuler.",
     "sceneRestoreOver": "Les scènes ont changé depuis : celle-ci ne peut plus être remise.",
     "sceneFileInvalid": "Ce fichier n'est pas une scène Candeo.",
+    "sceneFileNotRead": "Ce fichier n'a pas pu être lu : vérifiez qu'il est toujours là, puis choisissez-le à nouveau.",
     "sceneFileNewer": "Cette scène vient d'un Candeo plus récent : mettez Candeo à jour, puis réessayez.",
     "sceneFileTooLarge": "Un fichier de scène fait 1 Mo au plus.",
     "sceneFileNotWritten": "Le fichier n'a pas pu être écrit dans votre dossier Téléchargements : vérifiez que Candeo peut y écrire, puis réessayez.",
