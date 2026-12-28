@@ -6486,8 +6486,6 @@ mod tests {
         assert!(!settings.rename_effect("Absent", "Ailleurs"));
     }
 
-    /// What a rule shows or draws follows too, and nothing else of it changes,
-    /// a rule that cannot be read included (#481).
     #[test]
     fn renaming_an_effect_reaches_the_scenes_that_can_be_read() {
         let scene = |name: &str, effect: &str, over: &str| {
@@ -6522,6 +6520,8 @@ mod tests {
         );
     }
 
+    /// What a rule shows or draws follows too, and nothing else of it changes,
+    /// a rule that cannot be read included (#481).
     #[test]
     fn renaming_an_effect_reaches_the_rules() {
         let rules = |effect: &str| {
