@@ -1138,11 +1138,16 @@ fn preview(store: &Store, engine: &Engine, name: &str, aim: &Aim) -> CmdResult<S
         base: base.ok(),
         layers: plan.layer_starts(store, &ids)?,
     };
-    let verdict = engine
-        .start_preview_stack(aim.device, aim.target, stack, aim.layout)
-        .map_err(Failure::unexpected)?;
-    if let Err(error) = verdict.base {
+    let start = |stack| {
+        engine
+            .start_preview_stack(aim.device, aim.target, stack, aim.layout)
+            .map_err(Failure::unexpected)
+    };
+    if let Err(error) = start(stack)?.base {
         refused.get_or_insert_with(|| crate::runtime::not_started(&plan.effect, error));
+        // A base that does not load takes its layers with it.
+        let layers = plan.layer_starts(store, &ids)?;
+        start(StackStart { base: None, layers })?;
     }
     let (values, bindings) = plan.base.unwrap_or((scene.values, scene.bindings));
     Ok(ScenePreview {
@@ -1408,7 +1413,11 @@ mod tests {
         }
 
         fn undo(&self, application: u64) -> CmdResult<()> {
-            self.stage(|stage| stage.undo(application)).map(|_| ())
+            self.undone(application).map(|_| ())
+        }
+
+        fn undone(&self, application: u64) -> CmdResult<Undone> {
+            self.stage(|stage| stage.undo(application))
         }
 
         fn offered(&self) -> Option<Undoable> {
@@ -1951,8 +1960,15 @@ mod tests {
     fn a_layer_whose_effect_cannot_be_used_is_named_and_left_out() {
         let bench = Bench::new();
         bench.source("Late", PAINT);
+        let hash = bench.source("Broken", "export default {");
+        let broken = bench
+            .store
+            .compile_effect(&EffectKey::user("Broken"), &hash)
+            .unwrap();
+        assert_eq!(broken.state, EffectState::Broken);
         let layers = json!([
-            { "effect": "user:Gone" }, { "effect": "user:Late" }, { "effect": "user:Other" }
+            { "effect": "user:Gone" }, { "effect": "user:Late" }, { "effect": "user:Broken" },
+            { "effect": "user:Other" }
         ]);
         bench.write_scenes(json!([scene("Calm", "user:Paint", layers)]));
         let aim = whole(deathstalker());
@@ -1963,6 +1979,7 @@ mod tests {
             [
                 Some("sceneEffectMissing"),
                 Some("sceneEffectNotReady"),
+                Some("sceneEffectNotReady"),
                 None
             ]
         );
@@ -1970,6 +1987,7 @@ mod tests {
             shown.layers[0].reason.as_ref().unwrap().params["name"],
             "Gone"
         );
+        assert_eq!(shown.layers[3].missing_keys, 0);
         bench.apply("Calm", &aim).unwrap();
         let specs = specs(&bench.settings(), &aim);
         assert_eq!(specs.len(), 1);
@@ -2005,6 +2023,12 @@ mod tests {
         }
         bench.apply("4", &aim).unwrap_err();
         assert!(bench.preview("4", &aim).refused.is_some());
+        let previewed = bench
+            .engine
+            .preview_status()
+            .expect("its layer still shows");
+        assert_eq!(previewed.layers.len(), 1);
+        assert_eq!(previewed.layers[0].error, None);
         assert_eq!(bench.settings(), before);
         assert!(bench.offered().is_none());
         bench.engine.stop_all();
@@ -2101,6 +2125,18 @@ mod tests {
         })
     }
 
+    fn look(record: Value) -> crate::runtime::composition::Look {
+        of_json::<layers::LookRecord>(record).checked().unwrap()
+    }
+
+    /// The id of region `a`'s one layer.
+    fn only_layer(bench: &Bench, device: DeviceRef) -> String {
+        let settings = bench.settings();
+        let stack = settings.stack_of(device, Some("a"));
+        assert_eq!(stack.len(), 1);
+        stack[0].id.clone()
+    }
+
     fn calm(bench: &Bench) {
         let layers = json!([{ "effect": "user:Other", "values": { "r": 60, "g": 0 }, "mask": { "keys": ["3b"] } }]);
         let mut calm = scene("Calm", "user:Paint", layers);
@@ -2121,6 +2157,14 @@ mod tests {
             bench
         };
         let round_trip = |bench: &Bench, runs: bool| {
+            // Another device's layers, first in the file: they are not taken
+            // for this one's.
+            let others = of_json(json!([{ "id": "l9", "effect": "user:Keys" }]));
+            bench.change(|s| {
+                let own = s.replace_stack(aim.device, None, Vec::new());
+                s.replace_stack(whole(m18()).device, None, others);
+                s.restore_stack(aim.device, None, own);
+            });
             let before = bench.settings();
             let undoable = bench.apply("Calm", &aim).unwrap();
             assert_ne!(
@@ -2128,7 +2172,8 @@ mod tests {
                 kept_there(&before, &aim)
             );
             assert_eq!(bench.offered(), Some(undoable.clone()));
-            bench.undo(undoable.application).unwrap();
+            let undone = bench.undone(undoable.application).unwrap();
+            assert_eq!(undone.nothing, !runs);
             assert_eq!(
                 kept_there(&bench.settings(), &aim),
                 kept_there(&before, &aim)
@@ -2175,6 +2220,22 @@ mod tests {
         }
         bench.undo(undoable.application).unwrap();
         bench.until_red(0, 3);
+        bench.engine.stop_all();
+    }
+
+    /// The base before is there, not compiled: nothing says it is gone.
+    #[test]
+    fn undo_does_not_drop_a_base_it_cannot_start() {
+        let bench = Bench::new();
+        let aim = whole(deathstalker());
+        calm(&bench);
+        bench.source("Late", PAINT);
+        bench.light(&aim, "user:Late", json!({}), json!([]));
+        let undoable = bench.apply("Calm", &aim).unwrap();
+        let applied = bench.settings();
+        assert_eq!(code(bench.undo(undoable.application)), "effectNotCompiled");
+        assert_eq!(bench.settings(), applied);
+        assert_eq!(bench.offered(), Some(undoable));
         bench.engine.stop_all();
     }
 
@@ -2246,6 +2307,25 @@ mod tests {
             }),
             ("a saved mask deleted", true, |b, _| {
                 b.change(|s| s.saved_masks.clear());
+            }),
+            ("a parameter bound live", true, |b, d| {
+                let bound = of_json(json!({ "r": "signal:x" }));
+                b.engine.set_bindings(d, Some("a"), None, bound);
+            }),
+            ("a layer's opacity set live", true, |b, d| {
+                b.engine.set_look(
+                    d,
+                    Some("a"),
+                    &only_layer(b, d),
+                    look(json!({ "opacity": 50 })),
+                );
+            }),
+            ("the same bindings again", false, |b, d| {
+                b.engine.set_bindings(d, Some("a"), None, Bindings::new());
+            }),
+            ("a layer's look again", false, |b, d| {
+                b.engine
+                    .set_look(d, Some("a"), &only_layer(b, d), look(json!({})));
             }),
             ("a new effect", false, |b, _| b.effect("New", PAINT)),
             ("the same value again", false, |b, d| {

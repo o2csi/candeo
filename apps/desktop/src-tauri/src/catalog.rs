@@ -264,6 +264,18 @@ fn files(folder: &Path) -> Vec<(String, Result<String, String>)> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn the_content_of_a_device_is_its_definition_s() {
+        let catalog = current();
+        let (layout, other) = (catalog.layouts[0], catalog.layouts[1]);
+        let used = catalog.definition(layout).unwrap();
+        let expected = (used.file.clone(), used.content.clone());
+        let device = crate::DeviceRef::of(layout);
+        assert_eq!(content_of(device), Some(expected.clone()));
+        assert_ne!(content_of(crate::DeviceRef::of(other)), Some(expected));
+        assert_eq!(content_of(crate::DeviceRef { vid: 1, pid: 1 }), None);
+    }
+
     /// A peripheral: no machine named.
     const RAZER: &str = definition::BUILTIN[0].1;
     /// The m18 R1's zones, on the m18 R1 alone (#328).
