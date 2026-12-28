@@ -3055,7 +3055,8 @@ fn render_loop(
     let (Target::Device(device) | Target::Preview(device)) = target;
     if !runs {
         if let Some(under) = left {
-            settle(&shared, out.as_ref(), &under, &inputs, device);
+            // The loop that left it had taken the device over.
+            settle(&shared, out.as_ref(), true, &under, &inputs, device);
         }
         return;
     }
@@ -3090,14 +3091,6 @@ fn render_loop(
     let mut taken_over = false;
 
     'frames: while !shared.stop.load(Ordering::Acquire) {
-        // A firmware that animates goes on redrawing over every frame until it
-        // is told to stop: the Alienware keyboard needed *Off* in between
-        // otherwise. Before the first frame sent, and not while *Send to the
-        // device* is off: nothing at all is sent then.
-        if !taken_over && shared.to_keyboard.load(Ordering::Relaxed) {
-            out.take_over();
-            taken_over = true;
-        }
         // A load takes up to its budget: what was asked meanwhile is served
         // before the next load, and before a frame.
         loop {
@@ -3160,7 +3153,10 @@ fn render_loop(
             // nothing runs, and the gallery says why (#48).
             if left == 0 {
                 shared.stop.store(true, Ordering::Relaxed);
-                out.turn_off();
+                // Nothing at all is sent while *Send to the device* is off.
+                if shared.to_keyboard.load(Ordering::Relaxed) {
+                    out.turn_off();
+                }
                 turned_off = true;
                 break;
             }
@@ -3254,7 +3250,7 @@ fn render_loop(
                 settling = SETTLING_FRAMES;
                 composed(&over.drawn().collect::<Vec<_>>())
             };
-            emit(&shared, out.as_ref(), &mut frame, &|| {
+            emit(&shared, out.as_ref(), &mut taken_over, &mut frame, &|| {
                 inputs.overlays.clear(device);
             });
         }
@@ -3276,7 +3272,7 @@ fn render_loop(
         return;
     };
     if shared.leaves_nothing.load(Ordering::Relaxed) {
-        settle(&shared, out.as_ref(), &under, &inputs, device);
+        settle(&shared, out.as_ref(), taken_over, &under, &inputs, device);
     } else if shared.to_keyboard.load(Ordering::Relaxed) {
         *shared.left.lock().unwrap() = Some(under);
     }
@@ -3284,12 +3280,25 @@ fn render_loop(
 
 /// Writes `under`, the last frame of a loop without what rules drew over it, on
 /// a device nothing runs on any more: see [`SETTLING_FRAMES`].
-fn settle(shared: &Shared, out: &dyn DeviceOut, under: &[u8], inputs: &Inputs, device: DeviceRef) {
+fn settle(
+    shared: &Shared,
+    out: &dyn DeviceOut,
+    mut taken_over: bool,
+    under: &[u8],
+    inputs: &Inputs,
+    device: DeviceRef,
+) {
     for _ in 0..SETTLING_FRAMES {
         std::thread::sleep(Duration::from_nanos(1_000_000_000 / u64::from(FPS)));
-        emit(shared, out, &mut || under.to_vec(), &|| {
-            inputs.overlays.clear(device);
-        });
+        emit(
+            shared,
+            out,
+            &mut taken_over,
+            &mut || under.to_vec(),
+            &|| {
+                inputs.overlays.clear(device);
+            },
+        );
     }
 }
 
@@ -3638,6 +3647,7 @@ fn name_the_cause(error: String, budget: &Budget, subject: &str, granted: &str) 
 fn emit(
     shared: &Shared,
     out: &dyn DeviceOut,
+    taken_over: &mut bool,
     frame: &mut dyn FnMut() -> Vec<u8>,
     closed: &dyn Fn(),
 ) {
@@ -3647,6 +3657,14 @@ fn emit(
         // reach no keyboard and the interface must be able to say so.
         shared.reaching.store(false, Ordering::Relaxed);
     } else {
+        // A firmware that animates goes on redrawing over every frame until it
+        // is told to stop: the Alienware keyboard needed *Off* in between
+        // otherwise. Here, so that no frame is ever sent before it, and it is
+        // not while *Send to the device* is off.
+        if !*taken_over {
+            out.take_over();
+            *taken_over = true;
+        }
         let mut colours = || {
             let bytes = written.insert(frame());
             let lights = bytes.as_chunks::<3>().0.iter();
@@ -5503,6 +5521,18 @@ mod tests {
         });
         assert!(!engine.runs_regions(R5));
         assert!(region_status(&engine, "keyboard").error.is_some());
+    }
+
+    #[test]
+    fn a_failing_effect_turns_nothing_off_while_its_output_is_off() {
+        let engine = Engine::default();
+        let out = Arc::new(Output::default());
+        let late = "let n = 0; export default { render() { if (++n > 20) throw new Error('no') } }";
+        start_regions(&engine, &out, vec![("lid", Some(effect("late", late)))]);
+        engine.set_to_keyboard(R5, false);
+        wait_for("the loop never stopped", || !status(&engine, R5).running);
+        engine.stop(R5);
+        assert!(!out.turned_off.load(Ordering::Relaxed));
     }
 
     /// A region stopped goes black and the others go on; with none left the
