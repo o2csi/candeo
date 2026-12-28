@@ -9796,7 +9796,7 @@ mod signal_tests {
                 presses: "",
                 clock_ms: 0.0,
                 bound: "",
-                signals: r#"{"tests":"running","build":"failed","deploy":"ok","cpu":1}"#,
+                signals: r#"{"tests":"running","build":"failed","deploy":"ok","cpu":1,"zed":"Waiting"}"#,
                 audio: "",
                 system: "",
             },
@@ -9813,7 +9813,8 @@ mod signal_tests {
             tests[0] > 200 && tests[2] == 0,
             "tests running: amber, {tests:?}"
         );
-        assert_eq!(at(&frame, row[4]), [0, 0, 0], "no fifth signal");
+        assert_eq!(at(&frame, row[4]), [40, 120, 255], "zed waits: blue");
+        assert_eq!(at(&frame, row[5]), [0, 0, 0], "no sixth signal");
 
         // With a prefix, only the names starting with it take a key.
         let frame = render_with(
