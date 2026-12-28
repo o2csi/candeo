@@ -92,7 +92,7 @@
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -591,6 +591,7 @@ struct LayerLoad {
     layout: &'static Layout,
     owns: Vec<u16>,
     look: Look,
+    unreadable: Option<String>,
 }
 
 impl LayerLoad {
@@ -606,6 +607,7 @@ impl LayerLoad {
             layout: masked.layout,
             owns: masked.owns,
             look: layer.look,
+            unreadable: layer.unreadable,
         })
     }
 }
@@ -1097,6 +1099,10 @@ impl Follows {
 struct DeviceLoop {
     thread: Mutex<Option<JoinHandle<()>>>,
     shared: Mutex<Option<Arc<Shared>>>,
+    /// How many times what it draws was changed: a loop started or stopped, a
+    /// base, a layer, a setting — neither a brightness nor what rules draw over
+    /// it. What *Undo* reads to know the lighting is still the one it follows.
+    changes: AtomicU64,
 }
 
 /// What was asked of a stack, for the log once the verdicts are in: its region
@@ -1278,6 +1284,7 @@ impl DeviceLoop {
     /// which one would be worthless with two keyboards plugged in.
     fn stop(&self, target: Target) {
         let mut thread = self.thread.lock().unwrap();
+        self.changed();
         let was_running = self.shared.lock().unwrap().take().inspect(|s| {
             s.leaves_nothing.store(true, Ordering::Relaxed);
             // Released, for the loop that sees it to see the line above.
@@ -1336,8 +1343,27 @@ impl DeviceLoop {
         self.take_over(&mut thread, previous, candidate)
     }
 
+    /// [`Self::commit`], *Send to the device* staying as it was, and how many
+    /// changes there were with this one.
+    fn replace(&self, candidate: Candidate) -> u64 {
+        let mut thread = self.thread.lock().unwrap();
+        let previous = self.end(&mut thread);
+        if let Some(previous) = &previous {
+            let on = previous.to_keyboard.load(Ordering::Relaxed);
+            candidate.shared.to_keyboard.store(on, Ordering::Relaxed);
+        }
+        self.take_over(&mut thread, previous, candidate);
+        // Read under the lock: whatever takes the device next counts after it.
+        self.changes.load(Ordering::Relaxed)
+    }
+
+    fn changed(&self) {
+        self.changes.fetch_add(1, Ordering::Relaxed);
+    }
+
     /// Stops what runs, and waits for its last frame.
     fn end(&self, thread: &mut Option<JoinHandle<()>>) -> Option<Arc<Shared>> {
+        self.changed();
         let previous = self.shared.lock().unwrap().take();
         if let Some(s) = &previous {
             s.stop.store(true, Ordering::Release);
@@ -1420,6 +1446,9 @@ impl DeviceLoop {
         let verdict = answer.recv().map_err(|_| PartError::NotRunning)?;
         let logged = verdict.as_ref().map(|_| ()).map_err(ToString::to_string);
         log_start(Target::Device(device), region, None, &effect, &logged);
+        if verdict.is_ok() {
+            self.changed();
+        }
         verdict
     }
 
@@ -1448,6 +1477,9 @@ impl DeviceLoop {
         };
         let logged = verdict.as_ref().map(|_| ()).map_err(ToString::to_string);
         log_start(Target::Device(device), region, Some(&id), &effect, &logged);
+        if verdict.is_ok() {
+            self.changed();
+        }
         verdict
     }
 
@@ -1462,7 +1494,11 @@ impl DeviceLoop {
             ids,
             verdict,
         })?;
-        answer.recv().map_err(|_| PartError::NotRunning)?
+        let verdict = answer.recv().map_err(|_| PartError::NotRunning)?;
+        if verdict.is_ok() {
+            self.changed();
+        }
+        verdict
     }
 
     /// The base of one target's stack, with `layer` `None`, or that layer,
@@ -1474,6 +1510,7 @@ impl DeviceLoop {
         let Some(shared) = self.current() else {
             return;
         };
+        self.changed();
         let stopped = shared.part(region, layer).and_then(|p| p.effect_id());
         match self.running_target(region) {
             Ok((shared, target)) => {
@@ -1945,8 +1982,29 @@ impl Engine {
         layer: Option<&str>,
         params: String,
     ) {
-        if let Some(p) = self.shared(device).and_then(|s| s.part(region, layer)) {
-            *p.params.lock().unwrap() = params;
+        self.set_part(device, region, layer, |p| {
+            let mut held = p.params.lock().unwrap();
+            let changed = *held != params;
+            *held = params;
+            changed
+        });
+    }
+
+    /// Sets one part of a device's loop, which counts the change when `set`
+    /// says it is one.
+    fn set_part(
+        &self,
+        device: DeviceRef,
+        region: Option<&str>,
+        layer: Option<&str>,
+        set: impl FnOnce(&PartShared) -> bool,
+    ) {
+        let Some(l) = self.existing(device) else {
+            return;
+        };
+        let part = l.current().and_then(|s| s.part(region, layer));
+        if part.is_some_and(|p| set(&p)) {
+            l.changed();
         }
     }
 
@@ -1958,21 +2016,23 @@ impl Engine {
         layer: Option<&str>,
         bindings: Bindings,
     ) {
-        if let Some(p) = self.shared(device).and_then(|s| s.part(region, layer)) {
+        self.set_part(device, region, layer, |p| {
+            let changed = *p.bindings.lock().unwrap() != bindings;
             p.bind(bindings);
-        }
+            changed
+        });
     }
 
     /// How a layer is drawn — its blend, its opacity, what that follows — from
     /// its next frame, its effect going on. A mask changed is another layout
     /// for the effect: that is [`Self::start_layer`].
     pub fn set_look(&self, device: DeviceRef, region: Option<&str>, layer: &str, look: Look) {
-        if let Some(p) = self
-            .shared(device)
-            .and_then(|s| s.part(region, Some(layer)))
-        {
-            *p.look.lock().unwrap() = look;
-        }
+        self.set_part(device, region, Some(layer), |p| {
+            let mut held = p.look.lock().unwrap();
+            let changed = *held != look;
+            *held = look;
+            changed
+        });
     }
 
     /// The sound playing, for Settings to tune and to meter.
@@ -2072,6 +2132,59 @@ impl Engine {
     /// [`Self::prepare`] loaded for it.
     pub fn commit(&self, device: DeviceRef, candidate: Candidate) {
         self.device_loop(device).commit(candidate);
+    }
+
+    /// Loads everything a device is to run — its one stack, or one per region
+    /// of a split device — while what runs there goes on, until
+    /// [`Self::replace`]. Refused, with what runs untouched, when the base
+    /// on `target` does not load; another region's keeps to its region, as at
+    /// any start of the regions.
+    pub fn prepare_stacks(
+        &self,
+        device: DeviceRef,
+        layout: &'static Layout,
+        out: Box<dyn DeviceOut>,
+        target: Option<&'static Region>,
+        stacks: Vec<(Option<&'static Region>, StackStart)>,
+    ) -> Result<Candidate, String> {
+        for (_, stack) in &stacks {
+            stack.check().map_err(|refused| refused.to_string())?;
+        }
+        let at = stacks
+            .iter()
+            .position(|(region, _)| region.map(|r| r.id) == target.map(|r| r.id));
+        let loads = stacks
+            .into_iter()
+            .map(|(region, stack)| StackLoad::of(layout, region, stack))
+            .collect();
+        let candidate = Candidate::load(
+            Target::Device(device),
+            layout,
+            out,
+            self.inputs(),
+            loads,
+            target.map(|_| layout.regions),
+            follows_of(layout, target.is_some()),
+        )?;
+        match at.and_then(|at| candidate.loaded.verdicts.get(at)) {
+            Some(StackVerdict { base: Err(e), .. }) => Err(e.clone()),
+            _ => Ok(candidate),
+        }
+    }
+
+    /// Puts what [`Self::prepare_stacks`] loaded in place of whatever runs on
+    /// the device, *Send to the device* staying as it was. Answers with
+    /// [`Self::changes`] as this leaves it.
+    pub fn replace(&self, device: DeviceRef, candidate: Candidate) -> u64 {
+        self.device_loop(device).replace(candidate)
+    }
+
+    /// How many times what a device's loop draws was changed; the same number
+    /// twice says nothing changed in between. A brightness and what rules draw
+    /// over the device do not count.
+    pub fn changes(&self, device: DeviceRef) -> u64 {
+        self.existing(device)
+            .map_or(0, |l| l.changes.load(Ordering::Relaxed))
     }
 
     /// Starts an effect on a whole device, with no layer: [`Self::start_stack`]
@@ -2710,13 +2823,16 @@ impl Stack {
                 layer.look,
                 &layer.start,
             ));
-            let loaded = Part::load(
-                Arc::clone(&part_shared),
-                layer.layout,
-                Some(layer.owns),
-                &layer.start.js,
-                inputs,
-            );
+            let loaded = match layer.unreadable {
+                Some(e) => Err(e),
+                None => Part::load(
+                    Arc::clone(&part_shared),
+                    layer.layout,
+                    Some(layer.owns),
+                    &layer.start.js,
+                    inputs,
+                ),
+            };
             match loaded {
                 Ok(part) => {
                     stack.layers.push(Slot::running(part));
@@ -2949,10 +3065,6 @@ fn render_loop(
         Target::Preview(_) => None,
     };
 
-    // A firmware that animates goes on redrawing over every frame until it is
-    // told to stop: the Alienware keyboard needed *Off* in between otherwise.
-    out.take_over();
-
     let period = Duration::from_nanos(1_000_000_000 / u64::from(FPS));
     let mut deadline = Instant::now();
     // What the follows read, held by the loop rather than by a part: they
@@ -2975,7 +3087,17 @@ fn render_loop(
     // loop nothing replaces leaves on the device.
     let mut under: Option<Vec<u8>> = None;
 
+    let mut taken_over = false;
+
     'frames: while !shared.stop.load(Ordering::Acquire) {
+        // A firmware that animates goes on redrawing over every frame until it
+        // is told to stop: the Alienware keyboard needed *Off* in between
+        // otherwise. Before the first frame sent, and not while *Send to the
+        // device* is off: nothing at all is sent then.
+        if !taken_over && shared.to_keyboard.load(Ordering::Relaxed) {
+            out.take_over();
+            taken_over = true;
+        }
         // A load takes up to its budget: what was asked meanwhile is served
         // before the next load, and before a frame.
         loop {
@@ -3714,7 +3836,7 @@ pub fn start_effect(
         let key = crate::storage::EffectKey::parse(&id)?;
         crate::storage::store(&app)?.expect_source(&key, &expected)?;
     }
-    let start = effect_start(&app, &id, &params, bindings)?;
+    let start = effect_start(&crate::storage::store(&app)?, &id, &params, bindings)?;
     start_on(&app, device, part, start)?;
     // A gesture always wins over a rule: an effect applied during an
     // interruption ends it, and becomes the one the device goes back to.
@@ -3781,8 +3903,9 @@ pub(crate) fn run_stack(
 ) -> CmdResult<()> {
     let layout = crate::find_layout(device)?;
     let split = crate::is_split(app, device)?;
-    let settings = crate::storage::store(app)?.read_settings()?;
-    let layers = crate::layers::starts(app, &settings, layout, None);
+    let store = crate::storage::store(app)?;
+    let settings = store.read_settings()?;
+    let layers = crate::layers::starts(&store, &settings, layout, None);
     let id = base.as_ref().map(|b| b.effect_id.clone());
     let state = app.state::<AppState>();
     let out = Box::new(state.handle(device));
@@ -3822,15 +3945,16 @@ fn run_region(
         Err(RegionStart::NotRunningRegions) => {}
     }
     let layout = crate::find_layout(device)?;
-    let settings = crate::storage::store(app)?.read_settings()?;
-    let mut starts = saved_region_starts(app, &settings, device, layout);
+    let store = crate::storage::store(app)?;
+    let settings = store.read_settings()?;
+    let mut starts = saved_region_starts(&store, &settings, device, layout);
     let mut this = Some(start);
     for (r, s) in &mut starts {
         if r.id == region.id {
             *s = this.take();
         }
     }
-    let stacks = region_stacks(app, &settings, layout, starts);
+    let stacks = region_stacks(&store, &settings, layout, starts);
     let out = Box::new(state.handle(device));
     let verdict = state
         .engine
@@ -3851,9 +3975,10 @@ fn run_region(
 /// nothing; the log says why, and its record stays, as a device's does.
 pub(crate) fn run_regions(app: &AppHandle, device: DeviceRef) -> CmdResult<()> {
     let layout = crate::find_layout(device)?;
-    let settings = crate::storage::store(app)?.read_settings()?;
-    let starts = saved_region_starts(app, &settings, device, layout);
-    let stacks = region_stacks(app, &settings, layout, starts);
+    let store = crate::storage::store(app)?;
+    let settings = store.read_settings()?;
+    let starts = saved_region_starts(&store, &settings, device, layout);
+    let stacks = region_stacks(&store, &settings, layout, starts);
     let state = app.state::<AppState>();
     let out = Box::new(state.handle(device));
     // Each verdict is in the log already, under the region's name; the
@@ -3863,8 +3988,8 @@ pub(crate) fn run_regions(app: &AppHandle, device: DeviceRef) -> CmdResult<()> {
 }
 
 /// Each region with its base and the layers kept for it.
-fn region_stacks(
-    app: &AppHandle,
+pub(crate) fn region_stacks(
+    store: &crate::storage::Store,
     settings: &crate::storage::Settings,
     layout: &'static Layout,
     starts: Vec<(&'static Region, Option<EffectStart>)>,
@@ -3872,7 +3997,7 @@ fn region_stacks(
     starts
         .into_iter()
         .map(|(region, base)| {
-            let layers = crate::layers::starts(app, settings, layout, Some(region));
+            let layers = crate::layers::starts(store, settings, layout, Some(region));
             (region, StackStart { base, layers })
         })
         .collect()
@@ -3880,8 +4005,8 @@ fn region_stacks(
 
 /// Each region of `layout` with its applied effect on `device`, ready to start
 /// with the settings saved for it there, as the gallery would start it.
-fn saved_region_starts(
-    app: &AppHandle,
+pub(crate) fn saved_region_starts(
+    store: &crate::storage::Store,
     settings: &crate::storage::Settings,
     device: DeviceRef,
     layout: &'static Layout,
@@ -3889,7 +4014,7 @@ fn saved_region_starts(
     let applied = |r: &Region| settings.region_effect(device.vid, device.pid, r.id);
     // Read once, and only when a region has something to start.
     let library = if layout.regions.iter().any(|r| applied(r).is_some()) {
-        crate::storage::store(app).and_then(|s| s.list_effects())
+        store.list_effects()
     } else {
         Ok(Vec::new())
     };
@@ -3900,7 +4025,7 @@ fn saved_region_starts(
             let start = applied(r).and_then(|effect| {
                 let saved = library.as_ref().map_err(Clone::clone).and_then(|library| {
                     saved_start(
-                        app,
+                        store,
                         library,
                         effect,
                         settings.region_effect_params(device.vid, device.pid, r.id, effect),
@@ -3920,12 +4045,12 @@ fn saved_region_starts(
 
 /// An effect from the library, ready to start: its code, its parameters.
 pub(crate) fn effect_start(
-    app: &AppHandle,
+    store: &crate::storage::Store,
     id: &str,
     params: &serde_json::Value,
     bindings: Bindings,
 ) -> CmdResult<EffectStart> {
-    let js = crate::storage::store(app)?.effect_js(&crate::storage::EffectKey::parse(id)?)?;
+    let js = store.effect_js(&crate::storage::EffectKey::parse(id)?)?;
     Ok(EffectStart {
         effect_id: id.to_owned(),
         js,
@@ -3937,7 +4062,7 @@ pub(crate) fn effect_start(
 /// `effect` ready to start with `stored` over its declared defaults, as the
 /// gallery starts it: see [`crate::storage::starting_params`].
 fn saved_start(
-    app: &AppHandle,
+    store: &crate::storage::Store,
     library: &[crate::storage::EffectEntry],
     effect: &str,
     stored: Option<&serde_json::Map<String, serde_json::Value>>,
@@ -3948,7 +4073,8 @@ fn saved_start(
         .find(|e| e.id == effect)
         .ok_or_else(|| Failure::new("effectNotFound").with("name", effect))?;
     let params = crate::storage::starting_params(&entry.manifest, stored);
-    effect_start(app, effect, &serde_json::Value::Object(params), bindings)
+    let params = serde_json::Value::Object(params);
+    effect_start(store, effect, &params, bindings)
 }
 
 /// Loads a rule's `effect` for `device`, with `stored` over its declared
@@ -3985,8 +4111,9 @@ fn stored_start(
     stored: Option<&serde_json::Map<String, serde_json::Value>>,
     bindings: Bindings,
 ) -> CmdResult<EffectStart> {
-    let library = crate::storage::store(app)?.list_effects()?;
-    saved_start(app, &library, effect, stored, bindings)
+    let store = crate::storage::store(app)?;
+    let library = store.list_effects()?;
+    saved_start(&store, &library, effect, stored, bindings)
 }
 
 /// Gives a whole device its applied stack back, whole: the end of a rule's
@@ -4034,10 +4161,11 @@ pub(crate) fn start_saved_region(
             "{device} has no region {region}"
         )));
     };
-    let settings = crate::storage::store(app)?.read_settings()?;
-    let library = crate::storage::store(app)?.list_effects()?;
+    let store = crate::storage::store(app)?;
+    let settings = store.read_settings()?;
+    let library = store.list_effects()?;
     let start = saved_start(
-        app,
+        &store,
         &library,
         effect,
         settings.region_effect_params(device.vid, device.pid, region.id, effect),
@@ -4369,7 +4497,7 @@ pub fn start_preview(
             Scope::Region(region) => (crate::find_layout(d)?, Some(region)),
         },
     };
-    let start = effect_start(&app, &id, &params, bindings)?;
+    let start = effect_start(&crate::storage::store(&app)?, &id, &params, bindings)?;
 
     state
         .engine
@@ -5644,6 +5772,7 @@ mod tests {
                 opacity,
                 follows: None,
             },
+            unreadable: None,
         }
     }
 

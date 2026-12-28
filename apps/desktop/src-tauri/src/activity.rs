@@ -51,6 +51,10 @@ pub enum Change {
     Effect {
         effect: String,
     },
+    /// This scene now runs, named as it was applied.
+    Scene {
+        name: String,
+    },
     /// This effect no longer runs, and nothing took its place.
     Stopped {
         effect: String,
@@ -190,13 +194,15 @@ fn continues(last: &Line, line: &Line) -> bool {
     }
     match (&last.change, &line.change) {
         (Change::Brightness { .. }, Change::Brightness { .. }) => true,
-        (Change::Stopped { .. }, Change::Effect { .. }) => {
+        (Change::Stopped { .. }, Change::Effect { .. } | Change::Scene { .. }) => {
             // Not `<` alone: the clock may be set back between the two.
             (0..REPLACED_WITHIN_MS).contains(&(line.at - last.at))
         }
         (
-            before
-            @ (Change::Effect { .. } | Change::LayerChanged { .. } | Change::LayersReordered),
+            before @ (Change::Effect { .. }
+            | Change::Scene { .. }
+            | Change::LayerChanged { .. }
+            | Change::LayersReordered),
             after,
         ) => before == after,
         _ => false,

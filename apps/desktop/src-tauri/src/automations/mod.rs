@@ -1704,6 +1704,7 @@ pub(crate) mod tests {
                             },
                             mask: layer.mask(),
                             look: spec.look().checked().expect("a look"),
+                            unreadable: None,
                         })
                     },
                     ready: &mut |device, show| {

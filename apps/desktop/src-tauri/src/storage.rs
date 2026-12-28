@@ -59,6 +59,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::time::SystemTime;
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -750,6 +751,11 @@ pub struct Settings {
     /// Named masks, in the order they were saved; absent while there is none.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub saved_masks: Vec<crate::layers::SavedMaskRecord>,
+    /// Named lightings, an effect and its layers, in the order they were
+    /// saved; absent while there is none. **Raw JSON, read one by one**, as
+    /// `rules` are and for the same reason: see [`crate::scenes`].
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub scenes: Vec<serde_json::Value>,
     /// The shipped effects copied into the folder, by name: the hash of the
     /// version copied, or `None` when a file of that name was already there and
     /// was left alone. See [`Store::seed_shipped`].
@@ -833,6 +839,7 @@ impl Default for Settings {
             layers: Vec::new(),
             saved_layers: Vec::new(),
             saved_masks: Vec::new(),
+            scenes: Vec::new(),
             shipped_effects: BTreeMap::new(),
             rules: Vec::new(),
             signals: crate::signals::SignalsConfig::default(),
@@ -1645,6 +1652,7 @@ impl Settings {
             let applied = split.regions.iter().filter_map(|r| r.effect.as_deref());
             applied.chain(split.effect_params.iter().map(|r| r.effect.as_str()))
         });
+        let scenes = self.scene_effects();
         let references: BTreeSet<&str> = self
             .active_effects
             .iter()
@@ -1653,6 +1661,7 @@ impl Settings {
             .chain(regions)
             .chain(self.presets.iter().map(|p| p.effect.as_str()))
             .chain(self.layer_effects())
+            .chain(scenes.iter().map(String::as_str))
             .collect();
         references.into_iter().map(str::to_owned).collect()
     }
@@ -1684,6 +1693,7 @@ impl Settings {
                 effect.clone_from(name);
             }
         }
+        self.rename_scene_effects(renames);
         // Read as [`Self::lights_up`] does: a rule stays as the file has it.
         for rule in &mut self.rules {
             for part in ["show", "layer"] {
@@ -2105,6 +2115,22 @@ impl Store {
             Some(existing) if existing == key.name => Ok(()),
             _ => Err(Failure::new("effectNotFound").with("name", &key.name)),
         }
+    }
+
+    /// What tells a version of each effect's file from another, without reading
+    /// any: its size and when it was written.
+    pub(crate) fn effect_files(&self) -> CmdResult<BTreeMap<EffectKey, (u64, SystemTime)>> {
+        let mut files = BTreeMap::new();
+        for source in Source::ALL {
+            for name in self.names(source)? {
+                let key = EffectKey { source, name };
+                let read = fs::metadata(self.source_path(&key))
+                    .and_then(|m| Ok((m.len(), m.modified()?)))
+                    .map_err(|e| Failure::unexpected(format!("cannot read “{key}”: {e}")))?;
+                files.insert(key, read);
+            }
+        }
+        Ok(files)
     }
 
     fn read_cache(&self, key: &EffectKey) -> Option<CacheRecord> {
@@ -3456,6 +3482,7 @@ pub fn rename_effect(
     if settings.rename_effect(&from, &target) {
         store.write_settings(&settings)?;
     }
+    crate::scenes::effect_renamed(&app);
     Ok(target)
 }
 
@@ -5627,6 +5654,10 @@ mod tests {
                 { "id": "k2", "name": "Lid logo", "vid": 6268, "pid": 1360, "lights": [3, 7] }
             ]))
             .unwrap(),
+            scenes: vec![serde_json::json!({
+                "name": "Calm", "vid": 5426, "pid": 658, "effect": "shipped:Rain",
+                "values": { "speed": 2 }
+            })],
             shipped_effects: BTreeMap::from([
                 ("Breathing".to_owned(), Some("abc".to_owned())),
                 ("Sweep".to_owned(), None),
@@ -6454,6 +6485,40 @@ mod tests {
 
     /// What a rule shows or draws follows too, and nothing else of it changes,
     /// a rule that cannot be read included (#481).
+    #[test]
+    fn renaming_an_effect_reaches_the_scenes_that_can_be_read() {
+        let scene = |name: &str, effect: &str, over: &str| {
+            serde_json::json!({
+                "name": name, "vid": 1, "pid": 2, "effect": effect,
+                "layers": [{ "effect": over }, { "effect": "user:Rain" }]
+            })
+        };
+        let mut broken = scene("Broken", "user:Wave", "user:Wave");
+        broken["values"] = serde_json::json!(3);
+        let mut settings = Settings {
+            scenes: vec![
+                scene("Calm", "user:Wave", "user:Swirl"),
+                broken.clone(),
+                // Hidden by the first one.
+                scene("calm", "user:Glow", "user:Wave"),
+            ],
+            ..Settings::default()
+        };
+        assert_eq!(
+            settings.effect_references(),
+            ["user:Glow", "user:Rain", "user:Swirl", "user:Wave"]
+        );
+        settings.rename_effect("user:Wave", "user:Tide");
+        assert_eq!(
+            settings.scenes,
+            vec![
+                scene("Calm", "user:Tide", "user:Swirl"),
+                broken,
+                scene("calm", "user:Glow", "user:Tide"),
+            ]
+        );
+    }
+
     #[test]
     fn renaming_an_effect_reaches_the_rules() {
         let rules = |effect: &str| {
