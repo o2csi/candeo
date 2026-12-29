@@ -79,6 +79,11 @@ impl<'de> Deserialize<'de> for Once {
             fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Once, A::Error> {
                 let mut object = Map::new();
                 while let Some((key, Once(value))) = map.next_entry::<String, Once>()? {
+                    // Read back from `settings.json`, it would not be a key, and
+                    // nothing there could be read any more.
+                    if key.starts_with("$serde_json::private::") {
+                        return Err(A::Error::custom("a key this version keeps for itself"));
+                    }
                     if object.insert(key, value).is_some() {
                         return Err(A::Error::custom("a key written twice"));
                     }

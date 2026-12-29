@@ -2918,6 +2918,10 @@ mod tests {
         let third = std::fs::read_to_string(bench.downloads().join(numbered(3))).unwrap();
         let third: Value = serde_json::from_str(&third).unwrap();
         assert_eq!(third["scene"]["name"], waves);
+        assert_eq!(
+            bench.settings().scenes,
+            [scene(&waves, "user:Paint", json!([]))]
+        );
         for there in [&cut, &numbered(2)] {
             let kept = std::fs::read_to_string(bench.downloads().join(there)).unwrap();
             assert_eq!(&kept, there);
@@ -2939,6 +2943,7 @@ mod tests {
         let nowhere = bench.folder.path().join("nowhere");
         let refused = files::write_new(&nowhere, "Calm", "text", |_, _| Ok(()));
         assert_eq!(code(refused), "sceneFileNotWritten");
+        assert!(!nowhere.exists());
     }
 
     #[test]
@@ -2957,6 +2962,9 @@ mod tests {
         let late = bench.stage(|s| s.restore(gone.deletion));
         assert_eq!(code(late), "sceneRestoreOver");
     }
+
+    /// What the reader of `settings.json` takes for something else than a key.
+    const RAW: &str = "$serde_json::private::RawValue";
 
     #[test]
     fn a_file_that_is_not_a_scene_is_refused() {
@@ -3030,6 +3038,11 @@ mod tests {
             with(layer, "values", json!({ "deep": { "a": {} } })),
             with("/scene/values", "tint", Value::Null),
             with(layer, "values", json!({ "tint": null })),
+            with(layer, "values", json!({ "list": [1] })),
+            // Read back from `settings.json`, it would not be a key.
+            with("/scene", "values", json!({ RAW: true })),
+            with("/scene", "bindings", json!({ RAW: "signal:a" })),
+            with(layer, "values", json!({ RAW: true })),
             // Of a newer version, if they could be read.
             twice("\"version\":1", "\"version\":2").replace("\"version\":1", "\"version\":2"),
             with("", "version", 2.into()).replace(
@@ -3053,6 +3066,11 @@ mod tests {
             twice("\"g\":\"signal:status\"", "\"g\":\"signal:a\""),
             twice("\"g\":\"signal:cpu\"", "\"g\":\"signal:a\""),
             twice("\"r\":9", "\"r\":1"),
+            whole_file.to_string().replacen(
+                "\"effect\":\"user:Other\"",
+                "\"effect\":\"user:A\",\"effect\":\"user:Other\"",
+                1,
+            ),
             twice("\"b\":3", "\"b\":1"),
             twice("\"floor\":35", "\"floor\":1"),
             twice("\"scene\":{", "\"scene\":null").replace("\"scene\":{,", ""),
@@ -3068,6 +3086,7 @@ mod tests {
             with("", "version", 2.into()),
             with("", "version", u64::MAX.into()),
             json!({ "candeo": "scene", "version": 2, "made": "later", "scene": {} }).to_string(),
+            r#"{"candeo":"scene","version":2,"a":1,"a":2}"#.to_owned(),
         ] {
             assert_eq!(code(bench.import(&newer)), "sceneFileNewer");
         }
@@ -3088,18 +3107,31 @@ mod tests {
 
         let none = json!({ "name": "None", "vid": 1, "pid": 2, "effect": "user:Paint",
             "values": {}, "layers": [] });
+        let nulls = json!({ "name": "None", "vid": 1, "pid": 2, "effect": "user:Paint",
+            "bindings": null, "layers": null });
+        assert_eq!(
+            files::review(&bench.store, &in_file(&nulls)).unwrap().name,
+            "None"
+        );
         bench.import(&in_file(&none)).unwrap();
         let mut plain = none.clone();
         plain.as_object_mut().unwrap().remove("layers");
         assert_eq!(bench.settings().scenes[2], plain);
         let masked = json!({ "name": "Masked", "vid": 1, "pid": 2, "effect": "user:Paint",
             "values": {}, "layers": [{ "effect": "user:Paint",
+                "values": null, "bindings": {}, "follows": null,
                 "mask": { "group": "wasd", "keys": [], "lights": [] } }] });
         bench.import(&in_file(&masked)).unwrap();
         assert_eq!(
             bench.settings().scenes[3]["layers"][0]["mask"],
             json!({ "group": "wasd" })
         );
+        for mask in [
+            json!({ "group": null, "keys": ["11"], "lights": null, "region": null }),
+            json!({ "group": "wasd", "keys": null }),
+        ] {
+            files::review(&bench.store, &with(layer, "mask", mask)).unwrap();
+        }
 
         // As many layers as a target can have.
         let most = vec![json!({ "effect": "user:Paint" }); MAX_LAYERS];
@@ -3153,7 +3185,7 @@ mod tests {
         let gone = bench.stage(|s| s.delete("Kept")).unwrap();
         let held = bench.read_only();
         let brought = in_file(&scene("Calm", "user:Paint", json!([])));
-        bench.import(&brought).unwrap_err();
+        assert_ne!(code(bench.import(&brought)), "sceneFileInvalid");
         assert!(bench.settings().scenes.is_empty());
         drop(held);
         bench.stage(|s| s.restore(gone.deletion)).unwrap();

@@ -150,7 +150,7 @@ describe("a scene's file", () => {
   })
 
   /** The view, reduced to what it is told, in order. */
-  function importView(target = true) {
+  function importView(target = true, review = async (text: string) => brought(text)) {
     const there = { target }
     const told: unknown[] = []
     const say =
@@ -160,7 +160,7 @@ describe("a scene's file", () => {
     let answer = (_: ImportedScene) => {}
     const add = vi.fn((_: string) => new Promise<ImportedScene>((resolve) => (answer = resolve)))
     const imports = sceneImports({
-      review: async (text) => brought(text),
+      review,
       add,
       clear: say('clear'),
       show: say('show'),
@@ -204,14 +204,47 @@ describe("a scene's file", () => {
   })
 
   it('shows the last one chosen alone, whichever is read last', async () => {
-    const { told, imports } = importView()
-    const [a, b] = [slow('a'), slow('b')]
-    const [first, second] = [imports.choose(a.chosen), imports.choose(b.chosen)]
-    b.end()
-    await second
-    a.end()
-    await first
-    expect(told).toEqual([['clear'], ['clear'], ['show', { text: 'b', review: brought('b') }]])
+    const both = [['clear'], ['clear']]
+    const shown = ['show', { text: 'b', review: brought('b') }]
+    for (const readable of [true, false]) {
+      for (const firstEndsFirst of [true, false]) {
+        const { told, imports } = importView()
+        const [a, b] = [slow('a'), slow('b')]
+        const [first, second] = [imports.choose(a.chosen), imports.choose(b.chosen)]
+        const endFirst = () => (readable ? a.end() : a.fail())
+        if (firstEndsFirst) {
+          endFirst()
+          await first
+          expect(told).toEqual(both)
+        }
+        b.end()
+        await second
+        if (!firstEndsFirst) endFirst()
+        await first
+        expect(told).toEqual([...both, shown])
+      }
+    }
+  })
+
+  it('shows the last one chosen alone, whichever is answered last', async () => {
+    for (const refused of [true, false]) {
+      let end = () => {}
+      const { told, imports } = importView(true, (text) =>
+        text === 'a'
+          ? new Promise((resolve, reject) => {
+              end = () => (refused ? reject(new Error(text)) : resolve(brought(text)))
+            })
+          : Promise.resolve(brought(text)),
+      )
+      const under = file(new TextEncoder().encode('a'))
+      const first = imports.choose(under)
+      const before = end
+      await vi.waitFor(() => expect(end).not.toBe(before))
+      await imports.choose(file(new TextEncoder().encode('b')))
+      end()
+      await first
+      expect(told).toEqual([['clear'], ['clear'], ['show', { text: 'b', review: brought('b') }]])
+    }
   })
 
   it('previews nothing when the device left before the answer', async () => {
@@ -234,7 +267,7 @@ describe("a scene's file", () => {
         name: 'calm',
         renamed: 'calm (2)',
         base: { effect: 'user:Rain', reason: missing },
-        layers: [{ effect: 'shipped:Rain' }, { effect: 'user:Snow', reason: missing }, { effect: 'Old' }],
+        layers: [{ effect: 'shipped:Rain' }, { effect: 'user:Snow', reason: { ...missing, params: { name: 'Snow' } } }, { effect: 'Old' }],
       },
       (key) => key.replace(/^\w+:/, ''),
     )
@@ -250,7 +283,7 @@ describe("a scene's file", () => {
       {
         label: 'Layer 2',
         value: 'Snow (one of your effects)',
-        note: 'The effect “Rain” is no longer in the library.',
+        note: 'The effect “Snow” is no longer in the library.',
         left: true,
       },
       { label: 'Layer 3', value: 'Old' },
