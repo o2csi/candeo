@@ -95,9 +95,9 @@ describe('duration', () => {
 })
 
 describe('new rules', () => {
-  it('start switched off, on the given device, every hour for ten seconds', () => {
+  it('start switched on, on the given device, every hour for ten seconds', () => {
     const rule = blankRule(KEYBOARD, 'shipped:Clock')
-    expect(rule.enabled).toBe(false)
+    expect(rule.enabled).toBe(true)
     expect(rule.devices).toEqual([KEYBOARD])
     expect(rule.when).toEqual({ kind: 'cron', expr: '0 * * * *' })
     expect(rule.for).toEqual({ seconds: 10 })
@@ -278,7 +278,7 @@ describe('editable', () => {
 
 describe('switchedOn', () => {
   it('follows the switch, except for a game rule, on while its game is connected', () => {
-    const off = blankRule(KEYBOARD, 'shipped:Clock')
+    const off = { ...blankRule(KEYBOARD, 'shipped:Clock'), enabled: false }
     expect(switchedOn(off)).toBe(false)
     expect(switchedOn({ ...off, enabled: true })).toBe(true)
     expect(switchedOn({ ...off, game: 'cs2' })).toBe(true)
