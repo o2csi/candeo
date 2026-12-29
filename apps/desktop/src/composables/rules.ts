@@ -335,14 +335,14 @@ export function newId(): string {
 }
 
 /**
- * A rule to adjust: every hour for ten seconds, switched off, so that nothing
- * interrupts a keyboard before someone has read the sentence.
+ * A rule to adjust: every hour for ten seconds. Switched on: *Try* plays a rule
+ * switched off too, so one left off looked ready and never answered its signal.
  */
 export function blankRule(device: DeviceRef | null, effect: string): Rule {
   return {
     id: newId(),
     name: '',
-    enabled: false,
+    enabled: true,
     devices: device ? [device] : [],
     when: { kind: 'cron', expr: '0 * * * *' },
     show: { effect, params: {} },

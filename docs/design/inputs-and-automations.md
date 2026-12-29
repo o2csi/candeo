@@ -644,6 +644,8 @@ engine:
     / *over my lighting* / *for* — each opening a small picker, or an advanced cron field (§3.2); the durations take presets
     and any number of seconds. The effect picker is the gallery's list; its
     settings form is the gallery's.
+  - A new rule is switched on. *Try* plays a rule switched off too, so one that
+    starts off looks ready and never answers its trigger.
   - A switch per rule, the order changed by dragging, and a **Try** button that
     triggers a rule once, now.
   - Empty state: examples to start from (hourly clock, night off, and a doorbell

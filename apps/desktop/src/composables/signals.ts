@@ -64,6 +64,32 @@ export function ticking(ticked: readonly string[], name: string, on: boolean): s
   return on ? [...others, name] : others
 }
 
+/** A name the field of a signal offers, with its value when one is held. */
+export interface NameSuggestion {
+  name: string
+  value?: string
+}
+
+/** The signals held, as the field of a signal's name offers them. */
+export function heldNames(held: readonly HeldSignal[]): NameSuggestion[] {
+  return held.map((s) => ({ name: s.name, value: signalText(s.value) }))
+}
+
+/** The names that hold what was typed, wherever it is in them; all of them for nothing typed. */
+export function suggestedNames(
+  names: readonly NameSuggestion[],
+  typed: string,
+): NameSuggestion[] {
+  const wanted = typed.trim().toLowerCase()
+  return names.filter((s) => s.name.toLowerCase().includes(wanted))
+}
+
+/** Where an arrow leads in a list of `count`, from `at`, or from none when it is -1. */
+export function step(at: number, count: number, key: 'ArrowDown' | 'ArrowUp'): number {
+  if (key === 'ArrowDown') return (at + 1) % count
+  return at <= 0 ? count - 1 : at - 1
+}
+
 /** The signals still held at `now`: Rust drops the expired ones within a second. */
 export function alive(held: readonly HeldSignal[], now: number): HeldSignal[] {
   return held.filter((s) => s.expires === null || s.expires > now)

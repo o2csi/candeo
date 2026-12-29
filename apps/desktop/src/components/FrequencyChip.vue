@@ -29,8 +29,9 @@ import {
   validSignalName,
   type Frequency,
 } from '../composables/rules'
-import { signalText } from '../composables/signals'
+import { heldNames } from '../composables/signals'
 import { t } from '../i18n'
+import SignalNameField from './SignalNameField.vue'
 
 const props = defineProps<{
   frequency: Frequency
@@ -240,23 +241,17 @@ function signalTyped(): void {
 
       <div class="section">
         <span class="custom">{{ t('automations.signalField') }}</span>
-        <label :for="`${uid}-signal`" class="custom">
-          {{ t('automations.signalName') }}
-          <input
+        <!-- Beside its label, not in it: a click in the list would go to the field. -->
+        <div class="custom">
+          <label :for="`${uid}-signal`">{{ t('automations.signalName') }}</label>
+          <SignalNameField
             :id="`${uid}-signal`"
             v-model="draftName"
-            class="mono"
-            type="text"
-            spellcheck="false"
-            autocomplete="off"
-            :list="`${uid}-held`"
-            @change="signalTyped"
+            class="name"
+            :names="heldNames(signals)"
+            @commit="signalTyped"
           />
-        </label>
-        <!-- Each name held now, with its value beside it. -->
-        <datalist :id="`${uid}-held`">
-          <option v-for="s in signals" :key="s.name" :value="s.name" :label="signalText(s.value)" />
-        </datalist>
+        </div>
         <label :for="`${uid}-equals`" class="custom">
           {{ t('automations.signalValue') }}
           <input
@@ -439,7 +434,8 @@ input[type='number'] {
   width: 5em;
 }
 
-input[type='text'] {
+input[type='text'],
+.name {
   width: 14em;
 }
 
