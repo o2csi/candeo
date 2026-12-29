@@ -37,8 +37,10 @@ replaced by its fingerprint the next time Candeo saves them.
 typing — and then only as key positions and times, in memory, for the effect
 being drawn — and while a rule set to last *until one of its keys is pressed*
 is showing: each press is then compared with the keys the rule lights, and not
-kept. Only which keys are held down stays in memory meanwhile, so that a held
-key counts once. Nothing is written to the log or to disk, and nothing leaves
+kept. What stays in memory meanwhile is which keys are held down, so that a held
+key counts once, and, for each keyboard typed on, its model and the number
+Windows gives it until it is unplugged, since only a press on the rule's models
+of keyboard counts. Nothing is written to the log or to disk, and nothing leaves
 the computer.
 
 **Which application is in front is not read**, except while a rule that waits for

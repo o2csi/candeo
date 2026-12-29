@@ -2296,6 +2296,22 @@ pub(crate) mod tests {
         desk.hold("a", desk.now);
         desk.tick();
         desk.shown();
+        // Edited, still there: no new second, and the keys are the new ones.
+        std::thread::sleep(Duration::from_millis(500));
+        let escape = serde_json::json!({
+            "layer": { "effect": "paints", "mask": { "keys": ["01"] } }
+        });
+        let edited = std::mem::replace(&mut desk.rules[0], on_both(waiting("a", escape), SECOND));
+        desk.tick();
+        desk.shown();
+        assert!(!desk.press_after(KEYBOARD, ESCAPE, Duration::from_millis(100)));
+        let enough = Duration::from_millis(600);
+        assert!(!desk.press_after(KEYBOARD, W, enough));
+        assert!(desk.press_after(KEYBOARD, ESCAPE, enough));
+        desk.rules[0] = edited;
+        desk.hold("a", desk.now);
+        desk.tick();
+        desk.shown();
         // Hidden, then back.
         desk.rules.insert(0, showing("b"));
         desk.hold("b", desk.now);
@@ -2536,12 +2552,16 @@ pub(crate) mod tests {
         desk.layout = boards;
         over(&mut desk);
 
-        // The keys come back before the seconds are over.
+        // The keys come back before the seconds are over. What comes next waits.
         let mut desk = Desk::new(vec![until_pressed("a")]);
         desk.keys = false;
         desk.tick();
         desk.keys = true;
         over(&mut desk);
+        desk.hold("a", desk.now);
+        desk.tick();
+        desk.later(20);
+        assert_eq!(desk.listed(), ["a"]);
 
         let whole = serde_json::json!({ "layer": { "effect": "paints" } });
         let mut desk = Desk::new(vec![Rule {
@@ -2666,7 +2686,8 @@ pub(crate) mod tests {
         desk.shown();
         assert!(desk.presses.wanted());
 
-        // Its device gone, without a decision: the settings cannot be read.
+        // Its device gone, without a decision, as when the settings cannot be
+        // read.
         desk.automations.leave_keys(&desk.engine);
         assert!(desk.presses.wanted(), "still shown");
         desk.engine.overlays().took(KEYBOARD, 1, &[]);

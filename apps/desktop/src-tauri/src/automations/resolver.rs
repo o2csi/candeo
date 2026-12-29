@@ -791,7 +791,13 @@ mod tests {
         ));
         let written = serde_json::to_value(absent.unwrap()).unwrap();
         assert_eq!(written["for"], serde_json::json!({ "seconds": 10 }));
-        for unreadable in [serde_json::Value::Null, "yes".into(), 1.into()] {
+        for unreadable in [
+            serde_json::Value::Null,
+            "yes".into(),
+            1.into(),
+            serde_json::json!({}),
+            serde_json::json!([]),
+        ] {
             let raw = raw(cron.clone(), "layer", until(unreadable.clone()));
             assert!(read(raw).is_err(), "{unreadable}");
         }

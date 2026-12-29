@@ -199,7 +199,8 @@ impl Table {
         let overlays: Vec<_> = overlays
             .iter()
             .map(|o| {
-                let there = before.iter().find(|(b, _)| Arc::ptr_eq(b, o));
+                // By its rule: with another colour, someone still sees it.
+                let there = before.iter().find(|(b, _)| b.load.id == o.load.id);
                 (Arc::clone(o), there.map_or(now, |(_, since)| *since))
             })
             .collect();
