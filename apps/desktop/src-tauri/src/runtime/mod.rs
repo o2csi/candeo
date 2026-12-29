@@ -9796,7 +9796,7 @@ mod signal_tests {
                 presses: "",
                 clock_ms: 0.0,
                 bound: "",
-                signals: r#"{"tests":"running","build":"failed","deploy":"ok","cpu":1}"#,
+                signals: r#"{"tests":"running","build":"failed","deploy":"ok","cpu":1,"zed":"Waiting"}"#,
                 audio: "",
                 system: "",
             },
@@ -9813,7 +9813,8 @@ mod signal_tests {
             tests[0] > 200 && tests[2] == 0,
             "tests running: amber, {tests:?}"
         );
-        assert_eq!(at(&frame, row[4]), [0, 0, 0], "no fifth signal");
+        assert_eq!(at(&frame, row[4]), [40, 120, 255], "zed waits: blue");
+        assert_eq!(at(&frame, row[5]), [0, 0, 0], "no sixth signal");
 
         // With a prefix, only the names starting with it take a key.
         let frame = render_with(
@@ -9835,6 +9836,32 @@ mod signal_tests {
         assert_eq!(at(&frame, row[0]), [235, 24, 24], "ci.build failed: red");
         assert_eq!(at(&frame, row[1]), [32, 200, 64], "ci.tests ok: green");
         assert_eq!(at(&frame, row[2]), [0, 0, 0], "build is not under ci.");
+
+        // Blue does not pulse, unlike amber: at the bottom of the beat.
+        for (params, blue) in [
+            ("{}", [40, 120, 255]),
+            (r#"{"waits":{"r":1,"g":2,"b":3}}"#, [1, 2, 3]),
+        ] {
+            let frame = render_with(
+                &ctx,
+                0.75,
+                0,
+                &FrameInputs {
+                    params,
+                    presses: "",
+                    clock_ms: 0.0,
+                    bound: "",
+                    signals: r#"{"a":" waiting ","b":"awaiting","c":"running"}"#,
+                    audio: "",
+                    system: "",
+                },
+                layout.led_count(),
+            )
+            .expect("render");
+            assert_eq!(at(&frame, row[0]), blue);
+            assert_eq!(at(&frame, row[1]), [150, 150, 165], "another word: gray");
+            assert_eq!(at(&frame, row[2]), [26, 15, 0], "amber is low");
+        }
     }
 
     /// A frame of a shipped effect with this analysis of the sound playing.
