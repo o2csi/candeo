@@ -153,7 +153,9 @@ An effect declaring `inputs: ['signals']` receives every value held, by name, in
 senders using those exact names; binding a setting, above, works with any effect.
 
 *Status row*, shipped with Candeo, is one: a key of the top row per signal, by
-name, only those starting with its *prefix* setting when it has one. Another, to copy into your effects folder as `Meters.ts` — each number
+name, only those starting with its *prefix* setting when it has one. It reads
+`ok`, `running`, `waiting` or `failed` and words like them as green, amber, blue
+and red, and a number as a level. Another, to copy into your effects folder as `Meters.ts` — each number
 received drawn as a bar, one row per signal:
 
 ```ts
