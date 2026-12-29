@@ -2100,6 +2100,27 @@ pub(super) mod tests {
                 crate::automations::resolver::parse(std::slice::from_ref(&rule)).remove(0);
             assert_eq!(checked.is_ok(), accepted, "{branches}: {checked:?}");
         }
+
+        // How long is described too; where it can be so is for the check alone.
+        for (until, described) in [
+            (serde_json::json!(true), true),
+            (serde_json::json!("key"), false),
+        ] {
+            let rule = serde_json::json!({
+                "id": "x", "enabled": true, "devices": [KEYBOARD], "layer": effect,
+                "when": { "kind": "idle", "minutes": 10 },
+                "for": { "seconds": 10, "untilPressed": until }
+            });
+            assert_eq!(
+                schema.is_valid(&serde_json::json!({ "rule": rule })),
+                described
+            );
+            assert!(crate::automations::resolver::parse(&[rule])
+                .remove(0)
+                .is_err());
+        }
+        let written = serde_json::to_string(&check.input_schema).unwrap();
+        assert!(written.contains("untilPressed"), "{written}");
     }
 
     /// Both revisions reach the same tools over the same stream, and each tool

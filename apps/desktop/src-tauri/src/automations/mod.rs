@@ -37,11 +37,12 @@
 //! the lock and acts after releasing it.
 
 pub mod resolver;
+mod waits;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use candeo_device::Layout;
 use chrono::{DateTime, TimeZone};
@@ -51,10 +52,12 @@ use tauri::{AppHandle, Manager};
 use crate::activity::{self, Cause, Part};
 use crate::runtime::composition::LayerStart;
 use crate::runtime::overlays::{Overlay, MAX_OVERLAYS};
+use crate::runtime::presses::{Listening, Press};
 use crate::runtime::{Candidate, DeviceEngineStatus, Engine, EngineStatus};
 use crate::signals::store::Held;
 use crate::{AppState, CmdResult, DeviceRef, Failure};
 use resolver::{Context, Occurrence, Rule, RuleLayer, Show, What};
+use waits::{Look, Mark, Waits};
 
 /// How late an occurrence may start after the last one ended and still continue
 /// its run: one tick and a half. The scheduler wakes every second, and a tick
@@ -104,6 +107,10 @@ pub struct Automations {
     tables: Mutex<Tables>,
     /// Wakes the scheduler before its next second. `None` until it started.
     wake: Mutex<Option<Sender<()>>>,
+    /// Key presses, read while a layer they may end is shown. Only the scheduler
+    /// changes it, and never under the tables' lock: the capture may be waiting
+    /// for it to tell of a last press.
+    keys: Mutex<Option<Listening>>,
 }
 
 #[derive(Default)]
@@ -135,6 +142,10 @@ struct Tables {
     told: Told,
     /// The layers drawn, as the list of changes last said it, by device and rule.
     noted: BTreeMap<(DeviceRef, String), Noted>,
+    /// The rules that last until a press.
+    waits: Waits,
+    /// Since when key presses are read for them.
+    reading: Option<Instant>,
 }
 
 /// A rule's layer in the list of changes: what says it again once it goes, its
@@ -246,6 +257,8 @@ struct Moment<'a, Tz: TimeZone> {
     paused: bool,
     idle: Option<i64>,
     signals: &'a BTreeMap<String, Held>,
+    /// Whether key presses can be read on this system.
+    keys: bool,
 }
 
 /// What came of a tick.
@@ -291,6 +304,9 @@ pub(crate) fn start(app: &AppHandle) {
         tracing::error!("automations not managed, no rule will apply");
         return;
     };
+    if let Some(state) = app.try_state::<AppState>() {
+        state.engine.overlays().tell(sender.clone());
+    }
     *automations.wake.lock().unwrap() = Some(sender);
 
     let app = app.clone();
@@ -344,6 +360,7 @@ fn tick(app: &AppHandle) {
         Ok(read) => read,
         Err(e) => {
             tracing::debug!("automations skip a second, settings not read: {e}");
+            automations.leave_keys(&state.engine);
             return;
         }
     };
@@ -354,6 +371,7 @@ fn tick(app: &AppHandle) {
         paused,
         idle: crate::idle::idle_ms(),
         signals: &signals,
+        keys: crate::runtime::presses::keys_available(),
     };
     let mut hands = Hands {
         layout: &|device| crate::find_layout(device).ok(),
@@ -378,6 +396,13 @@ fn tick(app: &AppHandle) {
         &state.open_devices(),
         &mut hands,
     );
+    automations.follow_keys(&state.engine, || {
+        let app = app.clone();
+        state
+            .engine
+            .presses()
+            .listen(move |press| pressed(&app, press))
+    });
     if ticked.late {
         wake(app);
     }
@@ -387,7 +412,76 @@ fn tick(app: &AppHandle) {
     }
 }
 
+/// A key went down while a rule waits for one. On the capture's thread: nothing
+/// is read from the disk, and the scheduler wakes only if a layer ended.
+fn pressed(app: &AppHandle, press: Press) {
+    // First: what is received from here on came after the press.
+    let mark = Mark::now(chrono::Local::now().timestamp_millis());
+    let (Some(automations), Some(state)) =
+        (app.try_state::<Automations>(), app.try_state::<AppState>())
+    else {
+        return;
+    };
+    if automations.pressed(&state.engine, press, mark) {
+        wake(app);
+    }
+}
+
 impl Automations {
+    /// Reads key presses while a layer they may end is shown, and no longer.
+    fn follow_keys(&self, engine: &Engine, listen: impl FnOnce() -> Listening) {
+        self.leave_keys(engine);
+        let mut keys = self.keys.lock().unwrap();
+        if keys.is_none() && self.waits_for_a_key(engine) {
+            *keys = Some(listen());
+            self.tables.lock().unwrap().reading = Some(Instant::now());
+        }
+    }
+
+    /// Stops reading them once no such layer is shown, which needs no settings.
+    fn leave_keys(&self, engine: &Engine) {
+        let mut keys = self.keys.lock().unwrap();
+        if keys.is_some() && !self.waits_for_a_key(engine) {
+            self.tables.lock().unwrap().reading = None;
+            *keys = None;
+        }
+    }
+
+    fn waits_for_a_key(&self, engine: &Engine) -> bool {
+        let tables = self.tables.lock().unwrap();
+        engine.overlays().waits_for_a_key(tables.waits.armed())
+    }
+
+    /// Ends the layers waiting for `press`, with all that came up to `mark`;
+    /// whether there was one.
+    fn pressed(&self, engine: &Engine, press: Press, mark: Mark) -> bool {
+        let Some((vid, pid)) = press.device else {
+            return false;
+        };
+        let mut tables = self.tables.lock().unwrap();
+        let Some(reading) = tables.reading else {
+            return false;
+        };
+        let device = DeviceRef { vid, pid };
+        let table = engine.overlays();
+        let mut ended = table.pressed(device, press.scancode, press.at, reading);
+        ended.retain(|rule| tables.waits.armed().contains(rule));
+        for rule in &ended {
+            tables.waits.end(rule, mark);
+            if tables
+                .tried
+                .get(rule)
+                .is_some_and(|&at| mark.covers_try(at))
+            {
+                tables.tried.remove(rule);
+            }
+        }
+        if !ended.is_empty() {
+            table.end(&ended);
+        }
+        !ended.is_empty()
+    }
+
     /// What [`tick`] does, given what it read.
     fn tick<Tz: TimeZone>(
         &self,
@@ -565,9 +659,11 @@ impl Automations {
         engine: &Engine,
         device: DeviceRef,
         under_way: Vec<Occurrence>,
+        mark: Mark,
     ) -> Vec<String> {
         let drawn = {
             let mut tables = self.tables.lock().unwrap();
+            tables.waits.resume(device, mark);
             // Those listed too: `under_way` is empty when the rules could not
             // be read.
             let listed = tables.current(engine, device);
@@ -658,7 +754,9 @@ fn choose(
     let mut counted = HashSet::new();
     for occurrence in under_way {
         let key = Run::of(device, &occurrence);
-        if let Some(until) = dismissed.get_mut(&key) {
+        // One that waits for a press has its own mark of what *Resume* ended: its
+        // next occurrence is another one, however soon.
+        if let Some(until) = dismissed.get_mut(&key).filter(|_| !occurrence.waits) {
             if continues(occurrence.since, *until) {
                 *until = (*until).max(occurrence.until);
                 continue;
@@ -718,6 +816,15 @@ impl Tables {
         let idle = moment.idle.map(|idle| self.unused_for(idle, now));
         self.note_stopped(now);
         self.forget_old(moment.rules, now);
+        let look = Look {
+            now: &moment.now,
+            rules: moment.rules,
+            paused: moment.paused,
+            signals: moment.signals,
+            keys: moment.keys,
+            tried: &self.tried,
+        };
+        self.waits.follow(&look, layout);
         // A device that closed keeps nothing. Reopened, it resumes its applied
         // effect, and the next tick interrupts it again if a rule still applies.
         self.running.retain(|device, _| open.contains(device));
@@ -734,6 +841,7 @@ impl Tables {
                         tried: &self.tried,
                         idle,
                         signals: moment.signals,
+                        waits: &self.waits,
                     },
                     device,
                 )
@@ -1209,6 +1317,7 @@ fn under_way_now(
                 tried: &tables.tried,
                 idle: crate::idle::idle_ms(),
                 signals,
+                waits: &tables.waits,
             },
             device,
         ),
@@ -1387,7 +1496,9 @@ pub(crate) fn resume(app: &AppHandle, device: DeviceRef, by: Cause) {
         let read = read_rules(app);
         let signals = crate::signals::held(app);
         let under_way = under_way_now(&automations.tables.lock().unwrap(), device, read, &signals);
-        let ended = automations.end_all(&app.state::<AppState>().engine, device, under_way);
+        let mark = Mark::now(chrono::Local::now().timestamp_millis());
+        let engine = &app.state::<AppState>().engine;
+        let ended = automations.end_all(engine, device, under_way, mark);
         for effect in ended {
             let change = activity::Change::LayerRemoved { effect };
             activity::record(app, device, None, change, by.clone());
@@ -1489,6 +1600,7 @@ pub fn try_rule(app: AppHandle, id: String) -> CmdResult<()> {
 pub(crate) mod tests {
     pub(crate) use super::resolver::Rule;
     use super::*;
+    use crate::runtime::presses::Presses;
 
     pub(crate) const KEYBOARD: DeviceRef = DeviceRef {
         vid: 0x1532,
@@ -1507,6 +1619,7 @@ pub(crate) mod tests {
             until,
             open: false,
             tried: false,
+            waits: false,
         }
     }
 
@@ -1566,6 +1679,9 @@ pub(crate) mod tests {
         told_first: usize,
         pub paused: bool,
         pub idle: Option<i64>,
+        /// Whether this system reads keys.
+        pub keys: bool,
+        presses: Arc<Presses>,
         /// Gives what [`Self::engine`] writes to. Without it, what a rule shows
         /// runs nowhere.
         pub out: Option<Box<dyn Fn() -> Box<dyn crate::runtime::DeviceOut>>>,
@@ -1614,6 +1730,8 @@ pub(crate) mod tests {
                 told_first: 0,
                 paused: false,
                 idle: None,
+                keys: true,
+                presses: Presses::manual(),
                 out: None,
                 layout: |device| crate::find_layout(device).ok(),
             };
@@ -1629,6 +1747,7 @@ pub(crate) mod tests {
                 value: crate::signals::store::Scalar::Flag(true),
                 since,
                 received: since,
+                receipt: crate::signals::store::receive(),
                 expires: None,
             };
             self.signals.insert(signal.into(), held);
@@ -1658,6 +1777,8 @@ pub(crate) mod tests {
                 told_first,
                 paused,
                 idle,
+                keys,
+                presses,
                 out,
                 layout,
             } = self;
@@ -1667,13 +1788,14 @@ pub(crate) mod tests {
                 paused: *paused,
                 idle: *idle,
                 signals,
+                keys: *keys,
             };
             read.clear();
             let told = std::cell::RefCell::new({
                 told.clear();
                 told
             });
-            automations.tick(
+            let ticked = automations.tick(
                 engine,
                 epoch,
                 &moment,
@@ -1750,7 +1872,9 @@ pub(crate) mod tests {
                         acted.push(change);
                     },
                 },
-            )
+            );
+            automations.follow_keys(engine, || presses.listen(|_| {}));
+            ticked
         }
 
         /// A tick, for a test of the engine.
@@ -1779,6 +1903,7 @@ pub(crate) mod tests {
                     tried: &tables.tried,
                     idle: None,
                     signals: &self.signals,
+                    waits: &tables.waits,
                 },
                 KEYBOARD,
             )
@@ -1787,7 +1912,9 @@ pub(crate) mod tests {
         /// What [`resume_device`] does to the tables and the engine.
         pub fn resume(&self) {
             let under_way = self.under_way();
-            self.automations.end_all(&self.engine, KEYBOARD, under_way);
+            let mark = Mark::now(self.now);
+            self.automations
+                .end_all(&self.engine, KEYBOARD, under_way, mark);
         }
 
         pub fn try_rule(&self, id: &str) {
@@ -1819,6 +1946,698 @@ pub(crate) mod tests {
         pub fn overlays(&self) -> Vec<Arc<Overlay>> {
             self.engine.overlays().of(KEYBOARD)
         }
+
+        /// The open devices take a frame with what is wanted on each, and the
+        /// scheduler hears of it.
+        fn shown(&mut self) {
+            for &device in &self.open {
+                let table = self.engine.overlays();
+                table.took(device, 1, &table.of(device));
+            }
+            let presses = Arc::clone(&self.presses);
+            self.automations
+                .follow_keys(&self.engine, || presses.listen(|_| {}));
+        }
+
+        /// `scancode` goes down on `device`, `after` from now; whether it ended
+        /// something.
+        fn press_after(&self, device: DeviceRef, scancode: u16, after: Duration) -> bool {
+            let press = Press {
+                at: Instant::now() + after,
+                scancode,
+                device: Some((device.vid, device.pid)),
+            };
+            let mark = Mark::now(self.now);
+            self.automations.pressed(&self.engine, press, mark)
+        }
+
+        /// The same once someone had the time to see the layer.
+        pub fn press(&self, device: DeviceRef, scancode: u16) -> bool {
+            self.press_after(device, scancode, crate::runtime::overlays::GRACE)
+        }
+
+        /// A tick `seconds` after the last one.
+        fn later(&mut self, seconds: i64) {
+            self.now += (seconds - 1) * 1_000;
+            self.tick();
+        }
+    }
+
+    const W: u16 = 0x11;
+    const ESCAPE: u16 = 0x01;
+    const SPACE: u16 = 0x39;
+
+    /// A rule that lasts until a press, flashed by the signal of its name on
+    /// the keys W, A, S and D, with `branch`.
+    pub(crate) fn waiting(id: &str, branch: serde_json::Value) -> Rule {
+        let mut raw = serde_json::json!({
+            "when": { "kind": "signal", "name": id, "equals": "", "hold": false },
+            "layer": { "effect": "paints", "mask": { "group": "wasd" } },
+            "for": { "seconds": 5, "untilPressed": true },
+        });
+        for (key, value) in branch.as_object().unwrap() {
+            raw[key] = value.clone();
+        }
+        held(id, raw)
+    }
+
+    fn until_pressed(id: &str) -> Rule {
+        waiting(id, serde_json::json!({}))
+    }
+
+    /// [`KEYBOARD`] and `other`, which has `layout`.
+    fn on_both(rule: Rule, other: DeviceRef) -> Rule {
+        Rule {
+            devices: vec![KEYBOARD, other],
+            ..rule
+        }
+    }
+
+    /// A second keyboard, with the keys of the first.
+    const SECOND: DeviceRef = DeviceRef {
+        vid: 0x1532,
+        pid: 0x0001,
+    };
+    /// Lights and no key.
+    const LIGHTS: DeviceRef = DeviceRef {
+        vid: 0x187C,
+        pid: 0x0550,
+    };
+
+    fn boards(device: DeviceRef) -> Option<&'static Layout> {
+        if device == LIGHTS {
+            return candeo_device::definition::builtin_layout("alienware-17-r5-zones.json");
+        }
+        crate::find_layout(KEYBOARD).ok()
+    }
+
+    /// It stays after its seconds, whatever becomes of its signal, and another
+    /// occurrence goes on with the same effect. What comes after a press is new.
+    #[test]
+    fn a_layer_waits_for_a_press() {
+        let mut desk = Desk::new(vec![until_pressed("a")]);
+        desk.tick();
+        desk.shown();
+        let first = desk.overlays();
+        assert_eq!(desk.listed(), ["a"]);
+        assert_eq!(desk.status().overlays[0].until, None, "no end to announce");
+
+        desk.later(10);
+        desk.signals.get_mut("a").unwrap().value = crate::signals::store::Scalar::Flag(false);
+        desk.later(10);
+        desk.signals.clear();
+        desk.later(600);
+        desk.hold("a", desk.now);
+        desk.tick();
+        assert!(Arc::ptr_eq(&first[0], &desk.overlays()[0]), "started again");
+        desk.signals.clear();
+        desk.later(60);
+        assert!(Arc::ptr_eq(&first[0], &desk.overlays()[0]));
+
+        assert!(desk.press(KEYBOARD, W));
+        assert!(desk.overlays().is_empty(), "before the next look");
+        desk.tick();
+        assert_eq!(desk.listed(), [""; 0]);
+
+        // Rung again within the second, by the same millisecond of the clock.
+        desk.hold("a", desk.now);
+        desk.tick();
+        assert_eq!(desk.listed(), ["a"]);
+        desk.shown();
+        assert!(desk.press(KEYBOARD, W));
+        desk.tick();
+        assert_eq!(desk.listed(), [""; 0], "what was ended does not come back");
+    }
+
+    /// An occurrence and a press the scheduler reads at once: the one received
+    /// after the press stays, the one before goes with it.
+    #[test]
+    fn a_press_ends_what_came_before_it() {
+        let mut desk = Desk::new(vec![until_pressed("a")]);
+        desk.tick();
+        desk.shown();
+        desk.hold("a", desk.now);
+        assert!(desk.press(KEYBOARD, W));
+        desk.tick();
+        assert_eq!(desk.listed(), [""; 0]);
+
+        desk.hold("a", desk.now);
+        desk.tick();
+        desk.shown();
+        assert!(desk.press(KEYBOARD, W));
+        desk.hold("a", desk.now);
+        desk.tick();
+        assert_eq!(desk.listed(), ["a"]);
+
+        // Read by the scheduler already, while the press was on its way.
+        desk.shown();
+        let mark = Mark::now(desk.now);
+        desk.hold("a", desk.now);
+        desk.tick();
+        let press = Press {
+            at: Instant::now() + crate::runtime::overlays::GRACE,
+            scancode: W,
+            device: Some((KEYBOARD.vid, KEYBOARD.pid)),
+        };
+        desk.automations.pressed(&desk.engine, press, mark);
+        desk.tick();
+        assert_eq!(desk.listed(), ["a"]);
+    }
+
+    /// A list made before the press does not bring the layer back.
+    #[test]
+    fn a_press_while_the_scheduler_decides_is_not_undone() {
+        let mut desk = Desk::new(vec![until_pressed("a")]);
+        desk.tick();
+        desk.shown();
+        let epoch = desk.engine.overlays().epoch();
+        assert!(desk.press(KEYBOARD, W));
+        desk.hold("a", desk.now);
+        let ticked = desk.tick_from(epoch, |_, _| {});
+        assert!(ticked.late, "decided again");
+        assert!(desk.overlays().is_empty());
+        desk.tick();
+        assert_eq!(desk.listed(), ["a"], "what came after the press");
+    }
+
+    /// On a clock: each match waits, one that was ended does not come back while
+    /// a flash would still show it, and the next one is another.
+    #[test]
+    fn a_layer_on_a_clock_waits_for_a_press() {
+        let every_minute = serde_json::json!({ "when": { "kind": "cron", "expr": "* * * * *" } });
+        let mut desk = Desk::new(vec![waiting("a", every_minute)]);
+        desk.now = 59_000;
+        desk.tick();
+        desk.shown();
+        let first = desk.overlays();
+        desk.later(30);
+        assert_eq!(desk.listed(), ["a"]);
+        assert_eq!(desk.status().overlays[0].until, None, "no end to announce");
+        desk.later(35);
+        assert!(Arc::ptr_eq(&first[0], &desk.overlays()[0]), "started again");
+        assert!(desk.press(KEYBOARD, W));
+        desk.tick();
+        desk.tick();
+        assert_eq!(desk.listed(), [""; 0]);
+        desk.now = 179_000;
+        desk.tick();
+        assert_eq!(desk.listed(), ["a"]);
+        desk.paused = true;
+        desk.tick();
+        desk.paused = false;
+        desk.tick();
+        assert_eq!(desk.listed(), [""; 0], "ended by the pause, same match");
+    }
+
+    /// A key it lights, on a keyboard of the model that shows it, once someone
+    /// had the time to see it.
+    #[test]
+    fn a_press_counts_on_the_keys_and_the_keyboard_of_the_layer() {
+        let mut desk = Desk::new(vec![until_pressed("a")]);
+        desk.tick();
+        assert!(!desk.press(KEYBOARD, W), "in no frame yet");
+        desk.shown();
+        let pressed = |vid, pid, after| desk.press_after(DeviceRef { vid, pid }, W, after);
+        let late = Duration::from_secs(5);
+        assert!(!desk.press(KEYBOARD, ESCAPE));
+        assert!(!pressed(KEYBOARD.vid, KEYBOARD.pid + 1, late));
+        assert!(!pressed(KEYBOARD.vid + 1, KEYBOARD.pid, late));
+        assert!(!pressed(
+            KEYBOARD.vid,
+            KEYBOARD.pid,
+            Duration::from_millis(800)
+        ));
+        let unnamed = Press {
+            at: Instant::now() + late,
+            scancode: W,
+            device: None,
+        };
+        let mark = Mark::now(desk.now);
+        assert!(!desk.automations.pressed(&desk.engine, unnamed, mark));
+        assert_eq!(desk.overlays().len(), 1);
+        assert!(desk.press(KEYBOARD, W));
+    }
+
+    /// The second is each device's own, and starts again when the layer comes
+    /// back after being hidden.
+    #[test]
+    fn the_first_second_is_the_layer_s_on_that_device() {
+        let mut desk = Desk::new(vec![on_both(until_pressed("a"), SECOND)]);
+        desk.layout = boards;
+        desk.tick();
+        desk.shown();
+        desk.open.insert(SECOND);
+        desk.tick();
+        std::thread::sleep(Duration::from_millis(300));
+        desk.shown();
+        let soon = Duration::from_millis(850);
+        assert!(!desk.press_after(SECOND, W, soon));
+        // Another layer beside it does not start the second again.
+        let space = serde_json::json!({
+            "layer": { "effect": "paints", "mask": { "group": "space" } }
+        });
+        desk.rules.push(waiting("space", space));
+        desk.hold("space", desk.now);
+        desk.tick();
+        desk.shown();
+        assert!(!desk.press_after(KEYBOARD, SPACE, soon));
+        assert!(desk.press_after(KEYBOARD, W, soon));
+        desk.hold("a", desk.now);
+        desk.tick();
+        desk.shown();
+        // Edited, still there: no new second, and the keys are the new ones.
+        std::thread::sleep(Duration::from_millis(500));
+        let escape = serde_json::json!({
+            "layer": { "effect": "paints", "mask": { "keys": ["01"] } }
+        });
+        let edited = std::mem::replace(&mut desk.rules[0], on_both(waiting("a", escape), SECOND));
+        desk.tick();
+        desk.shown();
+        assert!(!desk.press_after(KEYBOARD, ESCAPE, Duration::from_millis(100)));
+        let enough = Duration::from_millis(600);
+        assert!(!desk.press_after(KEYBOARD, W, enough));
+        assert!(desk.press_after(KEYBOARD, ESCAPE, enough));
+        desk.rules[0] = edited;
+        desk.hold("a", desk.now);
+        desk.tick();
+        desk.shown();
+        // Hidden, then back.
+        desk.rules.insert(0, showing("b"));
+        desk.hold("b", desk.now);
+        desk.tick();
+        desk.shown();
+        desk.signals.remove("b");
+        desk.tick();
+        desk.shown();
+        assert!(!desk.press_after(KEYBOARD, W, soon));
+        assert!(desk.press(KEYBOARD, W));
+        assert!(desk.engine.overlays().of(SECOND).is_empty(), "everywhere");
+        desk.tick();
+        assert!(desk.engine.overlays().of(SECOND).is_empty());
+    }
+
+    /// Two layers with the key end together, and the third goes on.
+    #[test]
+    fn a_press_ends_every_layer_with_its_key() {
+        let whole = serde_json::json!({ "layer": { "effect": "paints" } });
+        let space = serde_json::json!({
+            "layer": { "effect": "paints", "mask": { "group": "space" } }
+        });
+        let mut desk = Desk::new(vec![
+            waiting("whole", whole),
+            until_pressed("a"),
+            waiting("space", space),
+        ]);
+        desk.tick();
+        desk.shown();
+        let space = Arc::clone(&desk.overlays()[2]);
+        assert!(desk.press(KEYBOARD, W));
+        desk.tick();
+        assert_eq!(desk.listed(), ["space"]);
+        assert!(Arc::ptr_eq(&space, &desk.overlays()[0]), "started again");
+        desk.shown();
+        assert!(!desk.press(KEYBOARD, W));
+        assert!(desk.press(KEYBOARD, SPACE));
+    }
+
+    /// What comes while the layer cannot show waits, is ended by no press
+    /// meanwhile, and shows after its seconds.
+    #[test]
+    fn a_hidden_layer_waits_too() {
+        let mut desk = Desk::new(vec![showing("b"), until_pressed("a")]);
+        desk.tick();
+        desk.shown();
+        assert_eq!(desk.listed(), [""; 0]);
+        assert!(!desk.press(KEYBOARD, W));
+        desk.signals.remove("a");
+        desk.later(20);
+        desk.signals.remove("b");
+        desk.tick();
+        assert_eq!(desk.listed(), ["a"]);
+
+        // Its keyboard unplugged while it shows, then plugged in.
+        desk.shown();
+        desk.open.clear();
+        desk.later(20);
+        desk.open.insert(KEYBOARD);
+        desk.tick();
+        assert_eq!(desk.listed(), ["a"]);
+        desk.shown();
+        assert!(desk.press(KEYBOARD, W));
+
+        // And while it was away.
+        desk.open.clear();
+        desk.tick();
+        desk.hold("a", desk.now);
+        desk.tick();
+        desk.signals.clear();
+        desk.later(20);
+        desk.open.insert(KEYBOARD);
+        desk.tick();
+        assert_eq!(desk.listed(), ["a"]);
+
+        // Under four others.
+        let mut desk = Desk::new(vec![
+            drawing("1"),
+            drawing("2"),
+            drawing("3"),
+            drawing("4"),
+            until_pressed("a"),
+        ]);
+        desk.tick();
+        assert_eq!(desk.listed(), ["1", "2", "3", "4"]);
+        desk.signals.remove("a");
+        desk.later(20);
+        desk.signals.remove("2");
+        desk.tick();
+        assert_eq!(desk.listed(), ["1", "3", "4", "a"]);
+    }
+
+    /// Switched off, deleted, given another trigger, or paused: the wait ends,
+    /// and undoing it at once does not bring it back. What else changes leaves
+    /// it waiting.
+    #[test]
+    fn what_ends_a_wait_ends_it_for_good() {
+        let changes: [fn(&mut Desk); 5] = [
+            |desk| desk.rules[0].enabled = false,
+            |desk| desk.rules[0].lasts.until_pressed = false,
+            |desk| desk.rules.clear(),
+            |desk| {
+                // The same receipt answers to it too.
+                desk.rules[0].when = resolver::Trigger::Signal {
+                    name: "a".into(),
+                    equals: "true".into(),
+                    hold: false,
+                };
+            },
+            |desk| desk.paused = true,
+        ];
+        for (i, change) in changes.into_iter().enumerate() {
+            let mut desk = Desk::new(vec![until_pressed("a")]);
+            desk.tick();
+            change(&mut desk);
+            desk.tick();
+            if i != 1 {
+                assert_eq!(desk.listed(), [""; 0], "change {i}");
+            }
+            desk.rules = vec![until_pressed("a")];
+            desk.paused = false;
+            desk.tick();
+            assert_eq!(desk.listed(), [""; 0], "change {i} undone");
+            desk.hold("a", desk.now);
+            desk.tick();
+            assert_eq!(desk.listed(), ["a"], "the next one, change {i}");
+        }
+
+        let mut desk = Desk::new(vec![until_pressed("a")]);
+        desk.layout = boards;
+        desk.tick();
+        desk.signals.clear();
+        desk.later(20);
+        let space = serde_json::json!({
+            "name": "Other",
+            "devices": [{ "vid": SECOND.vid, "pid": SECOND.pid }],
+            "layer": { "effect": "other", "mask": { "group": "space" }, "params": { "r": 9 } },
+        });
+        desk.rules = vec![waiting("a", space)];
+        desk.open.insert(SECOND);
+        desk.tick();
+        assert_eq!(desk.listed(), [""; 0]);
+        assert_eq!(desk.engine.overlays().of(SECOND).len(), 1);
+        desk.shown();
+        assert!(!desk.press(SECOND, W));
+        assert!(desk.press(SECOND, SPACE));
+    }
+
+    /// What came while its rule was off was read by nobody: it waits, as a flash
+    /// would show it.
+    #[test]
+    fn a_rule_switched_on_reads_what_just_came() {
+        let mut desk = Desk::new(vec![until_pressed("a")]);
+        desk.rules[0].enabled = false;
+        desk.tick();
+        assert_eq!(desk.listed(), [""; 0]);
+        desk.rules[0].enabled = true;
+        desk.tick();
+        desk.later(20);
+        assert_eq!(desk.listed(), ["a"]);
+    }
+
+    /// What came during a pause waits if a flash would still show it after.
+    #[test]
+    fn a_pause_shorter_than_the_seconds_loses_nothing() {
+        for (seconds, listed) in [(3, vec!["a"]), (5, vec![])] {
+            let mut desk = Desk::new(vec![until_pressed("a")]);
+            desk.signals.clear();
+            desk.paused = true;
+            desk.tick();
+            desk.hold("a", desk.now);
+            desk.tick();
+            desk.later(seconds);
+            assert_eq!(desk.listed(), [""; 0]);
+            desk.paused = false;
+            desk.now -= 1_000;
+            desk.tick();
+            desk.later(20);
+            assert_eq!(desk.listed(), listed, "{seconds} s");
+        }
+    }
+
+    /// *Resume* ends the wait on its device, shown or hidden, and on it alone;
+    /// what is received after it is new, however soon.
+    #[test]
+    fn resume_ends_the_wait_on_its_device() {
+        let mut desk = Desk::new(vec![on_both(until_pressed("a"), SECOND)]);
+        desk.layout = boards;
+        desk.open.insert(SECOND);
+        desk.tick();
+        desk.hold("a", desk.now);
+        desk.resume();
+        assert!(desk.overlays().is_empty());
+        desk.tick();
+        desk.later(20);
+        assert_eq!(desk.listed(), [""; 0]);
+        assert_eq!(desk.engine.overlays().of(SECOND).len(), 1);
+
+        // Hidden.
+        desk.rules.insert(0, showing("b"));
+        desk.hold("b", desk.now);
+        desk.hold("a", desk.now);
+        desk.tick();
+        assert_eq!(desk.listed(), [""; 0]);
+        desk.resume();
+        desk.signals.remove("b");
+        desk.tick();
+        assert_eq!(desk.listed(), [""; 0]);
+
+        // Taken after it, in the same millisecond, before the scheduler looks.
+        desk.resume();
+        desk.hold("a", desk.now);
+        desk.tick();
+        assert_eq!(desk.listed(), ["a"]);
+    }
+
+    /// No key can end it: it lasts its seconds, and for good. One device with a
+    /// key is enough, closed or not.
+    #[test]
+    fn without_a_key_to_press_a_layer_lasts_its_seconds() {
+        let over = |desk: &mut Desk| {
+            desk.tick();
+            assert_eq!(desk.listed(), ["a"]);
+            assert!(desk.status().overlays[0].until.is_some());
+            desk.shown();
+            assert!(!desk.presses.wanted());
+            desk.later(5);
+            assert_eq!(desk.listed(), [""; 0]);
+        };
+        let mut desk = Desk::new(vec![until_pressed("a")]);
+        desk.keys = false;
+        over(&mut desk);
+
+        // The mask covers none at first, the keyboard being another one.
+        let mut desk = Desk::new(vec![until_pressed("a")]);
+        desk.layout = |_| None;
+        desk.tick();
+        desk.layout = boards;
+        over(&mut desk);
+
+        // The keys come back before the seconds are over. What comes next waits.
+        let mut desk = Desk::new(vec![until_pressed("a")]);
+        desk.keys = false;
+        desk.tick();
+        desk.keys = true;
+        over(&mut desk);
+        desk.hold("a", desk.now);
+        desk.tick();
+        desk.later(20);
+        assert_eq!(desk.listed(), ["a"]);
+
+        let whole = serde_json::json!({ "layer": { "effect": "paints" } });
+        let mut desk = Desk::new(vec![Rule {
+            devices: vec![LIGHTS],
+            ..waiting("a", whole.clone())
+        }]);
+        desk.layout = boards;
+        desk.open.insert(LIGHTS);
+        desk.tick();
+        desk.shown();
+        assert!(!desk.presses.wanted());
+        assert_eq!(desk.engine.overlays().of(LIGHTS).len(), 1);
+        desk.later(5);
+        assert!(desk.engine.overlays().of(LIGHTS).is_empty());
+
+        // Beside a keyboard, unplugged at first.
+        let mut desk = Desk::new(vec![on_both(waiting("a", whole), LIGHTS)]);
+        desk.layout = boards;
+        desk.open = HashSet::from([LIGHTS]);
+        desk.tick();
+        desk.shown();
+        assert!(!desk.presses.wanted(), "no key to read there");
+        desk.later(20);
+        assert_eq!(desk.engine.overlays().of(LIGHTS).len(), 1);
+        desk.open.insert(KEYBOARD);
+        desk.tick();
+        desk.shown();
+        assert!(desk.press(KEYBOARD, W));
+        assert!(desk.engine.overlays().of(LIGHTS).is_empty());
+    }
+
+    /// *Try* lasts the seconds, a press ends it sooner with the wait of its rule,
+    /// and its end leaves that wait alone.
+    #[test]
+    fn a_try_ends_at_a_press_or_after_its_seconds() {
+        let mut desk = Desk::new(vec![until_pressed("a")]);
+        desk.signals.clear();
+        desk.paused = true;
+        desk.try_rule("a");
+        desk.tick();
+        assert_eq!(desk.listed(), ["a"]);
+        desk.shown();
+        assert!(desk.press(KEYBOARD, W));
+        desk.tick();
+        assert_eq!(desk.listed(), [""; 0]);
+        desk.try_rule("a");
+        desk.tick();
+        desk.later(5);
+        assert_eq!(desk.listed(), [""; 0], "nobody pressed");
+
+        desk.paused = false;
+        desk.hold("a", desk.now);
+        desk.tick();
+        desk.shown();
+        let there = desk.overlays();
+        desk.try_rule("a");
+        desk.tick();
+        desk.later(20);
+        assert!(Arc::ptr_eq(&there[0], &desk.overlays()[0]), "started again");
+        desk.try_rule("a");
+        desk.tick();
+        assert!(desk.press(KEYBOARD, W));
+        desk.tick();
+        assert_eq!(desk.listed(), [""; 0]);
+
+        // Tried again once the key was down.
+        desk.try_rule("a");
+        desk.tick();
+        desk.shown();
+        let mark = Mark::now(desk.now);
+        desk.now += 1;
+        desk.try_rule("a");
+        let press = Press {
+            at: Instant::now() + crate::runtime::overlays::GRACE,
+            scancode: W,
+            device: Some((KEYBOARD.vid, KEYBOARD.pid)),
+        };
+        desk.automations.pressed(&desk.engine, press, mark);
+        desk.tick();
+        assert_eq!(desk.listed(), ["a"]);
+
+        // A try of any other rule is nobody's key.
+        let usual = held(
+            "a",
+            serde_json::json!({ "layer": { "effect": "paints", "mask": { "group": "wasd" } } }),
+        );
+        let mut desk = Desk::new(vec![usual]);
+        desk.signals.clear();
+        desk.try_rule("a");
+        desk.tick();
+        desk.shown();
+        assert!(!desk.presses.wanted());
+        assert!(!desk.press(KEYBOARD, W));
+        assert_eq!(desk.overlays().len(), 1);
+    }
+
+    /// Keys are read while such a layer is in the frames of a device with a key
+    /// for it, and none is kept. An effect that reads them goes on.
+    #[test]
+    fn keys_are_read_while_a_layer_waits_for_one() {
+        let mut desk = Desk::new(vec![until_pressed("a")]);
+        let press = || Press {
+            at: Instant::now(),
+            scancode: W,
+            device: Some((KEYBOARD.vid, KEYBOARD.pid)),
+        };
+        desk.tick();
+        assert!(!desk.presses.wanted(), "in no frame yet");
+        desk.shown();
+        assert!(desk.presses.wanted());
+        desk.presses.push(press());
+        assert_eq!(desk.presses.kept(), 0);
+
+        // Hidden.
+        desk.rules.insert(0, showing("b"));
+        desk.hold("b", desk.now);
+        desk.tick();
+        desk.shown();
+        assert!(!desk.presses.wanted());
+        desk.signals.remove("b");
+        desk.tick();
+        desk.shown();
+        assert!(desk.presses.wanted());
+
+        // Its device gone, without a decision, as when the settings cannot be
+        // read.
+        desk.automations.leave_keys(&desk.engine);
+        assert!(desk.presses.wanted(), "still shown");
+        desk.engine.overlays().took(KEYBOARD, 1, &[]);
+        desk.automations.leave_keys(&desk.engine);
+        assert!(!desk.presses.wanted());
+        desk.shown();
+        assert!(desk.presses.wanted());
+
+        let effect = desk.presses.read();
+        desk.presses.push(press());
+        assert_eq!(desk.presses.kept(), 1);
+        assert!(desk.press(KEYBOARD, W));
+        desk.tick();
+        desk.shown();
+        assert_eq!(desk.presses.kept(), 1, "taken from the effect");
+        desk.presses.push(press());
+        assert_eq!(desk.presses.kept(), 2);
+        drop(effect);
+        assert!(!desk.presses.wanted());
+        assert_eq!(desk.presses.kept(), 0);
+    }
+
+    /// The list of changes says of such a layer what it says of any other.
+    #[test]
+    fn a_layer_a_press_ends_is_told_as_any_other() {
+        let mut desk = Desk::new(vec![until_pressed("a")]);
+        desk.tick();
+        desk.overlays()[0].draw();
+        assert_eq!(told(&mut desk), [added("paints")]);
+        desk.hold("a", desk.now);
+        assert_eq!(told(&mut desk), [], "the same layer");
+        desk.shown();
+        assert!(desk.press(KEYBOARD, W));
+        desk.tick();
+        let ended = Cause::Rule {
+            part: Part::Ended,
+            name: "a".into(),
+            effect: "paints".into(),
+            signal: None,
+        };
+        assert_eq!(desk.told, [(KEYBOARD, removed("paints"), ended)]);
     }
 
     /// In the rules' order: what is above the first that interrupts is drawn,
@@ -2063,9 +2882,12 @@ pub(crate) mod tests {
         desk.tick();
         desk.overlays()[0].draw();
         desk.tick();
-        let ended = desk
-            .automations
-            .end_all(&desk.engine, KEYBOARD, desk.under_way());
+        let ended = desk.automations.end_all(
+            &desk.engine,
+            KEYBOARD,
+            desk.under_way(),
+            Mark::now(desk.now),
+        );
         assert_eq!(ended, ["paints"]);
         assert_eq!(told(&mut desk), []);
 
@@ -2333,7 +3155,8 @@ pub(crate) mod tests {
         // The rules not read: what the engine holds is ended all the same.
         let mut desk = Desk::new(rules());
         desk.tick();
-        desk.automations.end_all(&desk.engine, KEYBOARD, Vec::new());
+        desk.automations
+            .end_all(&desk.engine, KEYBOARD, Vec::new(), Mark::now(desk.now));
         desk.tick();
         assert_eq!(desk.listed().len(), 0);
     }
@@ -2629,7 +3452,7 @@ pub(crate) mod tests {
         let under_way = desk.under_way();
         let epoch = desk.engine.overlays().epoch();
         let ticked = desk.tick_from(epoch, |automations, engine| {
-            automations.end_all(engine, KEYBOARD, under_way.clone());
+            automations.end_all(engine, KEYBOARD, under_way.clone(), Mark::now(0));
         });
         assert!(ticked.late);
         assert!(desk.overlays().is_empty());

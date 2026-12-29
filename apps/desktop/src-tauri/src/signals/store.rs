@@ -6,6 +6,7 @@
 //! live in memory only: never written, never logged.
 
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::Serialize;
 use serde_json::Value;
@@ -54,6 +55,8 @@ pub struct Held {
     pub since: i64,
     /// When it was last received: where a flash starts, again at each send.
     pub received: i64,
+    /// The number of that receipt: see [`receipts`].
+    pub receipt: u64,
     /// When it expires, in epoch milliseconds; `None` until erased.
     pub expires: Option<i64>,
 }
@@ -148,6 +151,20 @@ pub fn parse_ttl(raw: Option<&str>) -> Result<Option<u32>, Refusal> {
     }
 }
 
+/// Every value received since Candeo started has a number, in the order the
+/// store took them: the clock can be set back, and two of them can share a
+/// millisecond.
+static RECEIPTS: AtomicU64 = AtomicU64::new(0);
+
+/// The number of the last value received, 0 before any.
+pub fn receipts() -> u64 {
+    RECEIPTS.load(Ordering::SeqCst)
+}
+
+pub(crate) fn receive() -> u64 {
+    RECEIPTS.fetch_add(1, Ordering::SeqCst) + 1
+}
+
 #[derive(Debug, Default)]
 pub struct Store {
     held: BTreeMap<String, Held>,
@@ -210,6 +227,7 @@ impl Store {
                             value,
                             since,
                             received: now,
+                            receipt: receive(),
                             expires,
                         },
                     );

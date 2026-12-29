@@ -623,6 +623,7 @@
     "idleUnavailable": "このシステムでは利用できません。",
     "idleRuleUnavailable": "このシステムではコンピューターが使われていないことを検出できません。このルールは動作しません。",
     "untilBack": "誰かが戻るまで",
+    "untilPressed": "いずれかのキーが押されるまで",
     "signal": "「{name}」が「{value}」のとき",
     "signalField": "シグナルを指定",
     "signalName": "名前",

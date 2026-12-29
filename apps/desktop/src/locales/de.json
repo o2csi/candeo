@@ -623,6 +623,7 @@
     "idleUnavailable": "Auf diesem System nicht verfügbar.",
     "idleRuleUnavailable": "Dieses System meldet nicht, wann der Computer unbenutzt ist: Diese Regel bewirkt nichts.",
     "untilBack": "bis jemand zurück ist",
+    "untilPressed": "bis eine ihrer Tasten gedrückt wird",
     "signal": "wenn „{name}“ gleich „{value}“ ist",
     "signalField": "Wenn ein Signal",
     "signalName": "Name",

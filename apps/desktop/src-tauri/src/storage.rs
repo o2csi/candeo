@@ -7190,7 +7190,7 @@ mod tests {
                     "effect": "hardware:off", "params": {},
                     "bindings": { "colour": "signal:status" }
                 },
-                "for": { "seconds": 32400 },
+                "for": { "seconds": 32400, "untilPressed": true },
                 "game": "cs2"
             }))
             .expect("a rule");

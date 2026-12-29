@@ -623,6 +623,7 @@
     "idleUnavailable": "Not available on this system.",
     "idleRuleUnavailable": "This system does not say when the computer is idle: this rule does nothing.",
     "untilBack": "until someone is back",
+    "untilPressed": "until one of its keys is pressed",
     "signal": "when “{name}” is “{value}”",
     "signalField": "When a signal",
     "signalName": "Name",

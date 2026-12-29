@@ -80,10 +80,11 @@ declaring keys simply receives no presses there.
 
 | Rule | How |
 |---|---|
-| Capture runs only when needed | registered while at least one running loop — a device's or the preview — runs an effect declaring `inputs: ['keys']`, unregistered (`RIDEV_REMOVE`) as soon as none does |
+| Capture runs only when needed | registered while at least one running loop — a device's or the preview — runs an effect declaring `inputs: ['keys']`, or while a rule's layer waiting for a press is shown on a device that has one of its keys ([`composition.md`](composition.md) §3.6); unregistered (`RIDEV_REMOVE`) as soon as none does |
 | Positions, never characters | only scancodes and times are kept; nothing turns a press into a character |
 | Nothing written | no scancode in the log at any level, nor in the copied diagnostic; the log says only when capture starts and stops. An effect reading keys chooses its error text and could put presses in it: that text stays out of both, and only the window shows it (#44) |
-| Nothing kept | the last 32 presses younger than 10 seconds, in memory; older ones are dropped |
+| Nothing kept | for effects, the last 32 presses younger than 10 seconds, in memory; older ones are dropped. For a rule, none: a press is compared with the keys of the layers shown on that keyboard, then dropped. Only which keys are down is kept, to tell a press from auto-repeat |
+| Nothing said | neither the log nor *Activity* nor an assistant is told that a press ended a rule's layer |
 | Visible | the gallery marks an effect that declares keys ("réagit aux frappes") |
 
 ## 4. Engine

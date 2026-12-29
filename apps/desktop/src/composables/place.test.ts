@@ -58,6 +58,10 @@ describe('place', () => {
       opacity: 100,
     })
     expect(withPlace(over, 'replace')).toEqual(clock)
+    // It waited for a press on its keys: it has none any more.
+    const waiting = { ...over, for: { seconds: 10, untilPressed: true } }
+    expect(withPlace(waiting, 'replace')).toEqual(clock)
+    expect(withPlace(waiting, 'group:wasd').for).toEqual(waiting.for)
   })
 
   it('shows a firmware effect in place of the lighting only', () => {

@@ -623,6 +623,7 @@
     "idleUnavailable": "此系统不支持。",
     "idleRuleUnavailable": "此系统无法判断电脑是否闲置：此规则不起作用。",
     "untilBack": "直到有人回来",
+    "untilPressed": "直到按下其中一个按键",
     "signal": "当“{name}”为“{value}”时",
     "signalField": "当某个信号",
     "signalName": "名称",

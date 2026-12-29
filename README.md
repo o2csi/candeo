@@ -90,8 +90,9 @@ plays, never the microphone, and records nothing.
 <img src="packaging/store/screenshots/en-us/05-automations.png" width="850" alt="The Automations view with its rules.">
 
 - **Rules** run an effect at a time of day, on a schedule, or when the computer
-  has been idle: the time on the hour, the keyboard dark at night. The Activity
-  tab says which one lit the keyboard, and when.
+  has been idle: the time on the hour, the keyboard dark at night. One can light
+  a few keys until you press one of them. The Activity tab says which one lit the
+  keyboard, and when.
   [Rules](https://o2csi.github.io/candeo/automations.html)
 - **Signals** let a script, a build or Home Assistant set a named value that a
   rule waits for: the keyboard red when a build fails.
@@ -193,7 +194,8 @@ when:
 
 Both listeners are off until you turn them on. A keyboard's serial number is
 never written down, key presses and sound are read only by an effect that
-reacts to them, in memory. The whole policy is in [`PRIVACY.md`](PRIVACY.md).
+reacts to them, in memory, and key presses by a rule waiting for one of its
+keys, which keeps none. The whole policy is in [`PRIVACY.md`](PRIVACY.md).
 
 ## Building
 

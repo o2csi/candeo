@@ -21,7 +21,7 @@ DESTAQUES
 • Efeitos sobre efeitos: coloque um segundo efeito sobre o que está em uso, nas teclas que você escolher — um espectro nas teclas de números, as teclas de movimento em vermelho sobre suas ondas. Salve uma camada ou um conjunto de teclas e use de novo em qualquer teclado.
 • Seus jogos no seu teclado: sua vida, munição, clarões e a bomba no Counter-Strike 2; a vida, a mana e os atordoamentos do seu herói no Dota 2 — sobre a sua iluminação ou no lugar dela, e só a sua iluminação de novo depois da partida.
 • Seu computador, num relance: a carga do processador e da placa de vídeo, a memória e as temperaturas podem controlar qualquer ajuste ou o brilho — ou aparecer como uma barra ao longo das teclas de função, sobre a sua iluminação.
-• Uma iluminação que segue o seu dia: a hora a cada hora cheia, o teclado apagado à noite ou quando você se ausenta — e seu efeito volta sozinho.
+• Uma iluminação que segue o seu dia: a hora a cada hora cheia, o teclado apagado à noite ou quando você se ausenta — e seu efeito volta sozinho. Uma regra também pode acender algumas teclas até você pressionar uma delas.
 • O que mudou minha iluminação? A aba Atividade diz: quando, em qual dispositivo e se foi você, uma regra ou seu assistente de IA.
 • Escreva os seus: um efeito é um pequeno arquivo TypeScript, com prévia ao vivo em um simulador de teclado antes de chegar ao hardware. Edite no Candeo ou no editor que você já usa.
 • Sinais das suas outras ferramentas: um script de compilação ou o Home Assistant conta ao Candeo o que aconteceu. Uma regra muda a iluminação enquanto durar, ou qualquer ajuste do efeito em uso segue o valor enviado — uma cor, uma velocidade. Desativado até você ativar.

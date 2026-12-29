@@ -1616,8 +1616,10 @@ Rule = {
             mask?: { group?: string, keys?: string[] },  // absent: the whole device
             blend?: 'cover' | 'add' | 'screen' | 'multiply',  // absent: screen
             opacity?: number },         // 0 to 100, whole; absent: 100
-  for: { seconds: number }              // absent: 10; an idle or held signal rule's
+  for: { seconds: number,               // absent: 10; an idle or held signal rule's
                                         // applies to Try only
+         untilPressed?: boolean }       // absent: false; with layer only, and a cron
+                                        // trigger or a signal whose hold is false
 }
 ```
 
@@ -1639,6 +1641,12 @@ matches `"1"`. With `hold`, it starts when that value was set and lasts while it
 holds, like idle; without, it starts at **each receipt** of the value and lasts
 `for` seconds, so a doorbell rung again flashes again, and rung during the flash
 lengthens it. An expired or erased value applies no more.
+
+With `untilPressed`, the layer stays after `for` seconds, whatever becomes of the
+signal, until a key it lights is pressed on a keyboard it is shown on, each press
+being compared and not kept; `until` is absent from `engine_status`. `seconds` is
+then what *Try* lasts, and the rule where no key can end it
+(`docs/design/composition.md` §3.6).
 
 Rules live in Rust and run with the window closed. A scheduler thread decides every
 second, on the second, and at once when a rule is saved, tried, or the pause
@@ -1689,6 +1697,11 @@ Runs a rule once, now, for its duration — switched on or not, paused or not.
 
 Whether this system says how long the computer has been idle: `true` on Windows,
 `false` elsewhere for now. The Automations tab disables the idle choice when not.
+
+### `keys_available() → boolean`
+
+Whether this system reads key presses: `true` on Windows, `false` elsewhere for
+now. The Automations tab offers *until one of its keys is pressed* only when so.
 
 ### `resume_device(device)`
 
