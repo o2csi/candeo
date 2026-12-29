@@ -1715,8 +1715,8 @@ elsewhere. Reads no window. The Automations tab disables the choice when not.
 
 ### `open_applications() → string[]`
 
-The file names of the programs that have a window the task switcher shows now, once
-each, Candeo left out; empty where the system does not say. The Automations tab
+The file names of the programs that have a window someone can switch to now, about
+those Alt+Tab shows, once each, Candeo left out; empty where the system does not say. The Automations tab
 reads them when someone opens the choice of an application.
 
 ### `keys_available() → boolean`

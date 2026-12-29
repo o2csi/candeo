@@ -894,8 +894,9 @@ export interface SignalTrigger {
 }
 
 /**
- * Under way while a window of the program `name` is in front, a second after it
- * came until a second after it left (#476). The rule's `for` only applies to Try.
+ * Under way while a window of the program `name` is in front, once it has been
+ * read there for a second and until another, or none, has: one to two seconds
+ * after each change (#476). The rule's `for` only applies to Try.
  */
 export interface AppTrigger {
   kind: 'app'

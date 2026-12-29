@@ -14,7 +14,7 @@ pub fn front_available() -> bool {
     cfg!(windows)
 }
 
-/// The programs that have a window the task switcher shows now, Candeo left out,
+/// The programs that have a window someone can switch to now, Candeo left out,
 /// for someone to pick one.
 #[tauri::command(async)]
 pub fn open_applications() -> Vec<String> {
@@ -144,9 +144,10 @@ mod imp {
         1
     }
 
-    /// Whether the task switcher shows this window: one someone sees, of no other
-    /// window unless it asks to be there, and neither a palette nor one Windows
-    /// hides, as those of a suspended application.
+    /// Whether someone can switch to this window: one they see, of no other window
+    /// unless it asks for its own button, and neither a palette nor one Windows
+    /// hides, as those of a suspended application. Close to what Alt+Tab shows,
+    /// whose own rule Windows does not publish.
     fn switched_to(window: HWND) -> bool {
         let mut cloaked = 0u32;
         // SAFETY: a window that is gone fails each call, which writes nothing;
@@ -157,13 +158,13 @@ mod imp {
                 && (GetWindow(window, GW_OWNER).is_null() || style & WS_EX_APPWINDOW != 0)
                 && style & WS_EX_TOOLWINDOW == 0
                 && {
-                    DwmGetWindowAttribute(
+                    let read = DwmGetWindowAttribute(
                         window,
                         DWMWA_CLOAKED as u32,
                         std::ptr::from_mut(&mut cloaked).cast(),
                         std::mem::size_of::<u32>() as u32,
                     );
-                    cloaked == 0
+                    read == 0 && cloaked == 0
                 }
         }
     }
@@ -176,7 +177,8 @@ mod imp {
         if process.is_null() {
             return None;
         }
-        let mut path = [0u16; 1024];
+        // The longest path Windows has.
+        let mut path = vec![0u16; 32_768];
         let mut length = path.len() as u32;
         // SAFETY: `path` has `length` units, and the call writes how many it used.
         let read =

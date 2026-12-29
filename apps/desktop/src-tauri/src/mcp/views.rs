@@ -677,6 +677,9 @@ fn no_program(mut rule: Value, error: Option<String>) -> (Value, Option<String>)
         _ => &[],
     };
     let told = matches!(kind, Some("cron" | "idle" | "signal"));
+    if !rule.is_object() {
+        rule = Value::Object(Map::new());
+    }
     if let Some(rule) = rule.as_object_mut() {
         let when = rule.entry("when").or_insert(Value::Null);
         match when.as_object_mut() {
@@ -1103,6 +1106,11 @@ mod tests {
         settings.rules = vec![without];
         let view = automations_view(&settings, &[]);
         assert_eq!(view.rules[0].rule["when"], none);
+        let mut settings = Settings::default();
+        settings.rules = vec!["Zebra.exe".into()];
+        let view = serde_json::to_value(automations_view(&settings, &[])).unwrap();
+        assert_eq!(view["rules"][0]["rule"], serde_json::json!({ "when": {} }));
+        assert!(!view.to_string().contains("ebra"), "{view}");
 
         let signal = rule(serde_json::json!({ "kind": "signal", "name": "done", "equals": 3 }));
         let mut settings = Settings::default();

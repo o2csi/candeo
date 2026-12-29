@@ -194,7 +194,7 @@ impl Run {
     /// Whether an occurrence starting at `since` is of this run, dismissed until
     /// `until`: all of a visit is, whatever the time.
     fn goes_on(&self, since: i64, until: i64) -> bool {
-        self.visit.is_some() || continues(since, until)
+        self.visit.is_some() || touches(since, until)
     }
 }
 
@@ -272,10 +272,9 @@ struct Moment<'a, Tz: TimeZone> {
     signals: &'a BTreeMap<String, Held>,
     /// Whether key presses can be read on this system.
     keys: bool,
-    /// Reads the program in front; asked only when a rule waits for one.
-    front: &'a dyn Fn() -> Option<String>,
-    /// Now, on a clock nobody sets.
-    at: Instant,
+    /// Reads the program in front, and says when on a clock nobody sets; asked
+    /// only when a rule waits for one.
+    front: &'a dyn Fn() -> (Option<String>, Instant),
 }
 
 impl<Tz: TimeZone> Moment<'_, Tz> {
@@ -381,7 +380,7 @@ fn until_next_second(epoch_ms: i64) -> Duration {
 
 /// The wait until the next second, or until `look` when it comes sooner: an
 /// application coming in front settles then. One that is past was missed, the
-/// settings unreadable: it waits for the next second as everything does.
+/// settings unreadable or the decision long: it waits for the next second.
 fn until_next_look(epoch_ms: i64, look: Option<Instant>, at: Instant) -> Duration {
     let second = until_next_second(epoch_ms);
     look.and_then(|look| look.checked_duration_since(at))
@@ -414,8 +413,9 @@ fn tick(app: &AppHandle) {
         idle: crate::idle::idle_ms(),
         signals: &signals,
         keys: crate::runtime::presses::keys_available(),
-        front: &crate::front::front,
-        at: Instant::now(),
+        // Dated once read: what comes before it can wait for a device, and that
+        // wait is no time in front.
+        front: &|| (crate::front::front(), Instant::now()),
     };
     let mut hands = Hands {
         layout: &|device| crate::find_layout(device).ok(),
@@ -638,7 +638,7 @@ impl Automations {
         let same = current
             .iter()
             .find(|l| l.occurrence.rule == occurrence.rule && l.occurrence.what == occurrence.what)
-            .filter(|l| continues(occurrence.since, l.occurrence.until));
+            .filter(|l| continues(&occurrence, &l.occurrence));
         let continued =
             same.is_some_and(|same| goes_on(&same.occurrence, same.continued, &occurrence));
         if let Some(same) = same {
@@ -769,9 +769,15 @@ fn read_rules(app: &AppHandle) -> CmdResult<(Vec<Rule>, bool)> {
     Ok((rules, settings.preferences.automations_paused))
 }
 
-/// Whether an occurrence starting at `since` continues a run that ended at
-/// `until`.
-fn continues(since: i64, until: i64) -> bool {
+/// Whether `after` continues the run of `before`: it touches its end, or is the
+/// same visit to an application, whatever became of the computer's clock.
+fn continues(after: &Occurrence, before: &Occurrence) -> bool {
+    let same_visit = after.visit.is_some() && after.visit == before.visit;
+    same_visit || touches(after.since, before.until)
+}
+
+/// Whether an occurrence starting at `since` touches one that ended at `until`.
+fn touches(since: i64, until: i64) -> bool {
     since <= until + CHAIN_MS
 }
 
@@ -844,7 +850,7 @@ fn decide(current: Option<&mut Running>, answer: Option<Occurrence>) -> Option<C
         (Some(running), Some(answer))
             if running.interruption.rule == answer.rule
                 && running.interruption.what == answer.what
-                && continues(answer.since, running.interruption.until) =>
+                && continues(&answer, &running.interruption) =>
         {
             running.continued = goes_on(&running.interruption, running.continued, &answer);
             running.interruption = answer;
@@ -863,14 +869,14 @@ impl Tables {
     fn plan<Tz: TimeZone>(
         &mut self,
         moment: &Moment<Tz>,
-        front: Option<Option<String>>,
+        front: Option<(Option<String>, Instant)>,
         open: &HashSet<DeviceRef>,
         layout: &dyn Fn(DeviceRef) -> Option<&'static Layout>,
     ) -> Vec<(DeviceRef, Option<Change>, Vec<Occurrence>)> {
         let now = moment.now.timestamp_millis();
         let idle = moment.idle.map(|idle| self.unused_for(idle, now));
         match front {
-            Some(read) => self.front.look(read.as_deref(), moment.at, now),
+            Some((read, at)) => self.front.look(read.as_deref(), at, now),
             None => self.front.forget(),
         }
         self.note_stopped(now);
@@ -1752,6 +1758,8 @@ pub(crate) mod tests {
         /// The program in front, and how many times it was asked.
         front: Option<&'static str>,
         looks: std::cell::Cell<usize>,
+        /// How long after the tick began it was read, in ms.
+        read_after: u64,
         /// The clock nobody sets, and what each tick adds to both, in ms.
         at: Instant,
         step: u64,
@@ -1807,6 +1815,7 @@ pub(crate) mod tests {
                 keys: true,
                 front: None,
                 looks: std::cell::Cell::new(0),
+                read_after: 0,
                 at: Instant::now(),
                 step: 1_000,
                 presses: Presses::manual(),
@@ -1859,6 +1868,7 @@ pub(crate) mod tests {
                 keys,
                 front,
                 looks,
+                read_after,
                 at,
                 step: _,
                 presses,
@@ -1874,9 +1884,9 @@ pub(crate) mod tests {
                 keys: *keys,
                 front: &|| {
                     looks.set(looks.get() + 1);
-                    front.map(String::from)
+                    let at = *at + Duration::from_millis(*read_after);
+                    (front.map(String::from), at)
                 },
-                at: *at,
             };
             read.clear();
             let told = std::cell::RefCell::new({
@@ -3600,6 +3610,27 @@ pub(crate) mod tests {
         assert!(check_rules(&[broken], &file).is_err());
     }
 
+    /// So is a program Windows could not name, which the refusal does not repeat.
+    #[test]
+    fn a_program_no_file_can_name_is_refused_when_it_is_new() {
+        let waits = |name: &str| {
+            serde_json::json!({
+                "id": "a", "name": "Mine", "enabled": true,
+                "devices": [{ "vid": KEYBOARD.vid, "pid": KEYBOARD.pid }],
+                "when": { "kind": "app", "name": name },
+                "show": { "effect": "shipped:Clock" }
+            })
+        };
+        assert!(check_rules(&[waits("Zebra.exe")], &[]).is_ok());
+        assert!(check_rules(&[waits(&"é".repeat(255))], &[]).is_ok());
+        for name in ["", "Zebra?.exe", &"Zebra".repeat(52)] {
+            let refused = check_rules(&[waits(name)], &[]).unwrap_err().to_string();
+            assert!(refused.contains("Mine"), "{refused}");
+            assert!(!refused.contains("ebra"), "{refused}");
+            assert!(check_rules(&[waits(name)], &[waits(name)]).is_ok());
+        }
+    }
+
     /// Nothing, then a rule: interrupt. Another rule: interrupt again. No rule:
     /// give back.
     #[test]
@@ -3878,6 +3909,44 @@ pub(crate) mod tests {
         assert_eq!(desk.listed(), [""; 0]);
     }
 
+    /// The second counts from the reading, not from the start of a decision that
+    /// waited for a device before it.
+    #[test]
+    fn a_second_in_front_is_between_two_readings() {
+        let mut desk = Desk::new(vec![in_front("code", "Code.exe")]);
+        desk.read_after = 250;
+        assert_eq!(seen(&mut desk, Some("Code.exe"), 1), [None]);
+        desk.read_after = 0;
+        assert_eq!(
+            seen(&mut desk, Some("Code.exe"), 2),
+            [None, Some("code".into())]
+        );
+    }
+
+    /// The computer's clock set back during a visit restarts nothing.
+    #[test]
+    fn a_visit_goes_on_when_the_clock_is_set_back() {
+        let layer = serde_json::json!({
+            "when": { "kind": "app", "name": "Code.exe" },
+            "layer": { "effect": "paints" }
+        });
+        let mut desk = Desk::new(vec![held("over", layer), in_front("code", "Code.exe")]);
+        seen(&mut desk, Some("Code.exe"), 2);
+        let drawn = desk.overlays();
+        assert_eq!((desk.listed(), desk.acted.len()), (vec!["over".into()], 1));
+        desk.now -= 3_600_000;
+        assert_eq!(
+            seen(&mut desk, Some("Code.exe"), 3),
+            [
+                Some("code".into()),
+                Some("code".into()),
+                Some("code".into())
+            ]
+        );
+        assert_eq!(desk.acted.len(), 1);
+        assert!(Arc::ptr_eq(&drawn[0], &desk.overlays()[0]));
+    }
+
     /// *Resume* and applying an effect end the visit, however long it lasts and
     /// whatever the clock says; the next one, however soon, is another.
     #[test]
@@ -3894,7 +3963,7 @@ pub(crate) mod tests {
         assert_eq!(desk.interrupted_by(), None);
         desk.later(2 * 86_400);
         assert_eq!(desk.interrupted_by(), None);
-        assert_eq!(seen(&mut desk, Some("Code.exe"), 1), [None]);
+        assert_eq!(seen(&mut desk, Some("CODE.EXE"), 2), [None, None]);
 
         assert_eq!(seen(&mut desk, Some("other.exe"), 2), [None, None]);
         assert_eq!(

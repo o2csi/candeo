@@ -763,8 +763,8 @@ choice is shown unavailable on Linux and such a rule does nothing there.
   or line of *Activity* says it; an assistant sees that a rule waits for an
   application, not which ([`mcp-server.md`](mcp-server.md)). A rule refused on saving
   is refused without repeating it.
-- **The tab offers the programs that have a window** now, those Alt+Tab shows, read
-  as the choice opens, or takes a name typed.
+- **The tab offers the programs that have a window** now, about those Alt+Tab
+  shows, read as the choice opens, or takes a name typed.
 
 ## 4. Order of work
 

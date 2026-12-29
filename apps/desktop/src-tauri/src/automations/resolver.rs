@@ -112,9 +112,10 @@ pub enum Trigger {
         #[serde(default = "holds")]
         hold: bool,
     },
-    /// Under way while a window of the program `name` is in front, from one
-    /// second after it came until one second after it left. The rule's duration
-    /// does not apply, except to Try.
+    /// Under way while a window of the program `name` is in front, once it has
+    /// been read there for a second and until another, or none, has: one to two
+    /// seconds after each change. The rule's duration does not apply, except to
+    /// Try.
     App {
         /// The program's file name, `Code.exe`, whatever its case. Needed to
         /// check a rule; `list_automations` leaves it out.

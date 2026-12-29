@@ -115,7 +115,8 @@ function chooseApp(name: string): void {
 }
 
 function appTyped(): void {
-  const name = programName(draftApp.value)
+  // As the rule has it, extension or not: a name written elsewhere stays so.
+  const name = draftApp.value === props.app ? props.app : programName(draftApp.value)
   badApp.value = name === null
   if (name !== null) chooseApp(name)
 }
