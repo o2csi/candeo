@@ -65,6 +65,21 @@ export interface SceneUndo {
   region?: string
 }
 
+/** What a file brings, read by Rust and not saved; layers bottom to top. */
+export interface SceneReview {
+  name: string
+  /** The name it would take now, its own being taken. */
+  renamed?: string
+  base: SceneLayer
+  layers: SceneLayer[]
+}
+
+/** The scenes once a file's was added, and the name it took. */
+export interface ImportedScene {
+  name: string
+  scenes: ListedScene[]
+}
+
 const at = (target: Target) => ({ device: deviceOf(target), region: regionOf(target) })
 
 /** The scenes that can be offered, in the order they were saved. */
@@ -97,6 +112,21 @@ export function deleteScene(name: string): Promise<SceneDeletion> {
 /** Refused once the scenes changed since the deletion. */
 export function restoreScene(deletion: number): Promise<ListedScene[]> {
   return invoke('restore_scene', { deletion })
+}
+
+/** Writes a scene in a new file of the Downloads folder; answers the file's name. */
+export function exportScene(name: string): Promise<string> {
+  return invoke('export_scene', { name })
+}
+
+/** Says what the text of a file brings: nothing is written. */
+export function reviewSceneFile(text: string): Promise<SceneReview> {
+  return invoke('review_scene_file', { text })
+}
+
+/** Adds the scene of a file, last, under the first free name. */
+export function importScene(text: string): Promise<ImportedScene> {
+  return invoke('import_scene', { text })
 }
 
 /** Previews a scene on a target, and says what it is there. */
