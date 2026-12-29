@@ -9860,7 +9860,7 @@ mod signal_tests {
             .expect("render");
             assert_eq!(at(&frame, row[0]), blue);
             assert_eq!(at(&frame, row[1]), [150, 150, 165], "another word: gray");
-            assert!(at(&frame, row[2])[0] < 40, "amber is low");
+            assert_eq!(at(&frame, row[2]), [26, 15, 0], "amber is low");
         }
     }
 
