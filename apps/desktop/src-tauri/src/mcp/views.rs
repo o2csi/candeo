@@ -652,9 +652,9 @@ pub(crate) struct AutomationsView {
 #[derive(Serialize, JsonSchema, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct RuleView {
-    /// The rule, in the shape `check_automation` takes; as written when it does
-    /// not read, but for `when`, which only keeps the fields of its kind and is
-    /// empty when the kind is unknown. The program an `app` trigger waits for is
+    /// The rule, in the shape `check_automation` takes. One that does not read is
+    /// as written, but for `when`, which only keeps the fields of its kind and is
+    /// empty when the kind is unknown; what is no object is an empty `when` alone. The program an `app` trigger waits for is
     /// left out: `name` under `when`, which `check_automation` needs.
     pub rule: Value,
     /// Why it does nothing: it does not read, or cannot apply.

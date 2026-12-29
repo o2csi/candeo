@@ -573,17 +573,17 @@ A rule is one sentence someone can read back:
 
 - **Duration for these triggers**: `for: { seconds }` ends the interruption
   after a time (a flash), for a time or a signal that asks for one; `idle`, `app`
-  and a signal that holds last as long as they do, and only *Try* uses it. **There is no second duration.** A first version of
-  this section announced a `while`, and the implementation of `idle` (#179)
+  and a signal that holds last as long as they do, and only *Try* uses it.
+  **There is no second duration.** A first version of this section announced a `while`, and the implementation of `idle` (#179)
   found it was not needed: "as long as the trigger holds" is a property of the
   occurrence, not of the rule — the resolver answers with an **open**
   occurrence, known to last only until the next look, and the scheduler reads a
   string of them as one run (§3.6). A `signal` trigger says "while `build` is
   `failed`" exactly that way, and adds no field to a rule.
 
-  **A `signal` rule takes either.** Without `for`, its occurrence is open and
-  lasts while the value holds, since the value was first set. With `for`, it
-  starts at **each receipt** of the value and lasts that long: a doorbell rung
+  **A `signal` rule takes either.** With `hold`, the default, its occurrence is
+  open and lasts while the value holds, since the value was first set. With
+  `hold: false`, it starts at **each receipt** of the value and lasts for `for`: a doorbell rung
   again flashes again, and rung during the flash lengthens it — one run, as
   back-to-back occurrences always are (§3.6). **There is no "becomes"**: the sender already chooses when to send,
   and the rule chooses how long it shows. The only comparison is equality;
