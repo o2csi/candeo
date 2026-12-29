@@ -12,7 +12,7 @@ import { type Blend, OPACITY_DEFAULT } from '../api/layers'
 import type { KeyInfo, OutlinePart } from '../api/types'
 import { t } from '../i18n'
 import { BLENDS, groupName, isKeyGroup } from './layers'
-import { ruleEffect } from './rules'
+import { ruleEffect, settled } from './rules'
 
 /**
  * `replace` is `show`; the others are `layer`: the whole keyboard, the function
@@ -78,7 +78,7 @@ export function withPlace(rule: Rule, place: Place): Rule {
   const { show: _show, layer, ...rest } = rule
   const { effect, params, bindings } = ruleEffect(rule)
   const kept = { effect, params: params ?? {}, ...(bindings && { bindings }) }
-  if (place === 'replace') return { ...rest, show: kept }
+  if (place === 'replace') return settled({ ...rest, show: kept })
   if (effect.startsWith('hardware:')) return rule
   const mask = maskOfPlace(place)
   const drawn: RuleLayer = {

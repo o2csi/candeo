@@ -24,6 +24,8 @@ type Item = Pick<SavedLayerView, 'name' | 'line' | 'effect' | 'swatch' | 'presse
 
 const props = defineProps<{
   title: string
+  /** A button beside the title. */
+  action?: string
   items: readonly Item[]
   /** The ⋯ menu's name for an item. */
   actions: (name: string) => string
@@ -40,6 +42,7 @@ const emit = defineEmits<{
   pick: [name: string]
   act: [name: string, action: string]
   undo: []
+  action: []
 }>()
 
 /** The items with the deleted one's *Undo* where it stood. */
@@ -52,7 +55,10 @@ function rows(): Array<Item | { deleted: string }> {
 
 <template>
   <section class="saved" :aria-labelledby="'saved-layers-title'">
-    <p id="saved-layers-title" class="title">{{ title }}</p>
+    <div class="head">
+      <p id="saved-layers-title" class="title">{{ title }}</p>
+      <button v-if="action" type="button" class="action" @click="emit('action')">{{ action }}</button>
+    </div>
     <template v-for="(row, i) in rows()" :key="'deleted' in row ? `deleted-${i}` : `item-${row.name}`">
       <div v-if="'deleted' in row" class="gone" role="status">
         <span>{{ gone(row.deleted) }}</span>
@@ -99,8 +105,16 @@ function rows(): Array<Item | { deleted: string }> {
   margin-bottom: var(--gap-3);
 }
 
-.title {
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gap-2);
   margin: 0 var(--gap-2) var(--gap-1);
+}
+
+.title {
+  margin: 0;
   color: var(--text-faint);
   font-size: 10px;
   letter-spacing: 0.08em;
@@ -191,6 +205,13 @@ function rows(): Array<Item | { deleted: string }> {
   border-radius: var(--r-md);
   background: var(--raised-2);
   color: var(--text-muted);
+  font-size: 12px;
+}
+
+.action {
+  min-height: 24px;
+  padding: 2px 6px;
+  color: var(--accent);
   font-size: 12px;
 }
 

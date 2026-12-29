@@ -23,6 +23,7 @@ mod autostart;
 mod catalog;
 mod controlled_folders;
 mod failure;
+mod front;
 mod hotplug;
 mod i18n;
 mod idle;
@@ -2211,6 +2212,9 @@ pub fn run() {
             mcp::request::mcp_request,
             mcp::request::answer_mcp_request,
             idle::idle_available,
+            front::front_available,
+            front::open_applications,
+            runtime::presses::keys_available,
             storage::list_effects,
             storage::save_effect_source,
             storage::compile_effect,
@@ -2252,6 +2256,9 @@ pub fn run() {
             presets::update_preset,
             presets::rename_preset,
             presets::delete_preset,
+            scenes::files::export_scene,
+            scenes::files::review_scene_file,
+            scenes::files::import_scene,
             scenes::list_scenes,
             scenes::scene_content,
             scenes::save_scene,

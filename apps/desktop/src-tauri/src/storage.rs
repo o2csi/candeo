@@ -90,7 +90,8 @@ const SOURCE_EXTENSION: &str = "ts";
 /// in any directory and whatever its extension.
 const RESERVED_NAMES: &[&str] = &[
     "con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8",
-    "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9",
+    "com9", "com¹", "com²", "com³", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8",
+    "lpt9", "lpt¹", "lpt²", "lpt³",
 ];
 
 // ---------------------------------------------------------------- exposed types
@@ -1762,10 +1763,10 @@ const MAX_NAME_LEN: usize = 64;
 
 /// Characters no Windows file name may hold. Refused on every system, so that a
 /// folder copied between machines means the same thing.
-const FORBIDDEN_CHARS: &[char] = &['<', '>', ':', '"', '/', '\\', '|', '?', '*'];
+pub(crate) const FORBIDDEN_CHARS: &[char] = &['<', '>', ':', '"', '/', '\\', '|', '?', '*'];
 
 /// True if Windows reserves this name as a device: `CON`, and `CON.txt` alike.
-fn is_reserved(name: &str) -> bool {
+pub(crate) fn is_reserved(name: &str) -> bool {
     let stem = name.split('.').next().unwrap_or(name).trim_end();
     RESERVED_NAMES.contains(&stem.to_ascii_lowercase().as_str())
 }
@@ -7189,7 +7190,7 @@ mod tests {
                     "effect": "hardware:off", "params": {},
                     "bindings": { "colour": "signal:status" }
                 },
-                "for": { "seconds": 32400 },
+                "for": { "seconds": 32400, "untilPressed": true },
                 "game": "cs2"
             }))
             .expect("a rule");
@@ -7212,6 +7213,10 @@ mod tests {
         mirror("CronTrigger", &serialized["when"]);
         let idle = crate::automations::resolver::Trigger::Idle { minutes: 10 };
         mirror("IdleTrigger", &idle);
+        let app = crate::automations::resolver::Trigger::App {
+            name: "Code.exe".into(),
+        };
+        mirror("AppTrigger", &app);
         let region = RegionRecord {
             region: "lid".into(),
             effect: Some("shipped:Rain".into()),

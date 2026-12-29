@@ -569,24 +569,30 @@ A rule is one sentence someone can read back:
   |---|---|
   | `signal` | `build` equals `failed`, while it does; `doorbell` equals `ring`, for 5 seconds at each ring |
   | `idle` | nobody has used the computer for 10 minutes — shipped (#179), see §3.6 |
-  | `app` | an application in the foreground (later) |
+  | `app` | Code is in front — shipped (#476), see §3.7 |
 
 - **Duration for these triggers**: `for: { seconds }` ends the interruption
-  after a time (a flash). **There is no second duration.** A first version of
-  this section announced a `while`, and the implementation of `idle` (#179)
+  after a time (a flash), for a time or a signal that asks for one; `idle`, `app`
+  and a signal that holds last as long as they do, and only *Try* uses it.
+  **There is no second duration.** A first version of this section announced a `while`, and the implementation of `idle` (#179)
   found it was not needed: "as long as the trigger holds" is a property of the
   occurrence, not of the rule — the resolver answers with an **open**
   occurrence, known to last only until the next look, and the scheduler reads a
   string of them as one run (§3.6). A `signal` trigger says "while `build` is
   `failed`" exactly that way, and adds no field to a rule.
 
-  **A `signal` rule takes either.** Without `for`, its occurrence is open and
-  lasts while the value holds, since the value was first set. With `for`, it
-  starts at **each receipt** of the value and lasts that long: a doorbell rung
+  **A `signal` rule takes either.** With `hold`, the default, its occurrence is
+  open and lasts while the value holds, since the value was first set. With
+  `hold: false`, it starts at **each receipt** of the value and lasts for `for`: a doorbell rung
   again flashes again, and rung during the flash lengthens it — one run, as
   back-to-back occurrences always are (§3.6). **There is no "becomes"**: the sender already chooses when to send,
   and the rule chooses how long it shows. The only comparison is equality;
   thresholds on numbers belong to bindings (§2.3.1).
+
+  **A rule that adds a layer may also last until one of its keys is pressed**:
+  `for: { seconds, untilPressed: true }`, for a schedule or a signal that does not
+  hold. Presses are compared and not kept. See
+  [`composition.md`](composition.md) §3.6.
 - **Action**: any effect of the library or a hardware effect, including *Off*,
   with its own settings. A rule does not borrow the device's saved settings for
   that effect: the hourly clock and the clock applied by hand need not look the
@@ -595,6 +601,7 @@ A rule is one sentence someone can read back:
   the higher one runs; when it ends, the next active one, or the applied effect.
   A rule hidden by a higher one is not postponed: its occurrence goes by unseen.
   The hourly clock placed under the night never shows at night.
+  One that waits for a key press still waits, and shows once nothing hides it.
 
 ### 3.3 What someone does during an interruption
 
@@ -725,6 +732,41 @@ engine:
   No end is announced; it ends at the first input, within a second. Minutes only:
   the use is "when I am away", and the tick is a second anyway.
 
+### 3.7 The application in front (#476)
+
+`when: { "kind": "app", "name": "Code.exe" }` applies while that program's window is
+in front. Windows only: Wayland tells no program which window is in front, so the
+choice is shown unavailable on Linux and such a rule does nothing there.
+
+- **An application is its program's file name**, not its path: updates and the Store
+  move the path. Two programs with one name are one application. Names are compared
+  whole, in upper case, as Windows ignores case in file names. Candeo is an
+  application like another: opening its window ends the rule for the one before.
+- **It counts after a second.** Crossing a window with Alt+Tab must not restart a
+  lighting twice. An application, or none, is *settled* once it has been read in
+  front for a second without another between, on a clock nobody sets, and stays so
+  until another one is. The scheduler looks again as that second ends rather than at
+  its next tick: a change shows one to two seconds after it. On a device, a rule for
+  one application follows a rule for another with no lighting between them.
+- **A visit is the occurrence.** Each time an application settles is a visit, with a
+  number. *Resume* ends the visit under way for a rule, as applying an effect does
+  for one that replaces the lighting, however long it lasts; the next one shows the rule again, however soon. An instant would not do: a
+  visit started before the computer's clock moved has no date to trust.
+- **It is read only for a rule that waits for it**: one switched on, automations not
+  paused. Otherwise nothing is read and what was settled is forgotten.
+- **What Windows is asked**: the window in front, its process, and the file name of
+  that process's program, readable for one run as administrator too. A Store
+  application's window belongs to `ApplicationFrameHost.exe`: the program is then the
+  one other process its child windows belong to, and none when there are several.
+  A name that cannot be read is no application. A reading takes less than a
+  millisecond (Windows 11, 2026-12-29). The title is never read.
+- **The name stays between the person and their settings.** No log line, diagnostic
+  or line of *Activity* says it; an assistant sees that a rule waits for an
+  application, not which ([`mcp-server.md`](mcp-server.md)). A rule refused on saving
+  is refused without repeating it.
+- **The tab offers the programs that have a window** now, about those Alt+Tab
+  shows, read as the choice opens, or takes a name typed.
+
 ## 4. Order of work
 
 Each step is one pull request, with its issue:
@@ -743,6 +785,7 @@ Each step is one pull request, with its issue:
    of §2.3.1 and the bag for effect authors.
 6. **`idle` trigger** (#179), on Windows; Linux follows (#183). Then system
    metrics, if asked.
+7. **`app` trigger** (#476), on Windows.
 
 ## 5. Out of scope
 
