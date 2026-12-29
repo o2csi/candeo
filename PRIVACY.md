@@ -21,6 +21,12 @@ None of it is sent anywhere. There is no account to create, no identifier
 assigned, and no telemetry: the application does not count launches, does not
 report which effects run, and sends nothing it reads about the computer.
 
+**A scene you export is a file for you to give.** It is written in your Downloads
+folder, and Candeo sends it nowhere. It holds the scene's name, the model of the
+device it was saved on, and its effects by name with their settings: the texts
+you typed in them and the names of the signals they follow included. No serial
+number, no path, no computer or user name is added.
+
 **A keyboard's serial number is never written down.** The settings and the log
 identify a unit by a fingerprint derived from it, so two keyboards of the same
 model can be told apart, in the settings or in a bug report, without the serial
