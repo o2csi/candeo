@@ -10,10 +10,12 @@ import type {
   EffectParams,
   HeldSignal,
   Rule,
+  RuleMask,
   RuleShow,
   SignalTrigger,
 } from '../api/candeo'
 import { startingParams } from '../api/candeo'
+import type { Board } from './place'
 import { signalText } from './signals'
 
 // ---------------------------------------------------------------- when
@@ -166,7 +168,7 @@ export function signalTrigger(
 
 /** A signal rule shown for as long as the value holds. Its `for` stays, for Try. */
 export function whileItHolds(rule: Rule): Rule {
-  return rule.when.kind === 'signal' ? { ...rule, when: { ...rule.when, hold: true } } : rule
+  return rule.when.kind === 'signal' ? settled({ ...rule, when: { ...rule.when, hold: true } }) : rule
 }
 
 /** A signal rule flashed for `seconds` at each receipt of the value. */
@@ -174,6 +176,50 @@ export function flashedFor(rule: Rule, seconds: number): Rule {
   return rule.when.kind === 'signal'
     ? { ...rule, when: { ...rule.when, hold: false }, for: { seconds } }
     : rule
+}
+
+// ---------------------------------------------------------------- until a press
+
+/** Whether a rule can last until a press: Rust refuses it elsewhere (`Rule::problem`). */
+function canWait(rule: Rule): boolean {
+  return rule.layer !== undefined && rule.game === undefined && rule.when.kind !== 'idle' && !holds(rule.when)
+}
+
+/** Whether a rule's layer stays until one of its keys is pressed. */
+export function untilPressed(rule: Rule): boolean {
+  return rule.for?.untilPressed === true && canWait(rule)
+}
+
+/** The rule's layer kept until one of its keys is pressed; tried, it shows for ten seconds. */
+export function lastingUntilPressed(rule: Rule): Rule {
+  const when = rule.when.kind === 'signal' ? { ...rule.when, hold: false } : rule.when
+  return { ...rule, when, for: { seconds: 10, untilPressed: true } }
+}
+
+/** The rule without the press it waits for, where what it became waits for none. */
+export function settled(rule: Rule): Rule {
+  return rule.for?.untilPressed === true && !canWait(rule) ? { ...rule, for: { seconds: rule.for.seconds } } : rule
+}
+
+/** The rule waiting for something else. One that lasts until a press still does, where it can. */
+export function withTrigger(rule: Rule, when: Rule['when']): Rule {
+  const flashed = when.kind === 'signal' && untilPressed(rule) ? { ...when, hold: false } : when
+  return settled({ ...rule, when: flashed })
+}
+
+/** Whether *until one of its keys is pressed* is offered: one of its keyboards has such a key. */
+export function offersPress(rule: Rule, boards: readonly Board[]): boolean {
+  if (!rule.layer || rule.game !== undefined || rule.when.kind === 'idle') return false
+  return boards.some((board) => hasKey(rule.layer?.mask, board))
+}
+
+/** Whether `mask` lights a key of `board` that sends something: Fn does not. */
+function hasKey(mask: RuleMask | null | undefined, board: Board): boolean {
+  const keys = (board.layout?.keys ?? []).filter((k) => k.scancode !== undefined)
+  if (!mask) return keys.length > 0
+  const group = board.groups?.find((g) => g.id === mask.group)?.positions ?? []
+  const named = new Set((mask.keys ?? []).map((k) => parseInt(k, 16)))
+  return keys.some((k) => group.includes(k.index) || named.has(k.scancode!))
 }
 
 // ---------------------------------------------------------------- for
@@ -241,7 +287,7 @@ export function withRuleEffect(rule: Rule, change: (effect: RuleShow) => RuleSho
   const { show, layer, ...rest } = rule
   const { effect, params, bindings } = change(ruleEffect(rule))
   const changed: RuleShow = { effect, params, ...(bindings && { bindings }) }
-  if (!layer || effect.startsWith('hardware:')) return { ...rest, show: changed }
+  if (!layer || effect.startsWith('hardware:')) return settled({ ...rest, show: changed })
   const { effect: _effect, params: _params, bindings: _bindings, ...look } = layer
   return { ...rest, layer: { ...changed, ...look } }
 }

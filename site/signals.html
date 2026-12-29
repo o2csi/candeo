@@ -129,7 +129,9 @@ Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:7317/signals?ttl=0" `
         <p>
           <strong>While it holds</strong> suits a state: the rule lasts from the moment the value
           arrives until it changes, expires or is erased. <strong>For 5 seconds</strong> suits an
-          event: a flash at each receipt, so a doorbell rung again flashes again. Rules keep their
+          event: a flash at each receipt, so a doorbell rung again flashes again.
+          <strong>Until one of its keys is pressed</strong> suits what you must not miss: the keys
+          stay lit until you press one of them. Rules keep their
           priority and their <em>Try</em> — see <a href="automations.html">automations</a>.
         </p>
 

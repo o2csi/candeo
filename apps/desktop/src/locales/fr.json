@@ -613,6 +613,7 @@
     "idleUnavailable": "Indisponible sur ce système.",
     "idleRuleUnavailable": "Ce système n'indique pas quand l'ordinateur est inactif : cette règle ne fait rien.",
     "untilBack": "jusqu'au retour de quelqu'un",
+    "untilPressed": "jusqu'à l'appui sur une de ses touches",
     "signal": "quand « {name} » vaut « {value} »",
     "signalField": "Quand un signal",
     "signalName": "Nom",

@@ -281,6 +281,23 @@ top of what runs, for as long as it is under way, and takes it away after:
   under way on the device, overlays included; *Pause automations*. Applying
   another effect by hand changes the base and **leaves overlays**: they hide
   nothing the gesture chose.
+- **Until one of its keys is pressed.** With `for: { seconds, untilPressed: true }`,
+  the layer stays past its seconds, with no announced end, until a key it lights
+  is pressed on a keyboard of the model it is shown on: it then goes from every
+  device of the rule. It is for a rule with a layer, on a schedule or on a signal
+  that does not hold; anywhere else the rule is invalid.
+  - **A press counts where the layer is shown**, one second after it appears, so
+    that a key already on its way does not end what nobody has seen. Any other key,
+    another keyboard, or a layer hidden at that moment changes nothing. The press
+    still reaches the program in front.
+  - **Hidden, it waits**, and shows once it can. Another occurrence does not
+    restart it; one that comes after the press lights it again.
+  - **What ends it otherwise**: *Resume* on that device, *Pause automations*, the
+    rule switched off, deleted or given another trigger, and quitting Candeo. The
+    value changing, expiring or being erased does not.
+  - **Without a key to press** — a system where keys are not read, a mask on no
+    key of its keyboards — it lasts its `seconds`, which are also what *Try* lasts.
+  - What is read of the keyboard meanwhile is in [`key-input.md`](key-input.md) §3.
 - **Where it shows.** The device's card and the tray name it, *Build failed adds a
   layer*, or say it waits for one of Candeo's effects. One *Resume* ends everything
   rules do there: in the tray, and in *Effects* for the selected device. Above the selected device's own layers, *Effects* lists

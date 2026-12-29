@@ -587,6 +587,10 @@ A rule is one sentence someone can read back:
   back-to-back occurrences always are (§3.6). **There is no "becomes"**: the sender already chooses when to send,
   and the rule chooses how long it shows. The only comparison is equality;
   thresholds on numbers belong to bindings (§2.3.1).
+
+  **A rule that adds a layer may also last until one of its keys is pressed**:
+  `for: { seconds, untilPressed: true }`, for a schedule or a signal that does not
+  hold. See [`composition.md`](composition.md) §3.6.
 - **Action**: any effect of the library or a hardware effect, including *Off*,
   with its own settings. A rule does not borrow the device's saved settings for
   that effect: the hourly clock and the clock applied by hand need not look the

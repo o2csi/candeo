@@ -29,8 +29,11 @@ replaced by its fingerprint the next time Candeo saves them.
 
 **Key presses are not read**, except by an effect that declares it reacts to
 typing — and then only as key positions and times, in memory, for the effect
-being drawn. Nothing is written to the log or to disk, and nothing leaves the
-computer.
+being drawn — and while a rule set to last *until one of its keys is pressed*
+is showing: each press is then compared with the keys the rule lights, and not
+kept. Only which keys are held down stays in memory meanwhile, so that a held
+key counts once. Nothing is written to the log or to disk, and nothing leaves
+the computer.
 
 **The sound the computer plays is not captured**, except while an effect that
 reacts to sound runs, a setting follows the sound, or Settings › Sound shows its

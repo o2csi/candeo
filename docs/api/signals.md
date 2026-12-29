@@ -115,7 +115,10 @@ device, show an effect —
 - **while it holds**, for a state: the device shows the effect from the moment
   the value arrives until it changes, expires or is erased;
 - **for a few seconds**, for an event: a flash at each receipt, so a doorbell rung
-  again flashes again.
+  again flashes again;
+- **until one of its keys is pressed**, for something to acknowledge: the keys stay
+  lit after the value changed or expired, and go out when you press one of them. For
+  a rule that keeps your lighting underneath, on Windows.
 
 **Send a test signal**, in Settings, tries a rule before any sender exists; the
 list above it shows what arrived, and when each value expires.

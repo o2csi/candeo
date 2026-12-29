@@ -186,11 +186,11 @@ fn named<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Option<String>, D:
 /// How long an occurrence lasts.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, schemars::JsonSchema)]
 pub struct Lasts {
-    /// For [`Self::until_pressed`], what *Try* lasts, and the rule where no key
-    /// can end it.
+    /// With `untilPressed`, what *Try* lasts, and the rule where no key can end
+    /// it.
     pub seconds: u32,
-    /// Its layer stays until one of the keys it lights is pressed
-    /// (`docs/design/composition.md` §3.6).
+    /// The layer stays until one of the keys it lights is pressed. For a rule
+    /// with `layer`, on a schedule or on a signal whose `hold` is false.
     #[serde(
         rename = "untilPressed",
         default,
