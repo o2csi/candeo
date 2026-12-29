@@ -30,8 +30,9 @@ import {
   type DimmingMode,
 } from '../composables/dimming'
 import { offered, offeredSources, SYSTEM_LABELS } from '../composables/systemSources'
-import { signalText } from '../composables/signals'
+import { heldNames } from '../composables/signals'
 import { t } from '../i18n'
+import SignalNameField from './SignalNameField.vue'
 
 const props = defineProps<{
   /** Prefix for the ids inside: one card, one of these. */
@@ -144,10 +145,6 @@ function onSound(e: Event): void {
   if (chosen) emit('change', followingSound(props.dimming, chosen), true)
 }
 
-function onName(e: Event): void {
-  name.value = (e.target as HTMLInputElement).value
-}
-
 function onNameEnd(): void {
   const next = followingSignal(props.dimming, name.value)
   if (next !== null && next.source !== props.dimming?.source) emit('change', next, true)
@@ -209,23 +206,15 @@ function onFloor(e: Event, commit: boolean): void {
     </select>
 
     <template v-if="mode === 'signal'">
-      <input
-        class="field mono"
-        type="text"
-        spellcheck="false"
-        autocomplete="off"
-        :list="`${id}-held`"
+      <SignalNameField
+        v-model="name"
+        :names="heldNames(signals)"
         :placeholder="t('effects.params.signalName')"
-        :aria-label="labels.signal"
-        :aria-invalid="refused"
-        :value="name"
+        :label="labels.signal"
+        :invalid="refused"
         :disabled="firmware"
-        @input="onName"
-        @change="onNameEnd"
+        @commit="onNameEnd"
       />
-      <datalist :id="`${id}-held`">
-        <option v-for="s in signals" :key="s.name" :value="s.name" :label="signalText(s.value)" />
-      </datalist>
       <p v-if="refused" class="bad" role="alert">
         {{ t('errors.signalNameInvalid', { name: name.trim() }) }}
       </p>
@@ -332,10 +321,6 @@ function onFloor(e: Event, commit: boolean): void {
   color: var(--text);
   font: inherit;
   font-size: 12px;
-}
-
-.field[aria-invalid='true'] {
-  border-color: var(--bad);
 }
 
 input[type='range'] {

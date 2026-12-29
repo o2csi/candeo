@@ -36,6 +36,7 @@ import {
   PORT_MAX,
   PORT_MIN,
   alive,
+  heldNames,
   interfaceRows,
   signalText,
   signalsAddress,
@@ -54,6 +55,7 @@ import {
 import { useDevice } from '../composables/useDevice'
 import { t } from '../i18n'
 import FailureNote from './FailureNote.vue'
+import SignalNameField from './SignalNameField.vue'
 
 const uid = useId()
 const { devices } = useDevice()
@@ -448,20 +450,13 @@ onBeforeUnmount(() => {
       </FailureNote>
       <form class="level" @submit.prevent="send">
         <label :for="`${uid}-name`">{{ t('settings.signals.name') }}</label>
-        <input
+        <!-- The names something waits for too: a test signal is how a binding is tried. -->
+        <SignalNameField
           :id="`${uid}-name`"
           v-model="testName"
-          class="field mono"
-          type="text"
-          spellcheck="false"
-          autocomplete="off"
-          :list="`${uid}-names`"
+          class="name"
+          :names="[...heldNames(shown), ...expected]"
         />
-        <!-- The names something waits for too: a test signal is how a binding is tried. -->
-        <datalist :id="`${uid}-names`">
-          <option v-for="signal in shown" :key="signal.name" :value="signal.name" />
-          <option v-for="signal in expected" :key="signal.name" :value="signal.name" />
-        </datalist>
         <label :for="`${uid}-value`">{{ t('settings.signals.value') }}</label>
         <input
           :id="`${uid}-value`"
@@ -559,6 +554,14 @@ h3 {
 }
 
 .field {
+  width: 12em;
+}
+
+.name {
+  --field-pad: 5px;
+  --field-radius: var(--r-md);
+  --field-size: 13px;
+
   width: 12em;
 }
 
