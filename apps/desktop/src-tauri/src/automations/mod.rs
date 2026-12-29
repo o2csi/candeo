@@ -360,6 +360,7 @@ fn tick(app: &AppHandle) {
         Ok(read) => read,
         Err(e) => {
             tracing::debug!("automations skip a second, settings not read: {e}");
+            automations.leave_keys(&state.engine);
             return;
         }
     };
@@ -429,22 +430,26 @@ fn pressed(app: &AppHandle, press: Press) {
 impl Automations {
     /// Reads key presses while a layer they may end is shown, and no longer.
     fn follow_keys(&self, engine: &Engine, listen: impl FnOnce() -> Listening) {
-        let wanted = {
-            let tables = self.tables.lock().unwrap();
-            engine.overlays().waits_for_a_key(tables.waits.armed())
-        };
+        self.leave_keys(engine);
         let mut keys = self.keys.lock().unwrap();
-        if wanted == keys.is_some() {
-            return;
-        }
-        let since = wanted.then(|| {
+        if keys.is_none() && self.waits_for_a_key(engine) {
             *keys = Some(listen());
-            Instant::now()
-        });
-        self.tables.lock().unwrap().reading = since;
-        if !wanted {
+            self.tables.lock().unwrap().reading = Some(Instant::now());
+        }
+    }
+
+    /// Stops reading them once no such layer is shown, which needs no settings.
+    fn leave_keys(&self, engine: &Engine) {
+        let mut keys = self.keys.lock().unwrap();
+        if keys.is_some() && !self.waits_for_a_key(engine) {
+            self.tables.lock().unwrap().reading = None;
             *keys = None;
         }
+    }
+
+    fn waits_for_a_key(&self, engine: &Engine) -> bool {
+        let tables = self.tables.lock().unwrap();
+        engine.overlays().waits_for_a_key(tables.waits.armed())
     }
 
     /// Ends the layers waiting for `press`, with all that came up to `mark`;
@@ -2038,6 +2043,8 @@ pub(crate) mod tests {
         assert_eq!(desk.status().overlays[0].until, None, "no end to announce");
 
         desk.later(10);
+        desk.signals.get_mut("a").unwrap().value = crate::signals::store::Scalar::Flag(false);
+        desk.later(10);
         desk.signals.clear();
         desk.later(600);
         desk.hold("a", desk.now);
@@ -2125,6 +2132,7 @@ pub(crate) mod tests {
         let first = desk.overlays();
         desk.later(30);
         assert_eq!(desk.listed(), ["a"]);
+        assert_eq!(desk.status().overlays[0].until, None, "no end to announce");
         desk.later(35);
         assert!(Arc::ptr_eq(&first[0], &desk.overlays()[0]), "started again");
         assert!(desk.press(KEYBOARD, W));
@@ -2345,6 +2353,20 @@ pub(crate) mod tests {
         assert!(desk.press(SECOND, SPACE));
     }
 
+    /// What came while its rule was off was read by nobody: it waits, as a flash
+    /// would show it.
+    #[test]
+    fn a_rule_switched_on_reads_what_just_came() {
+        let mut desk = Desk::new(vec![until_pressed("a")]);
+        desk.rules[0].enabled = false;
+        desk.tick();
+        assert_eq!(desk.listed(), [""; 0]);
+        desk.rules[0].enabled = true;
+        desk.tick();
+        desk.later(20);
+        assert_eq!(desk.listed(), ["a"]);
+    }
+
     /// What came during a pause waits if a flash would still show it after.
     #[test]
     fn a_pause_shorter_than_the_seconds_loses_nothing() {
@@ -2414,6 +2436,13 @@ pub(crate) mod tests {
         };
         let mut desk = Desk::new(vec![until_pressed("a")]);
         desk.keys = false;
+        over(&mut desk);
+
+        // The mask covers none at first, the keyboard being another one.
+        let mut desk = Desk::new(vec![until_pressed("a")]);
+        desk.layout = |_| None;
+        desk.tick();
+        desk.layout = boards;
         over(&mut desk);
 
         // The keys come back before the seconds are over.
@@ -2543,6 +2572,15 @@ pub(crate) mod tests {
         assert!(!desk.presses.wanted());
         desk.signals.remove("b");
         desk.tick();
+        desk.shown();
+        assert!(desk.presses.wanted());
+
+        // Its device gone, without a decision: the settings cannot be read.
+        desk.automations.leave_keys(&desk.engine);
+        assert!(desk.presses.wanted(), "still shown");
+        desk.engine.overlays().took(KEYBOARD, 1, &[]);
+        desk.automations.leave_keys(&desk.engine);
+        assert!(!desk.presses.wanted());
         desk.shown();
         assert!(desk.presses.wanted());
 

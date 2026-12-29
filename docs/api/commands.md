@@ -1643,9 +1643,10 @@ holds, like idle; without, it starts at **each receipt** of the value and lasts
 lengthens it. An expired or erased value applies no more.
 
 With `untilPressed`, the layer stays after `for` seconds, whatever becomes of the
-signal, until a key it lights is pressed on a keyboard it is shown on; `until` is
-absent from `engine_status`. `seconds` is then what *Try* lasts, and the rule where
-no key can end it (`docs/design/composition.md` §3.6).
+signal, until a key it lights is pressed on a keyboard it is shown on, each press
+being compared and not kept; `until` is absent from `engine_status`. `seconds` is
+then what *Try* lasts, and the rule where no key can end it
+(`docs/design/composition.md` §3.6).
 
 Rules live in Rust and run with the window closed. A scheduler thread decides every
 second, on the second, and at once when a rule is saved, tried, or the pause

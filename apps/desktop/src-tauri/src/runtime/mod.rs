@@ -7310,13 +7310,14 @@ mod tests {
 
         out.failing.store(true, Ordering::Relaxed);
         wait_for("shown by a write that failed", || !shown(&desk));
-        out.failing.store(false, Ordering::Relaxed);
-        if !out.closed.load(Ordering::Relaxed) {
-            wait_for("not shown after a failure", || shown(&desk));
-            desk.engine.stop(KEYBOARD);
-            assert!(!shown(&desk), "by a loop that ended");
-        }
         desk.engine.stop(KEYBOARD);
+        out.failing.store(false, Ordering::Relaxed);
+        out.closed.store(false, Ordering::Relaxed);
+
+        start(&desk);
+        wait_for("not shown after a failure", || shown(&desk));
+        desk.engine.stop(KEYBOARD);
+        assert!(!shown(&desk), "by a loop that ended");
     }
 
     /// The loop's own frames: a write held on its way shows nothing yet.

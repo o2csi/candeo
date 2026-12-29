@@ -297,7 +297,8 @@ top of what runs, for as long as it is under way, and takes it away after:
     value changing, expiring or being erased does not.
   - **Without a key to press** — a system where keys are not read, a mask on no
     key of its keyboards — it lasts its `seconds`, which are also what *Try* lasts.
-  - What is read of the keyboard meanwhile is in [`key-input.md`](key-input.md) §3.
+  - Each press is compared with those keys and not kept: see
+    [`key-input.md`](key-input.md) §3.
 - **Where it shows.** The device's card and the tray name it, *Build failed adds a
   layer*, or say it waits for one of Candeo's effects. One *Resume* ends everything
   rules do there: in the tray, and in *Effects* for the selected device. Above the selected device's own layers, *Effects* lists

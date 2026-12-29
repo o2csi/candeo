@@ -178,6 +178,8 @@ describe('until one of its keys is pressed', () => {
       when: { ...flash.when, hold: true },
       for: { seconds: 10 },
     })
+    const never: Rule = { ...flash, for: { seconds: 5, untilPressed: false } }
+    expect(whileItHolds(never).for).toEqual({ seconds: 5 })
   })
 
   it('stays from a time to a signal and back, and goes with idleness', () => {

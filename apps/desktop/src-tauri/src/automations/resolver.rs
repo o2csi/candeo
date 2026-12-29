@@ -743,6 +743,8 @@ mod tests {
         // Not asked for, nothing changes, wherever it is written.
         let usual = read(raw(signal(true), "show", until(false.into()))).expect("a valid rule");
         assert!(!usual.lasts.until_pressed);
+        let usual = read(raw(cron.clone(), "layer", until(false.into()))).expect("a valid rule");
+        assert!(!usual.lasts.until_pressed);
         let absent = read(raw(
             cron.clone(),
             "show",

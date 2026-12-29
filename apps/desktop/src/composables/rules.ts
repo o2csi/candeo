@@ -168,7 +168,9 @@ export function signalTrigger(
 
 /** A signal rule shown for as long as the value holds. Its `for` stays, for Try. */
 export function whileItHolds(rule: Rule): Rule {
-  return rule.when.kind === 'signal' ? settled({ ...rule, when: { ...rule.when, hold: true } }) : rule
+  if (rule.when.kind !== 'signal') return rule
+  const { untilPressed: _, ...kept } = rule.for ?? { seconds: 10 }
+  return { ...rule, when: { ...rule.when, hold: true }, ...(rule.for && { for: kept }) }
 }
 
 /** A signal rule flashed for `seconds` at each receipt of the value. */

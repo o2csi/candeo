@@ -118,7 +118,8 @@ device, show an effect —
   again flashes again;
 - **until one of its keys is pressed**, for something to acknowledge: the keys stay
   lit after the value changed or expired, and go out when you press one of them. For
-  a rule that keeps your lighting underneath, on Windows.
+  a rule that keeps your lighting underneath, on Windows. Each press is compared
+  with those keys and not kept.
 
 **Send a test signal**, in Settings, tries a rule before any sender exists; the
 list above it shows what arrived, and when each value expires.
