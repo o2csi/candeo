@@ -2055,6 +2055,10 @@ impl Engine {
         &self.overlays
     }
 
+    pub(crate) fn presses(&self) -> &Arc<Presses> {
+        &self.presses
+    }
+
     fn inputs(&self) -> Inputs {
         Inputs {
             presses: Arc::clone(&self.presses),
@@ -3081,6 +3085,11 @@ fn render_loop(
         Target::Preview(_) => Vec::new(),
     };
     let mut over = overlays::Over::default();
+    let shown = matches!(target, Target::Device(_)).then(|| OnDevice {
+        table: &inputs.overlays,
+        device,
+        by: Arc::as_ptr(&shared) as usize,
+    });
     // Frames still written though nothing rendered: see [`SETTLING_FRAMES`].
     let mut settling: u32 = 0;
     let mut turned_off = false;
@@ -3250,9 +3259,12 @@ fn render_loop(
                 settling = SETTLING_FRAMES;
                 composed(&over.drawn().collect::<Vec<_>>())
             };
-            emit(&shared, out.as_ref(), &mut taken_over, &mut frame, &|| {
+            let taken = emit(&shared, out.as_ref(), &mut taken_over, &mut frame, &|| {
                 inputs.overlays.clear(device);
             });
+            if let Some(shown) = &shown {
+                shown.took(if taken { over.overlays() } else { &[] });
+            }
         }
         frame = frame.wrapping_add(1);
 
@@ -3641,17 +3653,39 @@ fn name_the_cause(error: String, budget: &Budget, subject: &str, granted: &str) 
     error
 }
 
+/// The overlays a loop has on its device, none once it ended.
+struct OnDevice<'a> {
+    table: &'a overlays::Table,
+    device: DeviceRef,
+    by: usize,
+}
+
+impl OnDevice<'_> {
+    fn took(&self, overlays: &[Arc<overlays::Overlay>]) {
+        self.table.took(self.device, self.by, overlays);
+    }
+}
+
+impl Drop for OnDevice<'_> {
+    fn drop(&mut self) {
+        self.took(&[]);
+    }
+}
+
 /// The two outputs, independent: either one may be absent, and both get what
 /// `frame` gives, asked for once. `closed` is called as the device is dropped
 /// after too many failed writes: what is late must not show once it opens again.
+/// Says whether the device took the frame; it may have dropped it, as one like
+/// the last or too soon after it.
 fn emit(
     shared: &Shared,
     out: &dyn DeviceOut,
     taken_over: &mut bool,
     frame: &mut dyn FnMut() -> Vec<u8>,
     closed: &dyn Fn(),
-) {
+) -> bool {
     let mut written = None;
+    let mut taken = false;
     if !shared.to_keyboard.load(Ordering::Relaxed) {
         // Output deliberately turned off: this is not a fault, but the frames
         // reach no keyboard and the interface must be able to say so.
@@ -3699,6 +3733,7 @@ fn emit(
                     tracing::info!("writing to the device recovered");
                 }
                 shared.reaching.store(true, Ordering::Relaxed);
+                taken = true;
             }
             Some(Err(e)) if abandon => {
                 // The device was dropped under its own lock (see
@@ -3737,6 +3772,7 @@ fn emit(
     if let Some(ch) = shared.frames.lock().unwrap().as_ref() {
         let _ = ch.send(InvokeResponseBody::Raw(bytes));
     }
+    taken
 }
 
 /// The layout as the effect sees it.
@@ -6971,7 +7007,7 @@ mod tests {
 
     // ------------------------------------------------------------ overlays
 
-    use crate::automations::tests::{drawing, held, Desk, Rule, KEYBOARD};
+    use crate::automations::tests::{drawing, held, waiting, Desk, Rule, KEYBOARD};
 
     /// Three clocks at once, none saturated before 8 s: its time in red, its
     /// frame count in green, a value its script keeps in blue.
@@ -7238,6 +7274,80 @@ mod tests {
                 "devices": [{ "vid": device.vid, "pid": device.pid }],
             }),
         )
+    }
+
+    /// A press counts once the device took a frame with the layer, for as long as
+    /// it takes them: not while the frame is on its way, nor while nothing is
+    /// sent, nor once a write failed or the loop ended.
+    #[test]
+    fn a_press_ends_a_layer_the_device_shows() {
+        let out = Arc::new(Output::default());
+        let rule = waiting("a", serde_json::json!({}));
+        let mut desk = acting(KEYBOARD, |_| Some(layout()), vec![rule], &out);
+        let (heard, hears) = std::sync::mpsc::channel();
+        desk.engine.overlays().tell(heard);
+        let start = |desk: &Desk| {
+            let base = based(solid("blue", [0, 0, 200]));
+            start_stack(&desk.engine, KEYBOARD, layout(), &out, base);
+        };
+        start(&desk);
+        frames_since(&out);
+        let device = at_the_device(&out);
+        desk.next();
+        let shown = |desk: &Desk| desk.engine.overlays().pressed_late(KEYBOARD, 0x11);
+        assert!(!shown(&desk));
+        drop(device);
+        // The next frame has it, held on its way after others went through.
+        wait_for("not composed", || desk.overlays()[0].drawn());
+        wait_for("not shown", || shown(&desk));
+        assert!(hears.try_recv().is_ok(), "the scheduler hears of it");
+
+        desk.engine.set_to_keyboard(KEYBOARD, false);
+        wait_for("still shown", || !shown(&desk));
+        assert!(desk.overlays()[0].drawn(), "composed all the same");
+        desk.engine.set_to_keyboard(KEYBOARD, true);
+        wait_for("not shown again", || shown(&desk));
+
+        out.failing.store(true, Ordering::Relaxed);
+        wait_for("shown by a write that failed", || !shown(&desk));
+        out.failing.store(false, Ordering::Relaxed);
+        if !out.closed.load(Ordering::Relaxed) {
+            wait_for("not shown after a failure", || shown(&desk));
+            desk.engine.stop(KEYBOARD);
+            assert!(!shown(&desk), "by a loop that ended");
+        }
+        desk.engine.stop(KEYBOARD);
+    }
+
+    /// The loop's own frames: a write held on its way shows nothing yet.
+    #[test]
+    fn a_layer_on_its_way_is_not_shown() {
+        let engine = Engine::default();
+        let out = Arc::new(Output::default());
+        start_stack(
+            &engine,
+            FIRST,
+            layout(),
+            &out,
+            based(effect("clocks", CLOCKS)),
+        );
+        frames_since(&out);
+        let red = covering("red", solid("red", [200, 0, 0]), mask_group("wasd"));
+        let gate = at_the_device(&out);
+        want(&engine, FIRST, &[&red]);
+        let written = out.written.load(Ordering::Relaxed);
+        drop(gate);
+        // That one is from before the layer: the next one has it.
+        wait_for("no frame went", || {
+            out.written.load(Ordering::Relaxed) > written
+        });
+        let gate = out.gate.lock().unwrap();
+        wait_for("not composed", || red.drawn());
+        assert!(!engine.overlays().pressed_late(FIRST, 0x11));
+        drop(gate);
+        wait_for("not shown", || engine.overlays().pressed_late(FIRST, 0x11));
+        assert!(!engine.overlays().pressed_late(FIRST, 0x01));
+        engine.stop(FIRST);
     }
 
     /// A rule whose effect does not load costs a whole device nothing: its

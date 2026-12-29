@@ -922,6 +922,11 @@ export interface RuleMask {
 
 export interface RuleDuration {
   seconds: number
+  /**
+   * The layer stays until one of the keys it lights is pressed: `seconds` is then
+   * what *Try* lasts, and the rule where no key can be read.
+   */
+  untilPressed?: boolean
 }
 
 /**
@@ -1105,6 +1110,11 @@ export function tryRule(id: string): Promise<void> {
 /** Whether this system says how long the computer has been idle (#179, #183). */
 export function idleAvailable(): Promise<boolean> {
   return invoke('idle_available')
+}
+
+/** Whether this system reads key presses, for a rule that lasts until one. */
+export function keysAvailable(): Promise<boolean> {
+  return invoke('keys_available')
 }
 
 /** A device's state, and whom it belongs to. */

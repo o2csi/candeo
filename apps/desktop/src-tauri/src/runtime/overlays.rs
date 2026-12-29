@@ -17,11 +17,13 @@
 //! is no longer wanted, it writes the frame without that one. Only the frame the
 //! device is taking as one ends still shows it, and none after it.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
-use super::composition::Refusal;
+use super::composition::{Mask, Refusal};
 use super::{LayerLoad, LayerStart, Part, PartShared};
 use crate::DeviceRef;
 
@@ -36,6 +38,20 @@ pub struct Overlay {
     pub(super) load: LayerLoad,
     pub(super) shared: Arc<PartShared>,
     drawn: AtomicBool,
+    /// The scancodes of the keys it lights.
+    keys: HashSet<u16>,
+}
+
+/// The scancodes of the keys `mask` lights on `device`: none of a device that
+/// has only lights, nor where it lights nothing.
+pub fn keys_of(mask: &Mask, device: &candeo_device::Layout) -> HashSet<u16> {
+    let positions = mask.resolve(device, None).unwrap_or_default();
+    positions
+        .into_iter()
+        .filter_map(|position| device.key(position))
+        .map(|key| key.scancode)
+        .filter(|&scancode| scancode != candeo_device::NO_SCANCODE)
+        .collect()
 }
 
 impl Overlay {
@@ -45,12 +61,14 @@ impl Overlay {
         device: &'static candeo_device::Layout,
         start: LayerStart,
     ) -> Result<Arc<Self>, Refusal> {
+        let keys = keys_of(&start.mask, device);
         let load = LayerLoad::of(device, None, start)?;
         let shared = PartShared::new(None, Some(load.id.clone()), load.look.clone(), &load.start);
         Ok(Arc::new(Self {
             load,
             shared: Arc::new(shared),
             drawn: AtomicBool::new(false),
+            keys,
         }))
     }
 
@@ -86,7 +104,25 @@ impl Overlay {
 
 /// The overlays wanted on each device, the first on top.
 #[derive(Default)]
-pub struct Table(Mutex<Wanted>);
+pub struct Table {
+    wanted: Mutex<Wanted>,
+    /// What the last frame each device took shows of them. Never locked with
+    /// `wanted`.
+    shown: Mutex<HashMap<DeviceRef, Shown>>,
+    /// Told when that changes.
+    changed: Mutex<Option<Sender<()>>>,
+}
+
+/// The overlays one loop has on its device.
+struct Shown {
+    /// That loop: one that ends late takes nothing away from the next.
+    by: usize,
+    overlays: Vec<(Arc<Overlay>, Instant)>,
+}
+
+/// How long an overlay is shown, and keys are read, before a press ends it:
+/// someone was already typing.
+pub const GRACE: Duration = Duration::from_secs(1);
 
 #[derive(Default)]
 struct Wanted {
@@ -97,13 +133,13 @@ struct Wanted {
 impl Table {
     /// Taken before reading what a list is made from: see the module.
     pub fn epoch(&self) -> u64 {
-        self.0.lock().unwrap().epoch
+        self.wanted.lock().unwrap().epoch
     }
 
     /// The overlays wanted on `device`, unless something ended overlays since
     /// `epoch`; says whether they were taken.
     pub fn set(&self, epoch: u64, device: DeviceRef, overlays: Vec<Arc<Overlay>>) -> bool {
-        let mut wanted = self.0.lock().unwrap();
+        let mut wanted = self.wanted.lock().unwrap();
         if wanted.epoch != epoch {
             return false;
         }
@@ -116,20 +152,103 @@ impl Table {
     }
 
     pub fn of(&self, device: DeviceRef) -> Vec<Arc<Overlay>> {
-        let wanted = self.0.lock().unwrap();
+        let wanted = self.wanted.lock().unwrap();
         wanted.devices.get(&device).cloned().unwrap_or_default()
     }
 
     /// `device` has none any more, nor will it from a list being made.
     pub fn clear(&self, device: DeviceRef) {
-        let mut wanted = self.0.lock().unwrap();
+        let mut wanted = self.wanted.lock().unwrap();
         wanted.epoch += 1;
         wanted.devices.remove(&device);
     }
 
+    /// The rules in `ended` draw nowhere any more, nor will from a list being
+    /// made.
+    pub fn end(&self, ended: &[String]) {
+        let mut wanted = self.wanted.lock().unwrap();
+        wanted.epoch += 1;
+        for overlays in wanted.devices.values_mut() {
+            overlays.retain(|o| !ended.contains(&o.load.id));
+        }
+    }
+
+    /// `changed` hears of an overlay coming on a device, or going.
+    pub fn tell(&self, changed: Sender<()>) {
+        *self.changed.lock().unwrap() = Some(changed);
+    }
+
+    /// The loop `by` had a frame with `overlays` taken by `device`, or has none
+    /// there any more.
+    pub(crate) fn took(&self, device: DeviceRef, by: usize, overlays: &[Arc<Overlay>]) {
+        let mut shown = self.shown.lock().unwrap();
+        let before = shown.get(&device);
+        if overlays.is_empty() && before.is_none_or(|b| b.by != by) {
+            return;
+        }
+        let before = before.map_or(&[][..], |b| &b.overlays);
+        let same = before.len() == overlays.len()
+            && before
+                .iter()
+                .zip(overlays)
+                .all(|((a, _), b)| Arc::ptr_eq(a, b));
+        if same {
+            return;
+        }
+        let now = Instant::now();
+        let overlays: Vec<_> = overlays
+            .iter()
+            .map(|o| {
+                let there = before.iter().find(|(b, _)| Arc::ptr_eq(b, o));
+                (Arc::clone(o), there.map_or(now, |(_, since)| *since))
+            })
+            .collect();
+        if overlays.is_empty() {
+            shown.remove(&device);
+        } else {
+            shown.insert(device, Shown { by, overlays });
+        }
+        drop(shown);
+        if let Some(changed) = self.changed.lock().unwrap().as_ref() {
+            let _ = changed.send(());
+        }
+    }
+
+    /// The rules whose layer is on `device` with the key `scancode`, for
+    /// [`GRACE`] at least at `at`, keys being read since `read`.
+    pub fn pressed(
+        &self,
+        device: DeviceRef,
+        scancode: u16,
+        at: Instant,
+        read: Instant,
+    ) -> Vec<String> {
+        let shown = self.shown.lock().unwrap();
+        let overlays = shown.get(&device).into_iter().flat_map(|s| &s.overlays);
+        overlays
+            .filter(|(o, since)| at >= read.max(*since) + GRACE && o.keys.contains(&scancode))
+            .map(|(o, _)| o.load.id.clone())
+            .collect()
+    }
+
+    /// Whether a layer with the key `scancode` has been on `device` long enough,
+    /// a while from now.
+    #[cfg(test)]
+    pub fn pressed_late(&self, device: DeviceRef, scancode: u16) -> bool {
+        let now = Instant::now();
+        !self.pressed(device, scancode, now + GRACE, now).is_empty()
+    }
+
+    /// Whether a device shows a layer of one of `rules` on a key.
+    pub fn waits_for_a_key(&self, rules: &HashSet<String>) -> bool {
+        let shown = self.shown.lock().unwrap();
+        let mut overlays = shown.values().flat_map(|s| &s.overlays);
+        overlays.any(|(o, _)| !o.keys.is_empty() && rules.contains(&o.load.id))
+    }
+
     /// No device draws `effect` any more, nor will from a list being made.
     pub(super) fn forget(&self, effect: &str) {
-        let mut wanted = self.0.lock().unwrap();
+        let mut wanted = self.wanted.lock().unwrap();
         wanted.epoch += 1;
         for overlays in wanted.devices.values_mut() {
             overlays.retain(|o| o.effect() != effect);
@@ -139,7 +258,7 @@ impl Table {
     /// The overlays drawing `from` go on under its new name. A list being made
     /// was read under the old one.
     pub(super) fn rename(&self, from: &str, to: &str) {
-        let mut wanted = self.0.lock().unwrap();
+        let mut wanted = self.wanted.lock().unwrap();
         wanted.epoch += 1;
         for overlay in wanted.devices.values().flatten() {
             overlay.shared.rename(from, to);
@@ -269,6 +388,11 @@ impl Over {
             self.shown = shown;
         }
         !same
+    }
+
+    /// The overlays the frame shows.
+    pub fn overlays(&self) -> &[Arc<Overlay>] {
+        &self.shown
     }
 
     /// What the frame shows, bottom to top.

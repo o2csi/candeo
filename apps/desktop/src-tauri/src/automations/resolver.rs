@@ -27,10 +27,12 @@
 use std::collections::{BTreeMap, HashMap};
 use std::str::FromStr;
 
+use candeo_device::Layout;
 use chrono::{DateTime, TimeZone};
 use croner::Cron;
 use serde::{Deserialize, Serialize};
 
+use super::waits::{Event, Waits};
 use crate::runtime::composition::{scancode, Blend};
 use crate::signals::store::{valid_name, Held};
 use crate::DeviceRef;
@@ -184,12 +186,25 @@ fn named<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Option<String>, D:
 /// How long an occurrence lasts.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, schemars::JsonSchema)]
 pub struct Lasts {
+    /// For [`Self::until_pressed`], what *Try* lasts, and the rule where no key
+    /// can end it.
     pub seconds: u32,
+    /// Its layer stays until one of the keys it lights is pressed
+    /// (`docs/design/composition.md` §3.6).
+    #[serde(
+        rename = "untilPressed",
+        default,
+        skip_serializing_if = "std::ops::Not::not"
+    )]
+    pub until_pressed: bool,
 }
 
 impl Default for Lasts {
     fn default() -> Self {
-        Self { seconds: 10 }
+        Self {
+            seconds: 10,
+            until_pressed: false,
+        }
     }
 }
 
@@ -236,6 +251,20 @@ impl Rule {
         if self.lasts.seconds == 0 {
             return Some("an occurrence lasts 1 second or more".into());
         }
+        if self.lasts.until_pressed {
+            let starts = match &self.when {
+                Trigger::Cron { .. } => true,
+                Trigger::Signal { hold, .. } => !hold,
+                Trigger::Idle { .. } => false,
+            };
+            if !starts || self.show.is_some() || self.game.is_some() {
+                return Some(
+                    "\"untilPressed\" is for a \"layer\" on a clock, or on a signal with \"hold\" \
+                     false, and not for a game's rule"
+                        .into(),
+                );
+            }
+        }
         let (effect, bindings) = match (&self.show, &self.layer) {
             (Some(show), None) => (&show.effect, &show.bindings),
             (None, Some(layer)) => {
@@ -265,8 +294,23 @@ impl Rule {
         None
     }
 
-    fn lasts_ms(&self) -> i64 {
+    pub(super) fn lasts_ms(&self) -> i64 {
         i64::from(self.lasts.seconds) * 1000
+    }
+
+    /// Whether it lasts until a press, where one can come.
+    pub(super) fn until_pressed(&self) -> bool {
+        self.lasts.until_pressed && self.problem().is_none()
+    }
+
+    /// Whether one of its devices, open or not, has a key its layer lights.
+    pub(super) fn has_key(&self, layout: &dyn Fn(DeviceRef) -> Option<&'static Layout>) -> bool {
+        let Some(mask) = self.layer.as_ref().map(RuleLayer::mask) else {
+            return false;
+        };
+        self.devices.iter().any(|&device| {
+            layout(device).is_some_and(|l| !crate::runtime::overlays::keys_of(&mask, l).is_empty())
+        })
     }
 }
 
@@ -341,6 +385,8 @@ pub struct Occurrence {
     pub open: bool,
     /// Someone tried the rule by hand.
     pub tried: bool,
+    /// Kept by [`super::waits`], which knows what ended it.
+    pub waits: bool,
 }
 
 impl Occurrence {
@@ -388,7 +434,7 @@ pub enum What {
 
 /// How far ahead an open occurrence — idle, a signal held — is known to last:
 /// until the scheduler looks again, a second later.
-const LOOK_MS: i64 = 1000;
+pub(super) const LOOK_MS: i64 = 1000;
 
 /// Everything, besides the device, the answer depends on.
 pub struct Context<'a, Tz: TimeZone> {
@@ -406,6 +452,8 @@ pub struct Context<'a, Tz: TimeZone> {
     /// The signals held now. Expired ones may still be there; they apply no
     /// more.
     pub signals: &'a BTreeMap<String, Held>,
+    /// The rules waiting for a press.
+    pub waits: &'a Waits,
 }
 
 /// Every occurrence under way on `device` now, first the one that should run.
@@ -434,6 +482,7 @@ pub fn active<Tz: TimeZone>(context: &Context<Tz>, device: DeviceRef) -> Vec<Occ
         .filter(|rule| !context.paused && rule.switched_on())
         .filter(usable)
         .filter_map(|rule| match rule.when {
+            _ if rule.lasts.until_pressed => context.waits.occurrence(rule, device, now),
             Trigger::Cron { .. } => {
                 let (since, until) = occurrence(rule, &context.now)?;
                 occurrence_of(rule, since, until, false)
@@ -447,11 +496,7 @@ pub fn active<Tz: TimeZone>(context: &Context<Tz>, device: DeviceRef) -> Vec<Occ
                 ref equals,
                 hold,
             } => {
-                let held = context.signals.get(name)?;
-                let alive = held.expires.is_none_or(|at| now < at);
-                if !alive || (!equals.is_empty() && held.value.as_text() != *equals) {
-                    return None;
-                }
+                let held = met(name, equals, context.signals, now)?;
                 if hold {
                     occurrence_of(rule, held.since, now + LOOK_MS, true)
                 } else {
@@ -464,9 +509,44 @@ pub fn active<Tz: TimeZone>(context: &Context<Tz>, device: DeviceRef) -> Vec<Occ
     tried.chain(scheduled).collect()
 }
 
+/// The signal `name`, while it is held with the value `equals`.
+fn met<'a>(
+    name: &str,
+    equals: &str,
+    signals: &'a BTreeMap<String, Held>,
+    now: i64,
+) -> Option<&'a Held> {
+    let held = signals.get(name)?;
+    let alive = held.expires.is_none_or(|at| now < at);
+    (alive && (equals.is_empty() || held.value.as_text() == equals)).then_some(held)
+}
+
+/// What a rule lasting until a press would start from now, and when it came:
+/// the last match of its clock, or the last receipt of its value, as long as a
+/// flash of its seconds would show it.
+pub(super) fn latest<Tz: TimeZone>(
+    rule: &Rule,
+    now: &DateTime<Tz>,
+    signals: &BTreeMap<String, Held>,
+) -> Option<(i64, Event)> {
+    match &rule.when {
+        Trigger::Cron { .. } => {
+            let (since, _) = occurrence(rule, now)?;
+            Some((since, Event::Match(since)))
+        }
+        Trigger::Signal { name, equals, .. } => {
+            let now = now.timestamp_millis();
+            let held = met(name, equals, signals, now)?;
+            let came = (held.received, Event::Receipt(held.receipt));
+            (now < held.received + rule.lasts_ms()).then_some(came)
+        }
+        Trigger::Idle { .. } => None,
+    }
+}
+
 /// An occurrence of `rule`; none of one that does nothing, which
 /// [`Rule::problem`] keeps out.
-fn occurrence_of(rule: &Rule, since: i64, until: i64, open: bool) -> Option<Occurrence> {
+pub(super) fn occurrence_of(rule: &Rule, since: i64, until: i64, open: bool) -> Option<Occurrence> {
     let what = match (&rule.show, &rule.layer) {
         (Some(show), _) => What::Show(show.clone()),
         (None, layer) => What::Layer(layer.clone()?),
@@ -478,6 +558,7 @@ fn occurrence_of(rule: &Rule, since: i64, until: i64, open: bool) -> Option<Occu
         until,
         open,
         tried: false,
+        waits: false,
     })
 }
 
@@ -546,7 +627,10 @@ mod tests {
                 bindings: crate::runtime::Bindings::new(),
             }),
             layer: None,
-            lasts: Lasts { seconds },
+            lasts: Lasts {
+                seconds,
+                until_pressed: false,
+            },
             game: None,
         }
     }
@@ -589,6 +673,7 @@ mod tests {
                     tried: &self.tried,
                     idle: self.idle,
                     signals: &self.signals,
+                    waits: &Waits::default(),
                 },
                 device,
             )
@@ -614,6 +699,61 @@ mod tests {
         let rule = parsed[0].as_ref().expect("a valid rule");
         assert_eq!(rule.devices, vec![KEYBOARD]);
         assert_eq!(rule.lasts.seconds, 10);
+    }
+
+    /// Until a press: for a layer, on a clock or on a flash, and of nobody's game.
+    /// The words of the file, kept as they were written.
+    #[test]
+    fn a_rule_lasts_until_a_press_where_it_can() {
+        let cron = serde_json::json!({ "kind": "cron", "expr": "0 * * * *" });
+        let signal = |hold: bool| serde_json::json!({ "kind": "signal", "name": "done", "equals": "", "hold": hold });
+        let layer = || serde_json::json!({ "effect": "shipped:Clock", "params": {} });
+        let raw = |when: serde_json::Value, how: &str, lasts: serde_json::Value| {
+            serde_json::json!({
+                "id": "a", "enabled": true, "devices": [{ "vid": 5426, "pid": 658 }],
+                "when": when, how: layer(), "for": lasts
+            })
+        };
+        let until =
+            |value: serde_json::Value| serde_json::json!({ "seconds": 10, "untilPressed": value });
+        let read = |raw| parse(&[raw]).remove(0);
+
+        for when in [cron.clone(), signal(false)] {
+            let rule = read(raw(when, "layer", until(true.into()))).expect("a valid rule");
+            assert!(rule.lasts.until_pressed);
+            let written = serde_json::to_value(&rule).unwrap();
+            assert_eq!(written["for"], until(true.into()));
+        }
+        let mut game = raw(signal(false), "layer", until(true.into()));
+        game["game"] = "cs2".into();
+        for refused in [
+            game,
+            raw(cron.clone(), "show", until(true.into())),
+            raw(signal(true), "layer", until(true.into())),
+            raw(
+                serde_json::json!({ "kind": "idle", "minutes": 5 }),
+                "layer",
+                until(true.into()),
+            ),
+        ] {
+            let why = read(refused.clone()).expect_err("refused");
+            assert!(why.contains("untilPressed"), "{refused}: {why}");
+        }
+
+        // Not asked for, nothing changes, wherever it is written.
+        let usual = read(raw(signal(true), "show", until(false.into()))).expect("a valid rule");
+        assert!(!usual.lasts.until_pressed);
+        let absent = read(raw(
+            cron.clone(),
+            "show",
+            serde_json::json!({ "seconds": 10 }),
+        ));
+        let written = serde_json::to_value(absent.unwrap()).unwrap();
+        assert_eq!(written["for"], serde_json::json!({ "seconds": 10 }));
+        for unreadable in [serde_json::Value::Null, "yes".into(), 1.into()] {
+            let raw = raw(cron.clone(), "layer", until(unreadable.clone()));
+            assert!(read(raw).is_err(), "{unreadable}");
+        }
     }
 
     /// A malformed rule comes back as an error beside the valid ones, rather
@@ -756,6 +896,7 @@ mod tests {
                 tried: &given.tried,
                 idle: given.idle,
                 signals: &given.signals,
+                waits: &Waits::default(),
             },
             KEYBOARD,
         );
@@ -782,6 +923,7 @@ mod tests {
                 value,
                 since,
                 received,
+                receipt: 1,
                 expires: Some(received + 60_000),
             },
         );

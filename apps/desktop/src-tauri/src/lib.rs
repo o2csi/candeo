@@ -2211,6 +2211,7 @@ pub fn run() {
             mcp::request::mcp_request,
             mcp::request::answer_mcp_request,
             idle::idle_available,
+            runtime::presses::keys_available,
             storage::list_effects,
             storage::save_effect_source,
             storage::compile_effect,
