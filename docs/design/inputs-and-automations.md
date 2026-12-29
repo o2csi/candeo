@@ -599,6 +599,7 @@ A rule is one sentence someone can read back:
   the higher one runs; when it ends, the next active one, or the applied effect.
   A rule hidden by a higher one is not postponed: its occurrence goes by unseen.
   The hourly clock placed under the night never shows at night.
+  One that waits for a key press still waits, and shows once nothing hides it.
 
 ### 3.3 What someone does during an interruption
 
