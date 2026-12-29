@@ -748,8 +748,8 @@ choice is shown unavailable on Linux and such a rule does nothing there.
   its next tick: a change shows one to two seconds after it. On a device, a rule for
   one application follows a rule for another with no lighting between them.
 - **A visit is the occurrence.** Each time an application settles is a visit, with a
-  number. *Resume*, or applying an effect, ends the visit under way, however long it
-  lasts; the next one shows the rule again, however soon. An instant would not do: a
+  number. *Resume* ends the visit under way for a rule, as applying an effect does
+  for one that replaces the lighting, however long it lasts; the next one shows the rule again, however soon. An instant would not do: a
   visit started before the computer's clock moved has no date to trust.
 - **It is read only for a rule that waits for it**: one switched on, automations not
   paused. Otherwise nothing is read and what was settled is forgotten.

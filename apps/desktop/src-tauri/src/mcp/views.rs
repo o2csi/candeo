@@ -677,7 +677,8 @@ fn no_program(mut rule: Value, error: Option<String>) -> (Value, Option<String>)
         _ => &[],
     };
     let told = matches!(kind, Some("cron" | "idle" | "signal"));
-    if let Some(when) = rule.get_mut("when") {
+    if let Some(rule) = rule.as_object_mut() {
+        let when = rule.entry("when").or_insert(Value::Null);
         match when.as_object_mut() {
             Some(when) => when.retain(|field, _| fields.contains(&field.as_str())),
             None => *when = Value::Object(Map::new()),
@@ -1095,6 +1096,13 @@ mod tests {
             assert_eq!(view["rules"][0].get("error").is_none(), reads, "{raw}");
             assert!(!view.to_string().contains("ebra"), "{view}");
         }
+
+        let mut without = rule(app.clone());
+        without.as_object_mut().unwrap().remove("when");
+        let mut settings = Settings::default();
+        settings.rules = vec![without];
+        let view = automations_view(&settings, &[]);
+        assert_eq!(view.rules[0].rule["when"], none);
 
         let signal = rule(serde_json::json!({ "kind": "signal", "name": "done", "equals": 3 }));
         let mut settings = Settings::default();

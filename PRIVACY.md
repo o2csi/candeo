@@ -43,7 +43,7 @@ the computer.
 
 **Which application is in front is not read**, except while a rule that waits for
 one is switched on and automations are not paused — and then only its program's
-file name, `Code.exe`, once a second, compared in memory with the one the rule
+file name, `Code.exe`, every second or so, compared in memory with the one the rule
 names. Window titles are never read. The programs that have a window open are
 listed only when you open the choice of an application in a rule. The name you
 choose is kept in the settings; none is written to the log, the copied diagnostic

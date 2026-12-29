@@ -69,7 +69,8 @@ mod imp {
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         EnumChildWindows, EnumWindows, GetForegroundWindow, GetWindow, GetWindowLongW,
-        GetWindowThreadProcessId, IsWindowVisible, GWL_EXSTYLE, GW_OWNER, WS_EX_TOOLWINDOW,
+        GetWindowThreadProcessId, IsWindowVisible, GWL_EXSTYLE, GW_OWNER, WS_EX_APPWINDOW,
+        WS_EX_TOOLWINDOW,
     };
 
     use super::{folded, owner};
@@ -144,16 +145,17 @@ mod imp {
     }
 
     /// Whether the task switcher shows this window: one someone sees, of no other
-    /// window, and neither a palette nor one Windows hides, as those of a
-    /// suspended application.
+    /// window unless it asks to be there, and neither a palette nor one Windows
+    /// hides, as those of a suspended application.
     fn switched_to(window: HWND) -> bool {
         let mut cloaked = 0u32;
         // SAFETY: a window that is gone fails each call, which writes nothing;
         // `cloaked` has the size given.
         unsafe {
+            let style = GetWindowLongW(window, GWL_EXSTYLE) as u32;
             IsWindowVisible(window) != 0
-                && GetWindow(window, GW_OWNER).is_null()
-                && GetWindowLongW(window, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW == 0
+                && (GetWindow(window, GW_OWNER).is_null() || style & WS_EX_APPWINDOW != 0)
+                && style & WS_EX_TOOLWINDOW == 0
                 && {
                     DwmGetWindowAttribute(
                         window,

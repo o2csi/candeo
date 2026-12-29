@@ -3863,6 +3863,8 @@ pub(crate) mod tests {
     fn a_gesture_ends_the_visit_to_an_application() {
         let mut desk = Desk::new(vec![in_front("code", "Code.exe")]);
         seen(&mut desk, Some("Code.exe"), 2);
+        // The computer's clock set back an hour: it is the same visit.
+        desk.now -= 3_600_000;
         desk.resume();
         desk.automations.tables.lock().unwrap().running.clear();
         assert_eq!(seen(&mut desk, Some("Code.exe"), 2), [None, None]);
@@ -3966,6 +3968,11 @@ pub(crate) mod tests {
         desk.paused = false;
         desk.tick();
         assert_eq!(desk.interrupted_by(), None, "it settles again");
+        desk.paused = true;
+        desk.tick();
+        desk.paused = false;
+        desk.tick();
+        assert_eq!(desk.interrupted_by(), None, "from the start");
         desk.tick();
         assert_eq!(desk.interrupted_by(), Some("code".into()));
     }
