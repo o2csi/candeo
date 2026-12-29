@@ -1647,8 +1647,8 @@ An app occurrence lasts while the program `name` — `Code.exe`, whatever its ca
 its folder — is in front (#476). An application counts once it has been in front
 for a second without another between, and until another one, or none, has been:
 one crossed for less changes nothing. *Resume* ends the rule until its next visit
-there; so does an effect applied by hand, for a rule with `show`. The name is 1 to 255 characters, those Windows
-takes in a file name; where the system does not say what is in front, the rule does
+there; so does an effect applied by hand, for a rule with `show`. The name is 1 to 255 characters, none of those
+Windows refuses in a file name, with no blank around it; where the system does not say what is in front, the rule does
 nothing. Its `until` is absent from `engine_status`. No name read is logged, and
 window titles are never read ([`inputs-and-automations.md`](../design/inputs-and-automations.md) §3.7).
 

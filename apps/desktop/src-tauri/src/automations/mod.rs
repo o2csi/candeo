@@ -769,11 +769,14 @@ fn read_rules(app: &AppHandle) -> CmdResult<(Vec<Rule>, bool)> {
     Ok((rules, settings.preferences.automations_paused))
 }
 
-/// Whether `after` continues the run of `before`: it touches its end, or is the
-/// same visit to an application, whatever became of the computer's clock.
+/// Whether `after` continues the run of `before`: it touches its end. Of two
+/// visits to an application, only the same one does, whatever became of the
+/// computer's clock: the next may come before the first is off the keys.
 fn continues(after: &Occurrence, before: &Occurrence) -> bool {
-    let same_visit = after.visit.is_some() && after.visit == before.visit;
-    same_visit || touches(after.since, before.until)
+    match (after.visit, before.visit) {
+        (Some(after), Some(before)) => after == before,
+        _ => touches(after.since, before.until),
+    }
 }
 
 /// Whether an occurrence starting at `since` touches one that ended at `until`.
@@ -3998,7 +4001,11 @@ pub(crate) mod tests {
             in_front("code", "Code.exe"),
             in_front("game", "game.exe"),
         ]);
-        seen(&mut desk, Some("Code.exe"), 2);
+        assert_eq!(
+            seen(&mut desk, Some("Code.exe"), 2),
+            [None, Some("code".into())]
+        );
+        desk.step = 500;
         desk.front = Some("game.exe");
         desk.tick();
         desk.automations.end_all(
@@ -4009,9 +4016,9 @@ pub(crate) mod tests {
         );
         desk.automations.tables.lock().unwrap().running.clear();
         assert_eq!(
-            seen(&mut desk, Some("game.exe"), 1),
-            [Some("game".into())],
-            "settled after"
+            seen(&mut desk, Some("game.exe"), 2),
+            [None, Some("game".into())],
+            "one ended, the other settled after"
         );
     }
 
@@ -4087,6 +4094,40 @@ pub(crate) mod tests {
             seen(&mut desk, Some("game.exe"), 4),
             [on.clone(), on.clone(), on, None]
         );
+    }
+
+    /// Back while the applications between could show nothing: it is another
+    /// visit, which starts its effect again.
+    #[test]
+    fn the_next_visit_starts_its_effect_again() {
+        let broken = |id: &str| {
+            let mut rule = in_front(id, "game.exe");
+            rule.show.as_mut().unwrap().effect = "broken".into();
+            rule
+        };
+        let on = Some("code".to_owned());
+        let mut desk = Desk::new(vec![
+            in_front("code", "Code.exe"),
+            broken("one"),
+            broken("two"),
+            broken("three"),
+        ]);
+        desk.step = 500;
+        assert_eq!(
+            seen(&mut desk, Some("Code.exe"), 3),
+            [None, None, on.clone()]
+        );
+        assert_eq!(
+            seen(&mut desk, Some("game.exe"), 3),
+            [on.clone(), on.clone(), on.clone()]
+        );
+        assert_eq!(
+            seen(&mut desk, Some("Code.exe"), 2),
+            [on.clone(), on.clone()]
+        );
+        assert_eq!(desk.acted.len(), 1);
+        assert_eq!(seen(&mut desk, Some("Code.exe"), 1), [on]);
+        assert_eq!(desk.acted.len(), 2);
     }
 
     /// The scheduler looks again as an application settles, not at the next

@@ -653,8 +653,9 @@ pub(crate) struct AutomationsView {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct RuleView {
     /// The rule, in the shape `check_automation` takes; as written when it does
-    /// not read. The program an `app` trigger waits for is left out: `name` under
-    /// `when`, which `check_automation` needs.
+    /// not read, but for `when`, which only keeps the fields of its kind and is
+    /// empty when the kind is unknown. The program an `app` trigger waits for is
+    /// left out: `name` under `when`, which `check_automation` needs.
     pub rule: Value,
     /// Why it does nothing: it does not read, or cannot apply.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1098,6 +1099,12 @@ mod tests {
             assert_eq!(view["rules"][0]["rule"]["name"], "Mine");
             assert_eq!(view["rules"][0].get("error").is_none(), reads, "{raw}");
             assert!(!view.to_string().contains("ebra"), "{view}");
+            if !reads && when != &idle {
+                assert_eq!(
+                    view["rules"][0]["error"],
+                    "the rule cannot be used; why is left out, as it could name an application"
+                );
+            }
         }
 
         let mut without = rule(app.clone());

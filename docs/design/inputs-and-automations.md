@@ -572,7 +572,8 @@ A rule is one sentence someone can read back:
   | `app` | Code is in front — shipped (#476), see §3.7 |
 
 - **Duration for these triggers**: `for: { seconds }` ends the interruption
-  after a time (a flash). **There is no second duration.** A first version of
+  after a time (a flash), for a time or a signal that asks for one; `idle`, `app`
+  and a signal that holds last as long as they do, and only *Try* uses it. **There is no second duration.** A first version of
   this section announced a `while`, and the implementation of `idle` (#179)
   found it was not needed: "as long as the trigger holds" is a property of the
   occurrence, not of the rule — the resolver answers with an **open**

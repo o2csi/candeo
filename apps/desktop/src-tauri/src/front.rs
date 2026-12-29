@@ -70,7 +70,7 @@ mod imp {
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         EnumChildWindows, EnumWindows, GetForegroundWindow, GetWindow, GetWindowLongW,
         GetWindowThreadProcessId, IsWindowVisible, GWL_EXSTYLE, GW_OWNER, WS_EX_APPWINDOW,
-        WS_EX_TOOLWINDOW,
+        WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
     };
 
     use super::{folded, owner};
@@ -145,7 +145,7 @@ mod imp {
     }
 
     /// Whether someone can switch to this window: one they see, of no other window
-    /// unless it asks for its own button, and neither a palette nor one Windows
+    /// and taking the focus unless it asks for its own button, and neither a palette nor one Windows
     /// hides, as those of a suspended application. Close to what Alt+Tab shows,
     /// whose own rule Windows does not publish.
     fn switched_to(window: HWND) -> bool {
@@ -155,7 +155,8 @@ mod imp {
         unsafe {
             let style = GetWindowLongW(window, GWL_EXSTYLE) as u32;
             IsWindowVisible(window) != 0
-                && (GetWindow(window, GW_OWNER).is_null() || style & WS_EX_APPWINDOW != 0)
+                && (style & WS_EX_APPWINDOW != 0
+                    || (GetWindow(window, GW_OWNER).is_null() && style & WS_EX_NOACTIVATE == 0))
                 && style & WS_EX_TOOLWINDOW == 0
                 && {
                     let read = DwmGetWindowAttribute(
