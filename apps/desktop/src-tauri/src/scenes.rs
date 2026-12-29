@@ -27,6 +27,8 @@ use crate::runtime::{Bindings, Candidate, DeviceOut, EffectStart, Engine};
 use crate::storage::{Applied, EffectEntry, EffectKey, EffectState, Settings, Store};
 use crate::{AppState, CmdResult, DeviceRef};
 
+pub(crate) mod files;
+
 // ---------------------------------------------------------------- records
 
 /// A scene as `settings.json` keeps it. Every value is written, as a preset's
@@ -198,17 +200,20 @@ impl Settings {
     /// Puts a deleted scene back at its place, under the first free name if
     /// another took its own.
     fn restore_scene(&mut self, mut entry: Value, at: usize) {
-        let taken: BTreeSet<String> = self
-            .listed_scenes()
-            .iter()
-            .map(|s| s.name.trim().to_lowercase())
-            .collect();
         if let Some(name) = entry["name"].as_str().map(str::trim) {
-            if taken.contains(&name.to_lowercase()) {
-                entry["name"] = crate::storage::free_name(name, &taken).into();
+            let free = self.free_scene_name(name);
+            if free != name {
+                entry["name"] = free.into();
             }
         }
         self.scenes.insert(at.min(self.scenes.len()), entry);
+    }
+
+    /// `name`, or the first free one made from it.
+    fn free_scene_name(&self, name: &str) -> String {
+        let scenes = self.listed_scenes();
+        let taken = scenes.iter().map(|s| s.name.trim().to_lowercase());
+        crate::storage::free_name(name, &taken.collect())
     }
 }
 
@@ -1248,6 +1253,7 @@ fn lit(app: &AppHandle, aim: &Aim, change: Change) {
 
 #[cfg(test)]
 mod tests {
+    use std::io::Write as _;
     use std::sync::atomic::{AtomicU32, Ordering};
     use std::sync::Arc;
     use std::time::{Duration, Instant};
@@ -1384,6 +1390,11 @@ mod tests {
 
         fn settings(&self) -> Settings {
             self.store.read_settings().unwrap()
+        }
+
+        /// The whole settings, as they are written.
+        fn everything(&self) -> Value {
+            serde_json::to_value(self.settings()).unwrap()
         }
 
         fn change<T>(&self, change: impl FnOnce(&mut Settings) -> T) -> T {
@@ -2667,5 +2678,516 @@ mod tests {
         bench.effect("Paint", PAINT);
         bench.apply("Calm", &aim).unwrap();
         bench.engine.stop_all();
+    }
+
+    // ------------------------------------------------------------ files
+
+    /// The file of a scene, as [`files`] writes it.
+    fn in_file(scene: &Value) -> String {
+        json!({ "candeo": "scene", "version": 1, "scene": scene }).to_string()
+    }
+
+    impl Bench {
+        fn import(&self, text: &str) -> CmdResult<files::ImportedScene> {
+            files::import(&self.store, &self.memory, text)
+        }
+
+        /// What *Export…* does, in a folder of the bench.
+        fn export(&self, name: &str) -> CmdResult<String> {
+            let (name, text) = files::exported(&self.settings(), name)?;
+            files::write_new(&self.downloads(), &name, &text, |file, bytes| {
+                file.write_all(bytes)
+            })
+        }
+
+        fn downloads(&self) -> std::path::PathBuf {
+            let folder = self.folder.path().join("downloads");
+            std::fs::create_dir_all(&folder).unwrap();
+            folder
+        }
+
+        /// The names in the folder scenes are exported to.
+        fn exported(&self) -> Vec<String> {
+            let mut names: Vec<_> = files(&self.downloads())
+                .iter()
+                .map(|f| f.file_name().unwrap().to_str().unwrap().to_owned())
+                .collect();
+            names.sort();
+            names
+        }
+    }
+
+    /// Every field a scene's file can hold.
+    fn full(name: &str) -> Value {
+        json!({ "name": name, "vid": 5426, "pid": 658, "effect": "user:Paint",
+            "values": { "r": 1.5, "on": true, "text": "Été 🌊", "tint": { "r": 1, "g": 2, "b": 3 } },
+            "bindings": { "g": "signal:status" },
+            "layers": [
+                { "effect": "user:Other", "values": { "r": 9 }, "bindings": { "g": "signal:cpu" },
+                    "mask": { "group": "wasd", "keys": ["01", "e01d"], "lights": [3, 4], "region": "lid" },
+                    "blend": "multiply", "opacity": 40,
+                    "follows": { "source": "signal:load", "floor": 35 } },
+                { "effect": "user:Other", "values": { "r": 8 } } ] })
+    }
+
+    #[test]
+    fn a_scene_given_as_a_file_comes_back_the_same() {
+        let bench = Bench::new();
+        bench.write_scenes(json!([full("Calm")]));
+        assert_eq!(bench.export("calm").unwrap(), "Calm.candeo.json");
+        let text = std::fs::read_to_string(bench.downloads().join("Calm.candeo.json")).unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(&text).unwrap(),
+            json!({ "candeo": "scene", "version": 1, "scene": full("Calm") })
+        );
+
+        let other = Bench::new();
+        assert_eq!(other.import(&text).unwrap().name, "Calm");
+        assert_eq!(other.settings().scenes, [full("Calm")]);
+
+        // What is empty is not written.
+        bench.write_scenes(json!([
+            { "name": "Bare", "vid": 1, "pid": 2, "effect": "user:Paint", "values": {} }
+        ]));
+        bench.export("Bare").unwrap();
+        let text = std::fs::read_to_string(bench.downloads().join("Bare.candeo.json")).unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(&text).unwrap()["scene"],
+            json!({ "name": "Bare", "vid": 1, "pid": 2, "effect": "user:Paint" })
+        );
+    }
+
+    #[test]
+    fn a_scene_with_what_this_version_does_not_know_is_not_exported() {
+        let bench = Bench::new();
+        for (at, field) in [
+            ("", "later"),
+            ("/layers/0", "later"),
+            ("/layers/0/mask", "later"),
+            ("/layers/0/mask", "saved"),
+            ("/layers/0/follows", "later"),
+        ] {
+            for value in ["x".into(), Value::Null] {
+                let mut scene = full("Calm");
+                scene.pointer_mut(at).unwrap()[field] = value;
+                bench.write_scenes(json!([scene]));
+                assert_eq!(
+                    code(bench.export("Calm")),
+                    "sceneFileUnknown",
+                    "{at} {field}"
+                );
+            }
+        }
+        assert!(bench.exported().is_empty());
+    }
+
+    #[test]
+    fn an_imported_scene_takes_the_first_free_name_when_it_is_added() {
+        let bench = Bench::new();
+        let of = |name: &str| scene(name, "user:Paint", json!([]));
+        bench.write_scenes(json!([of("Calm"), of("Last")]));
+        let file = in_file(&of("calm"));
+        let review = files::review(&bench.store, &file).unwrap();
+        assert_eq!(review.name, "calm");
+        assert_eq!(review.renamed.as_deref(), Some("calm (2)"));
+        bench.write_scenes(json!([of("Calm"), of("Last"), of("Calm (2)")]));
+        let added = bench.import(&file).unwrap();
+        assert_eq!(added.name, "calm (3)");
+        let listed: Vec<_> = added.scenes.into_iter().map(|s| s.name).collect();
+        assert_eq!(listed, ["Calm", "Last", "Calm (2)", "calm (3)"]);
+        assert_eq!(
+            bench.settings().scenes,
+            [
+                of("Calm"),
+                of("Last"),
+                of("Calm (2)"),
+                json!({ "name": "calm (3)", "vid": 5426, "pid": 658, "effect": "user:Paint", "values": {} }),
+            ]
+        );
+        let free = files::review(&bench.store, &in_file(&of("New"))).unwrap();
+        assert_eq!(free.renamed, None);
+
+        let blanks = in_file(&of("  New\t"));
+        let review = files::review(&bench.store, &blanks).unwrap();
+        assert_eq!((review.name.as_str(), review.renamed), ("New", None));
+        assert_eq!(bench.import(&blanks).unwrap().name, "New");
+        assert_eq!(names(&bench.settings())[4], "New");
+
+        // The cut falls on the dot.
+        let long = format!("{}.{}", "a".repeat(59), "b".repeat(4));
+        bench.write_scenes(json!([of(&long)]));
+        let added = bench.import(&in_file(&of(&long))).unwrap();
+        assert_eq!(added.name, format!("{} (2)", "a".repeat(59)));
+        assert_eq!(names(&bench.settings()), [long, added.name]);
+    }
+
+    #[test]
+    fn a_file_says_which_effects_are_not_there_and_keeps_them() {
+        let bench = Bench::new();
+        let same = EffectKey::shipped("Same");
+        let shipped = crate::shipped::Shipped {
+            name: "Same",
+            former_id: None,
+            source: PAINT,
+        };
+        bench.store.seed_shipped(&[shipped]).unwrap();
+        let listed = bench.store.list_effects().unwrap();
+        let hash = listed.into_iter().find(|e| e.id == "shipped:Same");
+        let hash = hash.unwrap().hash.unwrap();
+        bench.store.compile_effect(&same, &hash).unwrap();
+        bench.source("Fresh", PAINT);
+        let kept = json!([{ "effect": "user:Same" }, { "effect": "user:Fresh" },
+            { "effect": "user:Other" }, { "effect": "shipped:Same" }]);
+        let mut brought = scene("Calm", "user:Gone", kept);
+        brought["values"] = json!({});
+        // A file another program holds: no other system refuses a read so.
+        #[cfg(windows)]
+        let _held = {
+            use std::os::windows::fs::OpenOptionsExt;
+            let mut alone = std::fs::OpenOptions::new();
+            let alone = alone.read(true).share_mode(0);
+            alone.open(bench.file("Other")).unwrap()
+        };
+        let review = files::review(&bench.store, &in_file(&brought)).unwrap();
+        let said = |row: &LayerRow| (row.effect.clone(), row.reason.as_ref().map(|r| r.code));
+        let row = |effect: &str, reason| (effect.to_owned(), reason);
+        assert_eq!(
+            said(&review.base),
+            row("user:Gone", Some("sceneEffectMissing"))
+        );
+        let held = cfg!(windows).then_some("sceneEffectUnreadable");
+        assert_eq!(
+            review.layers.iter().map(said).collect::<Vec<_>>(),
+            [
+                row("user:Same", Some("sceneEffectMissing")),
+                row("user:Fresh", Some("sceneEffectNotReady")),
+                row("user:Other", held),
+                row("shipped:Same", None),
+            ]
+        );
+        bench.import(&in_file(&brought)).unwrap();
+        assert_eq!(bench.settings().scenes, [brought]);
+    }
+
+    #[test]
+    fn settings_that_cannot_be_read_call_no_effect_missing() {
+        let bench = Bench::new();
+        let file = bench.folder.path().join("config").join("settings.json");
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, "{").unwrap();
+        let brought = in_file(&scene("Calm", "shipped:Rain", json!([])));
+        assert!(files::review(&bench.store, &brought).is_err());
+    }
+
+    #[test]
+    fn a_file_name_is_valid_everywhere_and_replaces_nothing() {
+        let bench = Bench::new();
+        let waves = "🌊".repeat(64);
+        // 242 bytes hold 60 of the 64.
+        let cut = format!("{}.candeo.json", "🌊".repeat(60));
+        for (name, file) in [
+            ("CON", "Candeo CON.candeo.json"),
+            ("CON.notes", "Candeo CON.notes.candeo.json"),
+            ("COM¹", "Candeo COM¹.candeo.json"),
+            ("COM²", "Candeo COM².candeo.json"),
+            ("COM³", "Candeo COM³.candeo.json"),
+            ("LPT¹", "Candeo LPT¹.candeo.json"),
+            ("LPT²", "Candeo LPT².candeo.json"),
+            ("LPT³", "Candeo LPT³.candeo.json"),
+            ("a/b: c?", "a_b_ c_.candeo.json"),
+            ("Calm.", "Calm.candeo.json"),
+            ("..", "Candeo.candeo.json"),
+            (&waves, &cut),
+        ] {
+            let kept = scene(name, "user:Paint", json!([]));
+            bench.write_scenes(json!([kept]));
+            assert_eq!(bench.export(name).unwrap(), file);
+            let text = std::fs::read_to_string(bench.downloads().join(file)).unwrap();
+            let written: Value = serde_json::from_str(&text).unwrap();
+            assert_eq!(written["scene"]["name"], name);
+            assert_eq!(bench.settings().scenes, [kept]);
+        }
+
+        // The long one again, twice: its number needs room too.
+        bench.write_scenes(json!([scene(&waves, "user:Paint", json!([]))]));
+        let numbered = |n: u32| format!("{} ({n}).candeo.json", "🌊".repeat(59));
+        for there in [&cut, &numbered(2)] {
+            std::fs::write(bench.downloads().join(there), there).unwrap();
+        }
+        assert_eq!(bench.export(&waves).unwrap(), numbered(3));
+        let third = std::fs::read_to_string(bench.downloads().join(numbered(3))).unwrap();
+        let third: Value = serde_json::from_str(&third).unwrap();
+        assert_eq!(third["scene"]["name"], waves);
+        assert_eq!(
+            bench.settings().scenes,
+            [scene(&waves, "user:Paint", json!([]))]
+        );
+        for there in [&cut, &numbered(2)] {
+            let kept = std::fs::read_to_string(bench.downloads().join(there)).unwrap();
+            assert_eq!(&kept, there);
+        }
+    }
+
+    #[test]
+    fn a_file_half_written_is_removed_alone() {
+        let bench = Bench::new();
+        std::fs::write(bench.downloads().join("Calm.candeo.json"), "there").unwrap();
+        let written = files::write_new(&bench.downloads(), "Calm", "text", |file, bytes| {
+            file.write_all(&bytes[..2])?;
+            Err(std::io::Error::other("full"))
+        });
+        assert_eq!(code(written), "sceneFileNotWritten");
+        assert_eq!(bench.exported(), ["Calm.candeo.json"]);
+        let kept = std::fs::read_to_string(bench.downloads().join("Calm.candeo.json")).unwrap();
+        assert_eq!(kept, "there");
+        let nowhere = bench.folder.path().join("nowhere");
+        let refused = files::write_new(&nowhere, "Calm", "text", |_, _| Ok(()));
+        assert_eq!(code(refused), "sceneFileNotWritten");
+        assert!(!nowhere.exists());
+    }
+
+    #[test]
+    fn an_import_ends_the_undo_of_a_deletion_and_a_refusal_does_not() {
+        let bench = Bench::new();
+        let of = |name: &str| scene(name, "user:Paint", json!([]));
+        bench.write_scenes(json!([of("A"), of("B")]));
+        let gone = bench.stage(|s| s.delete("A")).unwrap();
+        bench.import("{}").unwrap_err();
+        bench.stage(|s| s.restore(gone.deletion)).unwrap();
+
+        let gone = bench.stage(|s| s.delete("A")).unwrap();
+        bench.import(&in_file(&of("C"))).unwrap();
+        // The list as the deletion left it: only what the import did can refuse.
+        bench.write_scenes(json!([of("B")]));
+        let late = bench.stage(|s| s.restore(gone.deletion));
+        assert_eq!(code(late), "sceneRestoreOver");
+    }
+
+    /// What the reader of `settings.json` takes for something else than a key.
+    const RAW: &str = "$serde_json::private::RawValue";
+
+    #[test]
+    fn a_file_that_is_not_a_scene_is_refused() {
+        let bench = Bench::new();
+        bench.write_scenes(json!([scene("Kept", "user:Paint", json!([]))]));
+        bench.change(|s| s.preferences.automations_paused = true);
+        let before = bench.everything();
+        let whole_file = json!({ "candeo": "scene", "version": 1, "scene": full("Calm") });
+        let with = |at: &str, field: &str, value: Value| {
+            let mut file = whole_file.clone();
+            file.pointer_mut(at).unwrap()[field] = value;
+            file.to_string()
+        };
+        let without = |at: &str, field: &str| {
+            let mut file = whole_file.clone();
+            let object = file.pointer_mut(at).unwrap().as_object_mut().unwrap();
+            object.remove(field).unwrap();
+            file.to_string()
+        };
+        let twice = |once: &str, again: &str| {
+            let text = whole_file.to_string();
+            assert_eq!(text.matches(once).count(), 1, "{once}");
+            text.replace(once, &format!("{again},{once}"))
+        };
+        let layer = "/scene/layers/0";
+        let mask = "/scene/layers/0/mask";
+        let many = vec![json!({ "effect": "user:Paint" }); MAX_LAYERS + 1];
+        let refused = [
+            "Calm".to_owned(),
+            "[]".to_owned(),
+            json!(["scene", 2]).to_string(),
+            without("", "candeo"),
+            with("", "candeo", "preset".into()),
+            json!({ "candeo": "preset", "version": 2 }).to_string(),
+            without("", "version"),
+            with("", "version", 0.into()),
+            with("", "version", 1.0.into()),
+            with("", "version", "1".into()),
+            without("", "scene"),
+            with("", "later", 1.into()),
+            with("", "later", Value::Null),
+            with("/scene", "vid", "5426".into()),
+            without("/scene", "name"),
+            with("/scene", "name", "  ".into()),
+            without("/scene", "effect"),
+            with("/scene", "effect", "".into()),
+            with("/scene", "later", 1.into()),
+            with("/scene", "later", Value::Null),
+            with("/scene", "bindings", json!({ "g": 1 })),
+            with("/scene", "layers", many.into()),
+            without(layer, "effect"),
+            with(layer, "effect", "".into()),
+            with(layer, "later", 1.into()),
+            with(layer, "later", Value::Null),
+            with(layer, "bindings", json!({ "g": 1 })),
+            with(mask, "later", 1.into()),
+            with(mask, "later", Value::Null),
+            with(mask, "saved", "m1".into()),
+            with(mask, "saved", Value::Null),
+            with("/scene/layers/0/follows", "later", 1.into()),
+            with("/scene/layers/0/follows", "later", Value::Null),
+            with("/scene/values", "list", json!([1])),
+            with("/scene/values", "deep", json!({ "r": { "r": 1 } })),
+            with("/scene/values", "tint", json!({ "r": 1, "g": 2 })),
+            with(
+                "/scene/values",
+                "tint",
+                json!({ "r": 1, "g": 2, "b": 3, "a": 4 }),
+            ),
+            with("/scene/values", "tint", json!({ "r": 1, "g": 2, "b": "3" })),
+            with(layer, "values", json!({ "deep": { "a": {} } })),
+            with("/scene/values", "tint", Value::Null),
+            with(layer, "values", json!({ "tint": null })),
+            with(layer, "values", json!({ "list": [1] })),
+            // Read back from `settings.json`, it would not be a key.
+            with("/scene", "values", json!({ RAW: true })),
+            with("/scene", "bindings", json!({ RAW: "signal:a" })),
+            with(layer, "values", json!({ RAW: true })),
+            // Of a newer version, if they could be read.
+            twice("\"version\":1", "\"version\":2").replace("\"version\":1", "\"version\":2"),
+            with("", "version", 2.into()).replace(
+                "\"candeo\":\"scene\"",
+                "\"candeo\":\"scene\",\"candeo\":\"scene\"",
+            ),
+            with("", "version", 2.into())
+                .trim_end_matches('}')
+                .to_owned(),
+            format!(
+                r#"{{"candeo":"scene","version":2,"scene":{}{}}}"#,
+                "[".repeat(200),
+                "]".repeat(200)
+            ),
+            twice("\"version\":1", "\"version\":1"),
+            twice("\"candeo\":\"scene\"", "\"candeo\":\"scene\""),
+            twice("\"vid\":5426", "\"vid\":5426"),
+            twice("\"effect\":\"user:Paint\"", "\"effect\":\"user:Other\""),
+            twice("\"on\":true", "\"on\":false"),
+            twice("\"group\":\"wasd\"", "\"group\":\"arrows\""),
+            twice("\"g\":\"signal:status\"", "\"g\":\"signal:a\""),
+            twice("\"g\":\"signal:cpu\"", "\"g\":\"signal:a\""),
+            twice("\"r\":9", "\"r\":1"),
+            whole_file.to_string().replacen(
+                "\"effect\":\"user:Other\"",
+                "\"effect\":\"user:A\",\"effect\":\"user:Other\"",
+                1,
+            ),
+            twice("\"b\":3", "\"b\":1"),
+            twice("\"floor\":35", "\"floor\":1"),
+            twice("\"scene\":{", "\"scene\":null").replace("\"scene\":{,", ""),
+        ];
+        for text in refused {
+            assert_eq!(code(bench.import(&text)), "sceneFileInvalid", "{text}");
+            let review = files::review(&bench.store, &text);
+            assert_eq!(code(review), "sceneFileInvalid", "{text}");
+        }
+        // Before anything else is looked at.
+        for newer in [
+            json!({ "candeo": "scene", "version": 2, "scene": [1] }).to_string(),
+            with("", "version", 2.into()),
+            with("", "version", u64::MAX.into()),
+            json!({ "candeo": "scene", "version": 2, "made": "later", "scene": {} }).to_string(),
+            r#"{"candeo":"scene","version":2,"a":1,"a":2}"#.to_owned(),
+        ] {
+            assert_eq!(code(bench.import(&newer)), "sceneFileNewer");
+        }
+        assert_eq!(bench.everything(), before);
+
+        // Absent, in other words.
+        let empty = json!({ "name": "Empty", "vid": 1, "pid": 2, "effect": "user:Paint",
+            "values": null, "bindings": {}, "layers": [{ "effect": "user:Paint",
+                "values": {}, "bindings": null, "mask": null, "blend": null,
+                "opacity": null, "follows": { "source": "signal:a", "floor": null } }] });
+        bench.import(&in_file(&empty)).unwrap();
+        assert_eq!(
+            bench.settings().scenes[1],
+            json!({ "name": "Empty", "vid": 1, "pid": 2, "effect": "user:Paint", "values": {},
+                "layers": [{ "effect": "user:Paint",
+                    "follows": { "source": "signal:a", "floor": 20 } }] })
+        );
+
+        let none = json!({ "name": "None", "vid": 1, "pid": 2, "effect": "user:Paint",
+            "values": {}, "layers": [] });
+        let nulls = json!({ "name": "None", "vid": 1, "pid": 2, "effect": "user:Paint",
+            "bindings": null, "layers": null });
+        assert_eq!(
+            files::review(&bench.store, &in_file(&nulls)).unwrap().name,
+            "None"
+        );
+        bench.import(&in_file(&none)).unwrap();
+        let mut plain = none.clone();
+        plain.as_object_mut().unwrap().remove("layers");
+        assert_eq!(bench.settings().scenes[2], plain);
+        let masked = json!({ "name": "Masked", "vid": 1, "pid": 2, "effect": "user:Paint",
+            "values": {}, "layers": [{ "effect": "user:Paint",
+                "values": null, "bindings": {}, "follows": null,
+                "mask": { "group": "wasd", "keys": [], "lights": [] } }] });
+        bench.import(&in_file(&masked)).unwrap();
+        assert_eq!(
+            bench.settings().scenes[3]["layers"][0]["mask"],
+            json!({ "group": "wasd" })
+        );
+        for mask in [
+            json!({ "group": null, "keys": ["11"], "lights": null, "region": null }),
+            json!({ "group": "wasd", "keys": null }),
+        ] {
+            files::review(&bench.store, &with(layer, "mask", mask)).unwrap();
+        }
+
+        // As many layers as a target can have.
+        let most = vec![json!({ "effect": "user:Paint" }); MAX_LAYERS];
+        bench
+            .import(&with("/scene", "layers", most.into()))
+            .unwrap();
+        let kept = &bench.settings().scenes[4]["layers"];
+        assert_eq!(kept.as_array().unwrap().len(), 7);
+    }
+
+    #[test]
+    fn a_file_is_one_mebibyte_at_most() {
+        let bench = Bench::new();
+        let text_of = |bytes: usize| {
+            let mut scene = scene("Calm", "user:Paint", json!([]));
+            scene["values"] = json!({ "text": "" });
+            let empty = in_file(&scene).len();
+            // Two bytes each, and one of one byte when the count is odd.
+            let left = bytes - empty;
+            scene["values"]["text"] = ("é".repeat(left / 2) + &"e".repeat(left % 2)).into();
+            let text = in_file(&scene);
+            assert_eq!(text.len(), bytes);
+            text
+        };
+        bench.import(&text_of(1_048_576)).unwrap();
+        assert_eq!(bench.settings().scenes.len(), 1);
+        assert_eq!(code(bench.import(&text_of(1_048_577))), "sceneFileTooLarge");
+        assert_eq!(bench.settings().scenes.len(), 1);
+
+        // What is written counts its line breaks too: measured, then filled.
+        let sized = |characters: usize| {
+            let mut scene = scene("Calm", "user:Paint", json!([]));
+            // One character of two bytes.
+            scene["values"] = json!({ "text": format!("é{}", "e".repeat(characters)) });
+            bench.write_scenes(json!([scene]));
+            let file = bench.downloads().join(bench.export("Calm")?);
+            let written = std::fs::metadata(&file).unwrap().len();
+            std::fs::remove_file(file).unwrap();
+            Ok::<_, Failure>(written)
+        };
+        let around = usize::try_from(sized(0).unwrap()).unwrap();
+        assert_eq!(sized(1_048_576 - around), Ok(1_048_576));
+        assert_eq!(code(sized(1_048_577 - around)), "sceneFileTooLarge");
+        assert!(bench.exported().is_empty());
+    }
+
+    #[test]
+    fn an_import_the_disk_refuses_adds_nothing() {
+        let bench = Bench::new();
+        bench.write_scenes(json!([scene("Kept", "user:Paint", json!([]))]));
+        let gone = bench.stage(|s| s.delete("Kept")).unwrap();
+        let held = bench.read_only();
+        let brought = in_file(&scene("Calm", "user:Paint", json!([])));
+        assert_ne!(code(bench.import(&brought)), "sceneFileInvalid");
+        assert!(bench.settings().scenes.is_empty());
+        drop(held);
+        bench.stage(|s| s.restore(gone.deletion)).unwrap();
     }
 }

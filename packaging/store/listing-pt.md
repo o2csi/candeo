@@ -41,6 +41,7 @@ Código aberto, sob a licença GPL-3.0.
 - Cada tecla sua cor, e os efeitos do firmware do seu dispositivo
 - Divida um dispositivo em regiões, com um efeito em cada uma
 - Sobreponha efeitos, nas teclas que você escolher
+- Salve toda a sua iluminação como cena e compartilhe-a em um arquivo
 - Counter-Strike 2 e Dota 2 no seu teclado
 - A carga e a temperatura do processador e da placa de vídeo controlam a iluminação
 - Automações: a hora a cada hora cheia, apagado à noite ou quando você se ausenta

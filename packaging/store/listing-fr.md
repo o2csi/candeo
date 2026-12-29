@@ -41,6 +41,7 @@ Open source, sous licence GPL-3.0.
 - Chaque touche sa couleur, et les effets du micrologiciel de votre appareil
 - Scindez un appareil en régions, un effet chacune
 - Superposez des effets, sur les touches de votre choix
+- Enregistrez tout votre éclairage comme scène, et partagez-la en fichier
 - Counter-Strike 2 et Dota 2 sur votre clavier
 - La charge et la température du processeur et de la carte graphique pilotent l'éclairage
 - Automatisations : l'heure à chaque heure pile, éteint la nuit ou pendant votre absence

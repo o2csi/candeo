@@ -56,6 +56,8 @@ const problem = ref<string | null>(null)
 let opener: HTMLElement | null = null
 
 const clash = computed(() => props.taken(draft.value))
+/** A fixed name is the caller's: only one typed here is judged. */
+const unusable = computed(() => !props.fixed && (savedName(draft.value) === '' || clash.value))
 const refused = computed(() => (clash.value ? t('layers.save.taken') : problem.value))
 
 watch(
@@ -91,16 +93,20 @@ function close(): void {
 /** Escape: the dialog's own `cancel`, turned into the parent's state. */
 function onCancel(e: Event): void {
   e.preventDefault()
-  close()
+  if (!busy.value) close()
+}
+
+/** While a command runs, Escape is stopped at the key: a browser closes a dialog on the second one, whatever `cancel` said. */
+function onEscape(e: KeyboardEvent): void {
+  if (busy.value) e.preventDefault()
 }
 
 async function onSubmit(): Promise<void> {
-  const name = savedName(draft.value)
-  if (name === '' || clash.value || busy.value) return
+  if (unusable.value || busy.value) return
   busy.value = true
   problem.value = null
   try {
-    await props.submit(name)
+    await props.submit(props.fixed ? props.name : savedName(draft.value))
     close()
   } catch (e) {
     problem.value = message(e)
@@ -111,7 +117,7 @@ async function onSubmit(): Promise<void> {
 </script>
 
 <template>
-  <dialog ref="dialog" class="dialog" :aria-labelledby="`${uid}-title`" @cancel="onCancel">
+  <dialog ref="dialog" class="dialog" :aria-labelledby="`${uid}-title`" @cancel="onCancel" @keydown.esc="onEscape">
     <form class="body" @submit.prevent="onSubmit">
       <h2 :id="`${uid}-title`">{{ title }}</h2>
 
@@ -160,7 +166,7 @@ async function onSubmit(): Promise<void> {
           ref="submitButton"
           type="submit"
           class="solid"
-          :disabled="busy || savedName(draft) === '' || clash"
+          :disabled="busy || unusable"
         >
           {{ confirm }}
         </button>

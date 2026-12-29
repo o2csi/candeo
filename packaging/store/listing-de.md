@@ -41,6 +41,7 @@ Open Source, unter der GPL-3.0.
 - Jede Taste in ihrer Farbe, dazu die Firmware-Effekte Ihres Geräts
 - Teilen Sie ein Gerät in Bereiche, jeder mit eigenem Effekt
 - Legen Sie Effekte übereinander, auf die Tasten Ihrer Wahl
+- Speichern Sie Ihre ganze Beleuchtung als Szene und teilen Sie sie als Datei
 - Counter-Strike 2 und Dota 2 auf Ihrer Tastatur
 - Auslastung und Temperatur von Prozessor und Grafikkarte steuern die Beleuchtung
 - Automatisierungen: die Uhrzeit zur vollen Stunde, dunkel in der Nacht oder wenn Sie weg sind
