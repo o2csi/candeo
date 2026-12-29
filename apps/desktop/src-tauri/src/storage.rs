@@ -7213,6 +7213,10 @@ mod tests {
         mirror("CronTrigger", &serialized["when"]);
         let idle = crate::automations::resolver::Trigger::Idle { minutes: 10 };
         mirror("IdleTrigger", &idle);
+        let app = crate::automations::resolver::Trigger::App {
+            name: "Code.exe".into(),
+        };
+        mirror("AppTrigger", &app);
         let region = RegionRecord {
             region: "lid".into(),
             effect: Some("shipped:Rain".into()),

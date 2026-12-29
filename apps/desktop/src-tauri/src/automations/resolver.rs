@@ -23,6 +23,11 @@
 //! `signal` applies while a value another program sent equals the one the rule
 //! names — held while it does, or flashed for the rule's duration at each send
 //! (#108). What is held comes in with the context, like idleness.
+//!
+//! # When: an application is in front
+//!
+//! `app` applies while a program's window is the one in front, once it has been
+//! for a second (#476): see [`super::visits`].
 
 use std::collections::{BTreeMap, HashMap};
 use std::str::FromStr;
@@ -32,6 +37,7 @@ use chrono::{DateTime, TimeZone};
 use croner::Cron;
 use serde::{Deserialize, Serialize};
 
+use super::visits::Visit;
 use super::waits::{Event, Waits};
 use crate::runtime::composition::{scancode, Blend};
 use crate::signals::store::{valid_name, Held};
@@ -105,6 +111,16 @@ pub enum Trigger {
         equals: String,
         #[serde(default = "holds")]
         hold: bool,
+    },
+    /// Under way while a window of the program `name` is in front, once it has
+    /// been read there for a second and until another, or none, has: one to two
+    /// seconds after each change. The rule's duration does not apply, except to
+    /// Try.
+    App {
+        /// The program's file name, `Code.exe`, whatever its case. Needed to
+        /// check a rule; `list_automations` leaves it out.
+        #[schemars(length(min = 1, max = 255))]
+        name: String,
     },
 }
 
@@ -225,6 +241,7 @@ impl Rule {
                 .map_err(|e| format!("\"{expr}\" is not a cron expression: {e}")),
             Trigger::Idle { .. } => Err("an idle rule has no cron expression".into()),
             Trigger::Signal { .. } => Err("a signal rule has no cron expression".into()),
+            Trigger::App { .. } => Err("an application's rule has no cron expression".into()),
         }
     }
 
@@ -247,6 +264,14 @@ impl Rule {
                 return Some(format!("\"{name}\" is not a signal name"))
             }
             Trigger::Signal { .. } => {}
+            // What was typed is not said again: it goes to the log and assistants.
+            Trigger::App { name } if !crate::front::valid_name(name) => {
+                return Some("the application is not a program's file name, as Code.exe".into())
+            }
+            Trigger::App { .. } if self.game.is_some() => {
+                return Some("a game's rule waits for its game, not for an application".into())
+            }
+            Trigger::App { .. } => {}
         }
         if self.lasts.seconds == 0 {
             return Some("an occurrence lasts 1 second or more".into());
@@ -255,7 +280,7 @@ impl Rule {
             let starts = match &self.when {
                 Trigger::Cron { .. } => true,
                 Trigger::Signal { hold, .. } => !hold,
-                Trigger::Idle { .. } => false,
+                Trigger::Idle { .. } | Trigger::App { .. } => false,
             };
             if !starts || self.show.is_some() || self.game.is_some() {
                 return Some(
@@ -387,6 +412,8 @@ pub struct Occurrence {
     pub tried: bool,
     /// Kept by [`super::waits`], which knows what ended it.
     pub waits: bool,
+    /// The visit it is, of a rule that waits for an application.
+    pub visit: Option<u64>,
 }
 
 impl Occurrence {
@@ -432,7 +459,8 @@ pub enum What {
     Layer(RuleLayer),
 }
 
-/// How far ahead an open occurrence — idle, a signal held — is known to last:
+/// How far ahead an open occurrence — idle, a signal held, an application in
+/// front — is known to last:
 /// until the scheduler looks again, a second later.
 pub(super) const LOOK_MS: i64 = 1000;
 
@@ -454,6 +482,8 @@ pub struct Context<'a, Tz: TimeZone> {
     pub signals: &'a BTreeMap<String, Held>,
     /// The rules waiting for a press.
     pub waits: &'a Waits,
+    /// The application in front, once settled.
+    pub front: Option<&'a Visit>,
 }
 
 /// Every occurrence under way on `device` now, first the one that should run.
@@ -504,6 +534,14 @@ pub fn active<Tz: TimeZone>(context: &Context<Tz>, device: DeviceRef) -> Vec<Occ
                     occurrence_of(rule, held.received, until, false).filter(|_| now < until)
                 }
             }
+            Trigger::App { ref name } => {
+                let visit = context.front.filter(|visit| visit.is_to(name))?;
+                let occurrence = occurrence_of(rule, visit.since, now + LOOK_MS, true)?;
+                Some(Occurrence {
+                    visit: Some(visit.number),
+                    ..occurrence
+                })
+            }
         });
 
     tried.chain(scheduled).collect()
@@ -540,7 +578,7 @@ pub(super) fn latest<Tz: TimeZone>(
             let came = (held.received, Event::Receipt(held.receipt));
             (now < held.received + rule.lasts_ms()).then_some(came)
         }
-        Trigger::Idle { .. } => None,
+        Trigger::Idle { .. } | Trigger::App { .. } => None,
     }
 }
 
@@ -559,6 +597,7 @@ pub(super) fn occurrence_of(rule: &Rule, since: i64, until: i64, open: bool) -> 
         open,
         tried: false,
         waits: false,
+        visit: None,
     })
 }
 
@@ -674,6 +713,7 @@ mod tests {
                     idle: self.idle,
                     signals: &self.signals,
                     waits: &Waits::default(),
+                    front: None,
                 },
                 device,
             )
@@ -762,6 +802,49 @@ mod tests {
             let raw = raw(cron.clone(), "layer", until(unreadable.clone()));
             assert!(read(raw).is_err(), "{unreadable}");
         }
+    }
+
+    /// A rule names a program by its file name, and what is refused is not said
+    /// again: the reason goes further than the window.
+    #[test]
+    fn a_rule_waits_for_a_program_by_its_file_name() {
+        let raw = |name: &str| {
+            serde_json::json!({
+                "id": "a", "enabled": true, "devices": [{ "vid": 5426, "pid": 658 }],
+                "when": { "kind": "app", "name": name },
+                "show": { "effect": "shipped:Clock" }, "for": { "seconds": 10 }
+            })
+        };
+        let read = |raw: &serde_json::Value| parse(std::slice::from_ref(raw)).remove(0);
+        let rule = read(&raw("Code.exe")).expect("a valid rule");
+        let written = serde_json::to_value(&rule).unwrap();
+        assert_eq!(
+            written["when"],
+            serde_json::json!({ "kind": "app", "name": "Code.exe" })
+        );
+
+        let refused = "the application is not a program's file name, as Code.exe";
+        for name in ["", " zebra.exe", r"zebra\zebra.exe", "zebra?.exe"] {
+            assert_eq!(read(&raw(name)), Err(refused.into()), "{name}");
+        }
+        let mut game = raw("zebra.exe");
+        game["game"] = "cs2".into();
+        let why = read(&game).expect_err("refused");
+        assert!(
+            why.contains("game's rule") && !why.contains("zebra"),
+            "{why}"
+        );
+
+        let mut waiting = raw("zebra.exe");
+        waiting["layer"] = waiting["show"].take();
+        waiting["for"]["untilPressed"] = true.into();
+        let why = read(&waiting).expect_err("refused");
+        assert!(
+            why.contains("untilPressed") && !why.contains("zebra"),
+            "{why}"
+        );
+        waiting["for"]["untilPressed"] = false.into();
+        assert!(read(&waiting).is_ok());
     }
 
     /// A malformed rule comes back as an error beside the valid ones, rather
@@ -905,6 +988,7 @@ mod tests {
                 idle: given.idle,
                 signals: &given.signals,
                 waits: &Waits::default(),
+                front: None,
             },
             KEYBOARD,
         );

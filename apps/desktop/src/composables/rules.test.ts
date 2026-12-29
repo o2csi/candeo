@@ -14,6 +14,8 @@ import {
   lastingUntilPressed,
   moved,
   offersPress,
+  programLabel,
+  programName,
   readSimple,
   ruleEffect,
   ruleValues,
@@ -190,6 +192,10 @@ describe('until one of its keys is pressed', () => {
     expect(withTrigger(signal, clock.when)).toEqual(waiting)
     const idle = withTrigger(waiting, { kind: 'idle', minutes: 5 })
     expect(idle).toEqual({ ...clock, when: { kind: 'idle', minutes: 5 }, for: { seconds: 10 } })
+    const app = { kind: 'app', name: 'Code.exe' } as const
+    const lasting: Rule = { ...waiting, for: { seconds: 60, untilPressed: true } }
+    expect(withTrigger(lasting, app)).toEqual({ ...clock, when: app, for: { seconds: 60 } })
+    expect(untilPressed({ ...waiting, when: app })).toBe(false)
     // Any other rule is only given its trigger.
     const held = { kind: 'signal', name: 'build', equals: '', hold: true } as const
     expect(withTrigger(clock, held)).toEqual({ ...clock, when: held })
@@ -232,6 +238,7 @@ describe('until one of its keys is pressed', () => {
     expect(offersPress(clock, [{ ...keyboard, layout: null, groups: null }])).toBe(false)
     expect(offersPress(blankRule(KEYBOARD, 'x'), [keyboard])).toBe(false)
     expect(offersPress({ ...clock, when: { kind: 'idle', minutes: 5 } }, [keyboard])).toBe(false)
+    expect(offersPress({ ...clock, when: { kind: 'app', name: 'Code.exe' } }, [keyboard])).toBe(false)
     expect(offersPress({ ...clock, game: 'cs2' }, [keyboard])).toBe(false)
   })
 })
@@ -240,6 +247,8 @@ describe('editable', () => {
   it('accepts a rule the tab built, and refuses what a hand edit turned into something else', () => {
     expect(editable(blankRule(KEYBOARD, 'shipped:Clock'))).toBe(true)
     expect(editable({ ...blankRule(KEYBOARD, 'x'), when: { kind: 'idle', minutes: 10 } })).toBe(true)
+    expect(editable({ ...blankRule(KEYBOARD, 'x'), when: { kind: 'app', name: 'Code.exe' } })).toBe(true)
+    expect(editable({ ...blankRule(KEYBOARD, 'x'), when: { kind: 'app' } })).toBe(false)
     expect(editable({ id: 'odd', when: 'whenever', show: 12 })).toBe(false)
     expect(editable({ ...blankRule(KEYBOARD, 'x'), when: { kind: 'schedule', every: 60 } })).toBe(false)
     expect(editable({ ...blankRule(KEYBOARD, 'x'), when: { kind: 'idle' } })).toBe(false)
@@ -273,6 +282,31 @@ describe('switchedOn', () => {
     expect(switchedOn(off)).toBe(false)
     expect(switchedOn({ ...off, enabled: true })).toBe(true)
     expect(switchedOn({ ...off, game: 'cs2' })).toBe(true)
+  })
+})
+
+describe('programName', () => {
+  it('keeps a file name, and adds .exe to one without an extension', () => {
+    expect(programName('Code.exe')).toBe('Code.exe')
+    expect(programName('  code ')).toBe('code.exe')
+    expect(programName('Éditeur de l’année.EXE')).toBe('Éditeur de l’année.EXE')
+    expect(programName('saver.scr')).toBe('saver.scr')
+    expect(programName('a'.repeat(251))).toBe(`${'a'.repeat(251)}.exe`)
+    expect(programName(`${'𝒳'.repeat(251)}.exe`)).toBe(`${'𝒳'.repeat(251)}.exe`)
+  })
+
+  it('refuses what Windows gives no file, as Rust does', () => {
+    const odd = [...'<>:"/\\|?*\u0007'].map((c) => `a${c}b.exe`)
+    for (const typed of ['', '  ', 'a'.repeat(252), `${'a'.repeat(252)}.exe`, ...odd]) {
+      expect(programName(typed), typed).toBe(null)
+    }
+  })
+
+  it('is said without .exe', () => {
+    expect(programLabel('Code.exe')).toBe('Code')
+    expect(programLabel('CODE.EXE')).toBe('CODE')
+    expect(programLabel('saver.scr')).toBe('saver.scr')
+    expect(programLabel('.exe')).toBe('.exe')
   })
 })
 

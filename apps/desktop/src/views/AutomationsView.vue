@@ -10,7 +10,8 @@
  * holds the rule at a time; the other is shown disabled. Or when is "after 10 min
  * idle" (#179), which lasts until someone is back: no days, no duration. Or when
  * is a signal equal to a value (#108), shown while it holds or flashed for a
- * duration at each receipt.
+ * duration at each receipt. Or when an application is in front (#476), for as
+ * long as it stays there.
  *
  * Rules are saved as soon as a gesture ends: there is no Save button to forget,
  * and the scheduler, in Rust, sees the change within a second, window closed or
@@ -25,6 +26,7 @@ import {
   getLayout,
   getSettings,
   getSignalsApi,
+  frontAvailable,
   idleAvailable,
   keysAvailable,
   listDevices,
@@ -102,6 +104,8 @@ const problem = ref<string | null>(null)
 const loaded = ref(false)
 /** Whether this system says how long the computer has been idle. */
 const idleHere = ref(false)
+/** Whether this system says which application is in front. */
+const frontHere = ref(false)
 /** Whether this system reads key presses. */
 const keysHere = ref(false)
 /** The signals held now: their names are suggested to a signal rule. */
@@ -137,12 +141,13 @@ async function loadSignals(): Promise<void> {
 
 async function load(): Promise<void> {
   try {
-    const [settings, effects, found, idle, keys] = await Promise.all([
+    const [settings, effects, found, idle, keys, front] = await Promise.all([
       getSettings(),
       listEffects(),
       listDevices(),
       idleAvailable(),
       keysAvailable(),
+      frontAvailable(),
     ])
     rules.value = settings.rules
     paused.value = settings.preferences.automationsPaused ?? false
@@ -150,6 +155,7 @@ async function load(): Promise<void> {
     devices.value = found.filter((d) => d.state === 'adopted')
     idleHere.value = idle
     keysHere.value = keys
+    frontHere.value = front
     // A layout that cannot be read is not a failure here: the whole catalogue is
     // then offered, as it was before a device said what it runs.
     for (const d of devices.value) {
@@ -293,6 +299,12 @@ function chooseSignal(index: number, rule: Rule, trigger: SignalTrigger): void {
   // Back to a time later, the rule opens in the chips, not in an old advanced field.
   delete advancedChosen[rule.id]
   update(index, (r) => withTrigger(r, trigger))
+}
+
+function chooseApp(index: number, rule: Rule, name: string): void {
+  // Back to a time later, the rule opens in the chips, not in an old advanced field.
+  delete advancedChosen[rule.id]
+  update(index, (r) => withTrigger(r, { kind: 'app', name }))
 }
 
 function chooseDays(index: number, rule: Rule, days: Days): void {
@@ -477,7 +489,10 @@ function onDrop(to: number): void {
                 :signals="held"
                 @change="(f) => chooseFrequency(index, raw, f)"
                 @idle="(m) => chooseIdle(index, raw, m)"
+                :app="raw.when.kind === 'app' ? raw.when.name : null"
+                :app-available="frontHere"
                 @signal="(s) => chooseSignal(index, raw, s)"
+                @app="(name) => chooseApp(index, raw, name)"
               />
               <DaysChip
                 v-if="raw.when.kind === 'cron'"
@@ -561,6 +576,7 @@ function onDrop(to: number): void {
                 @press="update(index, lastingUntilPressed)"
               />
             </template>
+            <span v-else-if="raw.when.kind === 'app'" class="word">{{ t('automations.whileInFront') }}</span>
             <span v-else class="word">{{ t('automations.untilBack') }}</span>
             </div>
 
@@ -640,6 +656,9 @@ function onDrop(to: number): void {
           </p>
           <p v-if="raw.when.kind === 'idle' && !idleHere" class="warn">
             {{ t('automations.idleRuleUnavailable') }}
+          </p>
+          <p v-if="raw.when.kind === 'app' && !frontHere" class="warn">
+            {{ t('automations.appRuleUnavailable') }}
           </p>
           <p
             v-if="!receiving && ruleReadsSignal(raw, manifest(raw)?.readsSignals, bindings(raw))"

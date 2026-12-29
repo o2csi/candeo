@@ -115,13 +115,32 @@ function pad(n: number): string {
   return String(n).padStart(2, '0')
 }
 
-/** The rule's cron expression, or `null` for a rule that waits for idleness or a signal. */
+/** The rule's cron expression, or `null` for a rule that waits for something else than a time. */
 export function expression(rule: Rule): string | null {
   return rule.when.kind === 'cron' ? rule.when.expr : null
 }
 
 /** What the idle choice offers, in minutes; any number of minutes stays possible. */
 export const IDLE_PRESETS: readonly number[] = [1, 5, 10, 15, 30, 60]
+
+// ---------------------------------------------------------------- applications
+
+/**
+ * The program someone typed, by its file name as a rule keeps it, or `null` when
+ * Windows gives no file such a name. Without an extension, it is an `.exe`. The same rule as
+ * `valid_name` in `src-tauri/src/front.rs`.
+ */
+export function programName(typed: string): string | null {
+  const named = typed.trim()
+  if (named === '') return null
+  const name = /.\.[^.\s]+$/.test(named) ? named : `${named}.exe`
+  return [...name].length <= 255 && !/[<>:"/\\|?*\p{Cc}]/u.test(name) ? name : null
+}
+
+/** A program as a sentence says it: `Code` for `Code.exe`. */
+export function programLabel(name: string): string {
+  return name.replace(/(.)\.exe$/i, '$1')
+}
 
 // ---------------------------------------------------------------- signals
 
@@ -184,7 +203,12 @@ export function flashedFor(rule: Rule, seconds: number): Rule {
 
 /** Whether a rule can last until a press: Rust refuses it elsewhere (`Rule::problem`). */
 function canWait(rule: Rule): boolean {
-  return rule.layer !== undefined && rule.game === undefined && rule.when.kind !== 'idle' && !holds(rule.when)
+  return rule.layer !== undefined && rule.game === undefined && starts(rule.when) && !holds(rule.when)
+}
+
+/** Whether a trigger says when something starts, not only what goes on. */
+function starts(when: Rule['when']): boolean {
+  return when.kind === 'cron' || when.kind === 'signal'
 }
 
 /** Whether a rule's layer stays until one of its keys is pressed. */
@@ -211,7 +235,7 @@ export function withTrigger(rule: Rule, when: Rule['when']): Rule {
 
 /** Whether *until one of its keys is pressed* is offered: one of its keyboards has such a key. */
 export function offersPress(rule: Rule, boards: readonly Board[]): boolean {
-  if (!rule.layer || rule.game !== undefined || rule.when.kind === 'idle') return false
+  if (!rule.layer || rule.game !== undefined || !starts(rule.when)) return false
   return boards.some((board) => hasKey(rule.layer?.mask, board))
 }
 
@@ -264,6 +288,7 @@ export function editable(rule: unknown): rule is Rule {
     r.when !== null &&
     ((r.when.kind === 'cron' && typeof r.when.expr === 'string') ||
       (r.when.kind === 'idle' && typeof r.when.minutes === 'number') ||
+      (r.when.kind === 'app' && typeof r.when.name === 'string') ||
       (r.when.kind === 'signal' &&
         typeof r.when.name === 'string' &&
         typeof r.when.equals === 'string' &&

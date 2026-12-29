@@ -37,6 +37,7 @@
 //! the lock and acts after releasing it.
 
 pub mod resolver;
+mod visits;
 mod waits;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -57,6 +58,7 @@ use crate::runtime::{Candidate, DeviceEngineStatus, Engine, EngineStatus};
 use crate::signals::store::Held;
 use crate::{AppState, CmdResult, DeviceRef, Failure};
 use resolver::{Context, Occurrence, Rule, RuleLayer, Show, What};
+use visits::Front;
 use waits::{Look, Mark, Waits};
 
 /// How late an occurrence may start after the last one ended and still continue
@@ -144,6 +146,8 @@ struct Tables {
     noted: BTreeMap<(DeviceRef, String), Noted>,
     /// The rules that last until a press.
     waits: Waits,
+    /// What is in front, while a rule waits for an application.
+    front: Front,
     /// Since when key presses are read for them.
     reading: Option<Instant>,
 }
@@ -167,12 +171,14 @@ struct Told {
 }
 
 /// What a gesture dismisses: a rule's run on a device, or a try of it, which
-/// ends apart from the run it was made during.
+/// ends apart from the run it was made during. A rule that waits for an
+/// application has a run for each visit.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 struct Run {
     device: DeviceRef,
     rule: String,
     tried: bool,
+    visit: Option<u64>,
 }
 
 impl Run {
@@ -181,7 +187,14 @@ impl Run {
             device,
             rule: occurrence.rule.clone(),
             tried: occurrence.tried,
+            visit: occurrence.visit,
         }
+    }
+
+    /// Whether an occurrence starting at `since` is of this run, dismissed until
+    /// `until`: all of a visit is, whatever the time.
+    fn goes_on(&self, since: i64, until: i64) -> bool {
+        self.visit.is_some() || touches(since, until)
     }
 }
 
@@ -259,6 +272,21 @@ struct Moment<'a, Tz: TimeZone> {
     signals: &'a BTreeMap<String, Held>,
     /// Whether key presses can be read on this system.
     keys: bool,
+    /// Reads the program in front, and says when on a clock nobody sets; asked
+    /// only when a rule waits for one.
+    front: &'a dyn Fn() -> (Option<String>, Instant),
+}
+
+impl<Tz: TimeZone> Moment<'_, Tz> {
+    /// Whether a rule that can run waits for an application.
+    fn waits_for_an_application(&self) -> bool {
+        let waits = |r: &Rule| {
+            matches!(r.when, resolver::Trigger::App { .. })
+                && r.switched_on()
+                && r.problem().is_none()
+        };
+        !self.paused && self.rules.iter().any(waits)
+    }
 }
 
 /// What came of a tick.
@@ -333,7 +361,10 @@ fn run(app: &AppHandle, wake: &Receiver<()>) {
     loop {
         tick(app);
         let now = chrono::Local::now().timestamp_millis();
-        match wake.recv_timeout(until_next_second(now)) {
+        let look = app
+            .try_state::<Automations>()
+            .and_then(|a| a.tables.lock().unwrap().front.due());
+        match wake.recv_timeout(until_next_look(now, look, Instant::now())) {
             Ok(()) | Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => return,
         }
@@ -345,6 +376,16 @@ fn run(app: &AppHandle, wake: &Receiver<()>) {
 fn until_next_second(epoch_ms: i64) -> Duration {
     let into = epoch_ms.rem_euclid(1000) as u64;
     Duration::from_millis(1000 - into + 5)
+}
+
+/// The wait until the next second, or until `look` when it comes sooner: an
+/// application coming in front settles then. One that is past was missed, the
+/// settings unreadable or the decision long: it waits for the next second.
+fn until_next_look(epoch_ms: i64, look: Option<Instant>, at: Instant) -> Duration {
+    let second = until_next_second(epoch_ms);
+    look.and_then(|look| look.checked_duration_since(at))
+        .filter(|wait| !wait.is_zero())
+        .map_or(second, |wait| wait.min(second))
 }
 
 /// One decision: what each open device should show, then acting on it.
@@ -372,6 +413,9 @@ fn tick(app: &AppHandle) {
         idle: crate::idle::idle_ms(),
         signals: &signals,
         keys: crate::runtime::presses::keys_available(),
+        // Dated once read: what comes before it can wait for a device, and that
+        // wait is no time in front.
+        front: &|| (crate::front::front(), Instant::now()),
     };
     let mut hands = Hands {
         layout: &|device| crate::find_layout(device).ok(),
@@ -497,7 +541,12 @@ impl Automations {
         // after it.
         let came = self.tables.lock().unwrap().came(engine, moment.rules);
         came.into_iter().for_each(&mut *hands.tell);
-        let plan = self.tables.lock().unwrap().plan(moment, open, hands.layout);
+        let front = moment.waits_for_an_application().then(moment.front);
+        let plan = self
+            .tables
+            .lock()
+            .unwrap()
+            .plan(moment, front, open, hands.layout);
         for (device, change, overlays) in plan {
             let Some(layout) = (hands.layout)(device) else {
                 continue;
@@ -589,7 +638,7 @@ impl Automations {
         let same = current
             .iter()
             .find(|l| l.occurrence.rule == occurrence.rule && l.occurrence.what == occurrence.what)
-            .filter(|l| continues(occurrence.since, l.occurrence.until));
+            .filter(|l| continues(&occurrence, &l.occurrence));
         let continued =
             same.is_some_and(|same| goes_on(&same.occurrence, same.continued, &occurrence));
         if let Some(same) = same {
@@ -658,11 +707,14 @@ impl Automations {
         &self,
         engine: &Engine,
         device: DeviceRef,
-        under_way: Vec<Occurrence>,
+        under_way: impl FnOnce(&Tables) -> Vec<Occurrence>,
         mark: Mark,
     ) -> Vec<String> {
         let drawn = {
             let mut tables = self.tables.lock().unwrap();
+            // Under the lock that ends them: a decision between the two could
+            // settle another application.
+            let under_way = under_way(&tables);
             tables.waits.resume(device, mark);
             // Those listed too: `under_way` is empty when the rules could not
             // be read.
@@ -717,9 +769,18 @@ fn read_rules(app: &AppHandle) -> CmdResult<(Vec<Rule>, bool)> {
     Ok((rules, settings.preferences.automations_paused))
 }
 
-/// Whether an occurrence starting at `since` continues a run that ended at
-/// `until`.
-fn continues(since: i64, until: i64) -> bool {
+/// Whether `after` continues the run of `before`: it touches its end. Of two
+/// visits to an application, only the same one does, whatever became of the
+/// computer's clock: the next may come before the first is off the keys.
+fn continues(after: &Occurrence, before: &Occurrence) -> bool {
+    match (after.visit, before.visit) {
+        (Some(after), Some(before)) => after == before,
+        _ => touches(after.since, before.until),
+    }
+}
+
+/// Whether an occurrence starting at `since` touches one that ended at `until`.
+fn touches(since: i64, until: i64) -> bool {
     since <= until + CHAIN_MS
 }
 
@@ -757,7 +818,7 @@ fn choose(
         // One that waits for a press has its own mark of what *Resume* ended: its
         // next occurrence is another one, however soon.
         if let Some(until) = dismissed.get_mut(&key).filter(|_| !occurrence.waits) {
-            if continues(occurrence.since, *until) {
+            if key.goes_on(occurrence.since, *until) {
                 *until = (*until).max(occurrence.until);
                 continue;
             }
@@ -792,7 +853,7 @@ fn decide(current: Option<&mut Running>, answer: Option<Occurrence>) -> Option<C
         (Some(running), Some(answer))
             if running.interruption.rule == answer.rule
                 && running.interruption.what == answer.what
-                && continues(answer.since, running.interruption.until) =>
+                && continues(&answer, &running.interruption) =>
         {
             running.continued = goes_on(&running.interruption, running.continued, &answer);
             running.interruption = answer;
@@ -806,14 +867,21 @@ fn decide(current: Option<&mut Running>, answer: Option<Occurrence>) -> Option<C
 impl Tables {
     /// What each open device needs: a change of what interrupts it, and the
     /// overlays it should have.
+    ///
+    /// `front` is what was read in front, or that nothing was, no rule asking.
     fn plan<Tz: TimeZone>(
         &mut self,
         moment: &Moment<Tz>,
+        front: Option<(Option<String>, Instant)>,
         open: &HashSet<DeviceRef>,
         layout: &dyn Fn(DeviceRef) -> Option<&'static Layout>,
     ) -> Vec<(DeviceRef, Option<Change>, Vec<Occurrence>)> {
         let now = moment.now.timestamp_millis();
         let idle = moment.idle.map(|idle| self.unused_for(idle, now));
+        match front {
+            Some((read, at)) => self.front.look(read.as_deref(), at, now),
+            None => self.front.forget(),
+        }
         self.note_stopped(now);
         self.forget_old(moment.rules, now);
         let look = Look {
@@ -842,6 +910,7 @@ impl Tables {
                         idle,
                         signals: moment.signals,
                         waits: &self.waits,
+                        front: self.front.settled(),
                     },
                     device,
                 )
@@ -1055,7 +1124,8 @@ impl Tables {
     }
 
     /// Tries whose occurrence is over — or whose rule is gone — are dropped, and
-    /// so are dismissals and failures older than a day.
+    /// so are dismissals and failures older than a day, and dismissals of a visit
+    /// that is over.
     fn forget_old(&mut self, rules: &[Rule], now: i64) {
         self.tried.retain(|id, since| {
             rules
@@ -1063,7 +1133,11 @@ impl Tables {
                 .find(|r| &r.id == id)
                 .is_some_and(|r| now < *since + i64::from(r.lasts.seconds) * 1000)
         });
-        self.dismissed.retain(|_, until| now - *until < DAY_MS);
+        let visit = self.front.settled().map(|v| v.number);
+        self.dismissed.retain(|run, until| match run.visit {
+            Some(_) => run.visit == visit,
+            None => now - *until < DAY_MS,
+        });
         self.failed.retain(|_, failed| now - failed.seen < DAY_MS);
     }
 }
@@ -1118,14 +1192,15 @@ fn interrupt(
     else {
         return;
     };
+    let run = Run::of(device, &interruption);
     let carried = {
         let tables = automations.tables.lock().unwrap();
         // Someone acted on the device between the decision and now: their
         // gesture wins.
         let dismissed = tables
             .dismissed
-            .get(&Run::of(device, &interruption))
-            .is_some_and(|until| continues(interruption.since, *until));
+            .get(&run)
+            .is_some_and(|until| run.goes_on(interruption.since, *until));
         if dismissed {
             return;
         }
@@ -1318,6 +1393,7 @@ fn under_way_now(
                 idle: crate::idle::idle_ms(),
                 signals,
                 waits: &tables.waits,
+                front: tables.front.settled(),
             },
             device,
         ),
@@ -1495,9 +1571,9 @@ pub(crate) fn resume(app: &AppHandle, device: DeviceRef, by: Cause) {
     if let Some(automations) = app.try_state::<Automations>() {
         let read = read_rules(app);
         let signals = crate::signals::held(app);
-        let under_way = under_way_now(&automations.tables.lock().unwrap(), device, read, &signals);
         let mark = Mark::now(chrono::Local::now().timestamp_millis());
         let engine = &app.state::<AppState>().engine;
+        let under_way = |tables: &Tables| under_way_now(tables, device, read, &signals);
         let ended = automations.end_all(engine, device, under_way, mark);
         for effect in ended {
             let change = activity::Change::LayerRemoved { effect };
@@ -1620,6 +1696,7 @@ pub(crate) mod tests {
             open: false,
             tried: false,
             waits: false,
+            visit: None,
         }
     }
 
@@ -1681,6 +1758,14 @@ pub(crate) mod tests {
         pub idle: Option<i64>,
         /// Whether this system reads keys.
         pub keys: bool,
+        /// The program in front, and how many times it was asked.
+        front: Option<&'static str>,
+        looks: std::cell::Cell<usize>,
+        /// How long after the tick began it was read, in ms.
+        read_after: u64,
+        /// The clock nobody sets, and what each tick adds to both, in ms.
+        at: Instant,
+        step: u64,
         presses: Arc<Presses>,
         /// Gives what [`Self::engine`] writes to. Without it, what a rule shows
         /// runs nowhere.
@@ -1731,6 +1816,11 @@ pub(crate) mod tests {
                 paused: false,
                 idle: None,
                 keys: true,
+                front: None,
+                looks: std::cell::Cell::new(0),
+                read_after: 0,
+                at: Instant::now(),
+                step: 1_000,
                 presses: Presses::manual(),
                 out: None,
                 layout: |device| crate::find_layout(device).ok(),
@@ -1761,7 +1851,8 @@ pub(crate) mod tests {
         /// A second later, a tick that began at `epoch`; `meanwhile` happens
         /// while it reads an effect.
         fn tick_from(&mut self, epoch: u64, meanwhile: impl Fn(&Automations, &Engine)) -> Ticked {
-            self.now += 1_000;
+            self.now += self.step as i64;
+            self.at += Duration::from_millis(self.step);
             let Self {
                 automations,
                 engine,
@@ -1778,6 +1869,11 @@ pub(crate) mod tests {
                 paused,
                 idle,
                 keys,
+                front,
+                looks,
+                read_after,
+                at,
+                step: _,
                 presses,
                 out,
                 layout,
@@ -1789,6 +1885,11 @@ pub(crate) mod tests {
                 idle: *idle,
                 signals,
                 keys: *keys,
+                front: &|| {
+                    looks.set(looks.get() + 1);
+                    let at = *at + Duration::from_millis(*read_after);
+                    (front.map(String::from), at)
+                },
             };
             read.clear();
             let told = std::cell::RefCell::new({
@@ -1831,6 +1932,9 @@ pub(crate) mod tests {
                     },
                     ready: &mut |device, show| {
                         let Some(out) = out else {
+                            if show.effect == "broken" {
+                                return Err(Failure::new("effectBroken"));
+                            }
                             return Ok(Ready::Firmware);
                         };
                         let start = crate::runtime::EffectStart {
@@ -1893,8 +1997,7 @@ pub(crate) mod tests {
         }
 
         /// The occurrences under way, as a gesture reads them.
-        fn under_way(&self) -> Vec<Occurrence> {
-            let tables = self.automations.tables.lock().unwrap();
+        fn under_way(&self, tables: &Tables) -> Vec<Occurrence> {
             resolver::active(
                 &Context {
                     now: chrono::Utc.timestamp_millis_opt(self.now).unwrap(),
@@ -1904,6 +2007,7 @@ pub(crate) mod tests {
                     idle: None,
                     signals: &self.signals,
                     waits: &tables.waits,
+                    front: tables.front.settled(),
                 },
                 KEYBOARD,
             )
@@ -1911,8 +2015,8 @@ pub(crate) mod tests {
 
         /// What [`resume_device`] does to the tables and the engine.
         pub fn resume(&self) {
-            let under_way = self.under_way();
             let mark = Mark::now(self.now);
+            let under_way = |tables: &Tables| self.under_way(tables);
             self.automations
                 .end_all(&self.engine, KEYBOARD, under_way, mark);
         }
@@ -2885,7 +2989,7 @@ pub(crate) mod tests {
         let ended = desk.automations.end_all(
             &desk.engine,
             KEYBOARD,
-            desk.under_way(),
+            |tables: &Tables| desk.under_way(tables),
             Mark::now(desk.now),
         );
         assert_eq!(ended, ["paints"]);
@@ -3135,7 +3239,7 @@ pub(crate) mod tests {
         desk.tick();
         assert_eq!(desk.interrupted_by(), Some("first".into()));
 
-        let under_way = desk.under_way();
+        let under_way = desk.under_way(&desk.automations.tables.lock().unwrap());
         {
             let mut tables = desk.automations.tables.lock().unwrap();
             assert!(dismiss_shown(&mut tables, KEYBOARD, under_way));
@@ -3156,7 +3260,7 @@ pub(crate) mod tests {
         let mut desk = Desk::new(rules());
         desk.tick();
         desk.automations
-            .end_all(&desk.engine, KEYBOARD, Vec::new(), Mark::now(desk.now));
+            .end_all(&desk.engine, KEYBOARD, |_| Vec::new(), Mark::now(desk.now));
         desk.tick();
         assert_eq!(desk.listed().len(), 0);
     }
@@ -3449,10 +3553,10 @@ pub(crate) mod tests {
     #[test]
     fn a_list_computed_before_resume_is_not_drawn() {
         let mut desk = Desk::new(vec![drawing("a"), showing("b")]);
-        let under_way = desk.under_way();
+        let under_way = desk.under_way(&desk.automations.tables.lock().unwrap());
         let epoch = desk.engine.overlays().epoch();
         let ticked = desk.tick_from(epoch, |automations, engine| {
-            automations.end_all(engine, KEYBOARD, under_way.clone(), Mark::now(0));
+            automations.end_all(engine, KEYBOARD, |_| under_way.clone(), Mark::now(0));
         });
         assert!(ticked.late);
         assert!(desk.overlays().is_empty());
@@ -3507,6 +3611,27 @@ pub(crate) mod tests {
         assert!(refused.to_string().contains("0 to 100"), "{refused}");
         broken["layer"]["opacity"] = 102.into();
         assert!(check_rules(&[broken], &file).is_err());
+    }
+
+    /// So is a program Windows could not name, which the refusal does not repeat.
+    #[test]
+    fn a_program_no_file_can_name_is_refused_when_it_is_new() {
+        let waits = |name: &str| {
+            serde_json::json!({
+                "id": "a", "name": "Mine", "enabled": true,
+                "devices": [{ "vid": KEYBOARD.vid, "pid": KEYBOARD.pid }],
+                "when": { "kind": "app", "name": name },
+                "show": { "effect": "shipped:Clock" }
+            })
+        };
+        assert!(check_rules(&[waits("Zebra.exe")], &[]).is_ok());
+        assert!(check_rules(&[waits(&"é".repeat(255))], &[]).is_ok());
+        for name in ["", "Zebra?.exe", &"Zebra".repeat(52)] {
+            let refused = check_rules(&[waits(name)], &[]).unwrap_err().to_string();
+            assert!(refused.contains("Mine"), "{refused}");
+            assert!(!refused.contains("ebra"), "{refused}");
+            assert!(check_rules(&[waits(name)], &[waits(name)]).is_ok());
+        }
     }
 
     /// Nothing, then a rule: interrupt. Another rule: interrupt again. No rule:
@@ -3698,6 +3823,340 @@ pub(crate) mod tests {
             &mut tables.dismissed
         )
         .is_none());
+    }
+
+    /// A rule for a program in front, which takes the lighting.
+    fn in_front(id: &str, program: &str) -> Rule {
+        let branch = serde_json::json!({
+            "when": { "kind": "app", "name": program },
+            "show": { "effect": "paints" }
+        });
+        held(id, branch)
+    }
+
+    /// What each tick shows on the keyboard, `front` in front from the first one.
+    fn seen(desk: &mut Desk, front: Option<&'static str>, ticks: usize) -> Vec<Option<String>> {
+        desk.front = front;
+        (0..ticks)
+            .map(|_| {
+                desk.tick();
+                desk.interrupted_by()
+            })
+            .collect()
+    }
+
+    /// It takes the lighting a second after its program came in front, and gives
+    /// it back a second after that one left. Another rule's program takes it from
+    /// the first, with nothing between; a shorter passage changes nothing, and an
+    /// effect that stays never restarts.
+    #[test]
+    fn a_rule_follows_the_application_in_front() {
+        let on = |id: &str| Some(id.to_owned());
+        let mut desk = Desk::new(vec![
+            in_front("code", "Code.exe"),
+            in_front("game", "game.exe"),
+        ]);
+        assert_eq!(seen(&mut desk, None, 2), [None, None]);
+        assert_eq!(
+            seen(&mut desk, Some("CODE.EXE"), 3),
+            [None, on("code"), on("code")]
+        );
+        assert_eq!(desk.status().interruption.unwrap().until, None, "no end");
+        assert_eq!(seen(&mut desk, Some("candeo.exe"), 1), [on("code")]);
+        assert_eq!(
+            seen(&mut desk, Some("Code.exe"), 2),
+            [on("code"), on("code")]
+        );
+        assert_eq!(seen(&mut desk, None, 1), [on("code")]);
+        assert_eq!(
+            seen(&mut desk, Some("Game.exe"), 2),
+            [on("code"), on("game")]
+        );
+        assert_eq!(
+            seen(&mut desk, Some("VSCode.exe"), 3),
+            [on("game"), None, None]
+        );
+        let changes: Vec<&str> = desk
+            .acted
+            .iter()
+            .map(|change| match change {
+                Change::Interrupt(o) => o.rule.as_str(),
+                Change::GiveBack => "back",
+            })
+            .collect();
+        assert_eq!(changes, ["code", "game", "back"]);
+    }
+
+    /// A layer follows it too, and *Try* shows a rule whatever is in front.
+    #[test]
+    fn a_layer_follows_the_application_in_front() {
+        let layer = serde_json::json!({
+            "when": { "kind": "app", "name": "Code.exe" },
+            "layer": { "effect": "paints" }
+        });
+        let mut desk = Desk::new(vec![held("a", layer)]);
+        desk.front = Some("Code.exe");
+        desk.tick();
+        assert_eq!(desk.listed(), [""; 0]);
+        desk.tick();
+        assert_eq!(desk.listed(), ["a"]);
+        desk.front = None;
+        desk.tick();
+        desk.tick();
+        assert_eq!(desk.listed(), [""; 0]);
+
+        desk.try_rule("a");
+        desk.tick();
+        assert_eq!(desk.listed(), ["a"]);
+        desk.later(5);
+        assert_eq!(desk.listed(), [""; 0]);
+    }
+
+    /// The second counts from the reading, not from the start of a decision that
+    /// waited for a device before it.
+    #[test]
+    fn a_second_in_front_is_between_two_readings() {
+        let mut desk = Desk::new(vec![in_front("code", "Code.exe")]);
+        desk.read_after = 250;
+        assert_eq!(seen(&mut desk, Some("Code.exe"), 1), [None]);
+        desk.read_after = 0;
+        assert_eq!(
+            seen(&mut desk, Some("Code.exe"), 2),
+            [None, Some("code".into())]
+        );
+    }
+
+    /// The computer's clock set back during a visit restarts nothing.
+    #[test]
+    fn a_visit_goes_on_when_the_clock_is_set_back() {
+        let layer = serde_json::json!({
+            "when": { "kind": "app", "name": "Code.exe" },
+            "layer": { "effect": "paints" }
+        });
+        let mut desk = Desk::new(vec![held("over", layer), in_front("code", "Code.exe")]);
+        seen(&mut desk, Some("Code.exe"), 2);
+        let drawn = desk.overlays();
+        assert_eq!((desk.listed(), desk.acted.len()), (vec!["over".into()], 1));
+        desk.now -= 3_600_000;
+        assert_eq!(
+            seen(&mut desk, Some("Code.exe"), 3),
+            [
+                Some("code".into()),
+                Some("code".into()),
+                Some("code".into())
+            ]
+        );
+        assert_eq!(desk.acted.len(), 1);
+        assert!(Arc::ptr_eq(&drawn[0], &desk.overlays()[0]));
+    }
+
+    /// *Resume* and applying an effect end the visit, however long it lasts and
+    /// whatever the clock says; the next one, however soon, is another.
+    #[test]
+    fn a_gesture_ends_the_visit_to_an_application() {
+        let mut desk = Desk::new(vec![in_front("code", "Code.exe")]);
+        seen(&mut desk, Some("Code.exe"), 2);
+        // The computer's clock set back an hour: it is the same visit.
+        desk.now -= 3_600_000;
+        desk.resume();
+        desk.automations.tables.lock().unwrap().running.clear();
+        assert_eq!(seen(&mut desk, Some("Code.exe"), 2), [None, None]);
+        // The scheduler decided nothing for a while, then for two days.
+        desk.later(120);
+        assert_eq!(desk.interrupted_by(), None);
+        desk.later(2 * 86_400);
+        assert_eq!(desk.interrupted_by(), None);
+        assert_eq!(seen(&mut desk, Some("CODE.EXE"), 2), [None, None]);
+
+        assert_eq!(seen(&mut desk, Some("other.exe"), 2), [None, None]);
+        assert_eq!(
+            seen(&mut desk, Some("Code.exe"), 2),
+            [None, Some("code".into())]
+        );
+        assert_eq!(desk.automations.tables.lock().unwrap().dismissed.len(), 0);
+
+        // By hand, over a layer that stays.
+        let layer = serde_json::json!({
+            "when": { "kind": "app", "name": "Code.exe" },
+            "layer": { "effect": "paints" }
+        });
+        desk.rules.insert(0, held("over", layer));
+        desk.tick();
+        let under_way = desk.under_way(&desk.automations.tables.lock().unwrap());
+        {
+            let mut tables = desk.automations.tables.lock().unwrap();
+            assert!(dismiss_shown(&mut tables, KEYBOARD, under_way));
+            tables.running.clear();
+        }
+        desk.tick();
+        assert_eq!(desk.interrupted_by(), None);
+        assert_eq!(desk.listed(), ["over"]);
+    }
+
+    /// A decision that settles another application comes before *Resume* or after
+    /// it: what it ends is what is settled as it ends it.
+    #[test]
+    fn resume_ends_the_visit_settled_as_it_acts() {
+        let mut desk = Desk::new(vec![
+            in_front("code", "Code.exe"),
+            in_front("game", "game.exe"),
+        ]);
+        assert_eq!(
+            seen(&mut desk, Some("Code.exe"), 2),
+            [None, Some("code".into())]
+        );
+        desk.step = 500;
+        desk.front = Some("game.exe");
+        desk.tick();
+        desk.automations.end_all(
+            &desk.engine,
+            KEYBOARD,
+            |tables| desk.under_way(tables),
+            Mark::now(desk.now),
+        );
+        desk.automations.tables.lock().unwrap().running.clear();
+        assert_eq!(
+            seen(&mut desk, Some("game.exe"), 2),
+            [None, Some("game".into())],
+            "one ended, the other settled after"
+        );
+    }
+
+    /// Nothing is read in front unless a rule that can run waits for an
+    /// application; what was is then forgotten.
+    #[test]
+    fn what_is_in_front_is_read_for_a_rule_that_waits_for_it() {
+        let mut desk = Desk::new(vec![showing("b")]);
+        desk.front = Some("Code.exe");
+        desk.signals.clear();
+        desk.tick();
+        assert_eq!(desk.looks.get(), 0, "no such rule");
+        desk.rules = vec![Rule {
+            enabled: false,
+            ..in_front("code", "Code.exe")
+        }];
+        desk.tick();
+        assert_eq!(desk.looks.get(), 0, "switched off");
+        desk.rules = vec![Rule {
+            devices: Vec::new(),
+            ..in_front("code", "Code.exe")
+        }];
+        desk.tick();
+        assert_eq!(desk.looks.get(), 0, "one that does nothing");
+        desk.rules = vec![in_front("code", "Code.exe")];
+        desk.paused = true;
+        desk.tick();
+        assert_eq!(desk.looks.get(), 0, "paused");
+        desk.paused = false;
+        desk.tick();
+        desk.tick();
+        assert_eq!(desk.looks.get(), 2, "once a tick");
+        assert_eq!(desk.interrupted_by(), Some("code".into()));
+
+        desk.paused = true;
+        desk.tick();
+        assert_eq!(desk.interrupted_by(), None);
+        desk.paused = false;
+        desk.tick();
+        assert_eq!(desk.interrupted_by(), None, "it settles again");
+        desk.paused = true;
+        desk.tick();
+        desk.paused = false;
+        desk.tick();
+        assert_eq!(desk.interrupted_by(), None, "from the start");
+        desk.tick();
+        assert_eq!(desk.interrupted_by(), Some("code".into()));
+    }
+
+    /// The effect of a rule cannot be prepared: the lighting of the application
+    /// before goes at the next decision, or one later for each more.
+    #[test]
+    fn a_rule_that_cannot_start_keeps_the_one_before_a_second() {
+        let broken = |id: &str| {
+            let mut rule = in_front(id, "game.exe");
+            rule.show.as_mut().unwrap().effect = "broken".into();
+            rule
+        };
+        let on = Some("code".to_owned());
+        let mut desk = Desk::new(vec![in_front("code", "Code.exe"), broken("one")]);
+        seen(&mut desk, Some("Code.exe"), 2);
+        assert_eq!(
+            seen(&mut desk, Some("game.exe"), 3),
+            [on.clone(), on.clone(), None]
+        );
+        let mut desk = Desk::new(vec![
+            in_front("code", "Code.exe"),
+            broken("one"),
+            broken("two"),
+        ]);
+        seen(&mut desk, Some("Code.exe"), 2);
+        assert_eq!(
+            seen(&mut desk, Some("game.exe"), 4),
+            [on.clone(), on.clone(), on, None]
+        );
+    }
+
+    /// Back while the applications between could show nothing: it is another
+    /// visit, which starts its effect again.
+    #[test]
+    fn the_next_visit_starts_its_effect_again() {
+        let broken = |id: &str| {
+            let mut rule = in_front(id, "game.exe");
+            rule.show.as_mut().unwrap().effect = "broken".into();
+            rule
+        };
+        let on = Some("code".to_owned());
+        let mut desk = Desk::new(vec![
+            in_front("code", "Code.exe"),
+            broken("one"),
+            broken("two"),
+            broken("three"),
+        ]);
+        desk.step = 500;
+        assert_eq!(
+            seen(&mut desk, Some("Code.exe"), 3),
+            [None, None, on.clone()]
+        );
+        assert_eq!(
+            seen(&mut desk, Some("game.exe"), 3),
+            [on.clone(), on.clone(), on.clone()]
+        );
+        assert_eq!(
+            seen(&mut desk, Some("Code.exe"), 2),
+            [on.clone(), on.clone()]
+        );
+        assert_eq!(desk.acted.len(), 1);
+        assert_eq!(seen(&mut desk, Some("Code.exe"), 1), [on]);
+        assert_eq!(desk.acted.len(), 2);
+    }
+
+    /// The scheduler looks again as an application settles, not at the next
+    /// second of the clock; a look it missed does not make it spin.
+    #[test]
+    fn the_scheduler_wakes_as_an_application_settles() {
+        let at = Instant::now();
+        let after = |ms| Some(at + Duration::from_millis(ms));
+        assert_eq!(
+            until_next_look(10_300, None, at),
+            Duration::from_millis(705)
+        );
+        assert_eq!(
+            until_next_look(10_300, after(200), at),
+            Duration::from_millis(200)
+        );
+        assert_eq!(
+            until_next_look(10_300, after(900), at),
+            Duration::from_millis(705)
+        );
+        assert_eq!(
+            until_next_look(10_300, Some(at), at),
+            Duration::from_millis(705)
+        );
+        let missed = at.checked_sub(Duration::from_millis(5));
+        assert_eq!(
+            until_next_look(10_300, missed, at),
+            Duration::from_millis(705)
+        );
     }
 
     /// Past the second means just past it: a tick never lands before the second
