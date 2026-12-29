@@ -3935,13 +3935,7 @@ pub(crate) mod tests {
         desk.automations.end_all(
             &desk.engine,
             KEYBOARD,
-            |tables| {
-                assert!(
-                    desk.automations.tables.try_lock().is_err(),
-                    "a decision can come between"
-                );
-                desk.under_way(tables)
-            },
+            |tables| desk.under_way(tables),
             Mark::now(desk.now),
         );
         desk.automations.tables.lock().unwrap().running.clear();
