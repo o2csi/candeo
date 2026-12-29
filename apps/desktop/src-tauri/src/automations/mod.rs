@@ -2134,6 +2134,11 @@ pub(crate) mod tests {
         desk.now = 179_000;
         desk.tick();
         assert_eq!(desk.listed(), ["a"]);
+        desk.paused = true;
+        desk.tick();
+        desk.paused = false;
+        desk.tick();
+        assert_eq!(desk.listed(), [""; 0], "ended by the pause, same match");
     }
 
     /// A key it lights, on a keyboard of the model that shows it, once someone
@@ -2349,6 +2354,7 @@ pub(crate) mod tests {
             desk.paused = true;
             desk.tick();
             desk.hold("a", desk.now);
+            desk.tick();
             desk.later(seconds);
             assert_eq!(desk.listed(), [""; 0]);
             desk.paused = false;
