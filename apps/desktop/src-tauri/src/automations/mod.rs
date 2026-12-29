@@ -1971,15 +1971,6 @@ pub(crate) mod tests {
             self.automations.pressed(&self.engine, press, mark)
         }
 
-        /// Whether a press on [`KEYBOARD`], `after` from now, would end something.
-        fn would_end(&self, scancode: u16, after: Duration) -> bool {
-            let read = self.automations.tables.lock().unwrap().reading.unwrap();
-            let table = self.engine.overlays();
-            !table
-                .pressed(KEYBOARD, scancode, Instant::now() + after, read)
-                .is_empty()
-        }
-
         /// The same once someone had the time to see the layer.
         pub fn press(&self, device: DeviceRef, scancode: u16) -> bool {
             self.press_after(device, scancode, crate::runtime::overlays::GRACE)
@@ -2214,14 +2205,22 @@ pub(crate) mod tests {
         desk.hold("a", desk.now);
         desk.tick();
         desk.shown();
-        // Another colour, still there: no new second, once it is shown.
+        // Edited, still there: no new second, and the keys are the new ones.
         std::thread::sleep(Duration::from_millis(500));
-        desk.rules[0].layer.as_mut().unwrap().opacity = Some(50);
-        let before = desk.overlays();
+        let escape = serde_json::json!({
+            "layer": { "effect": "paints", "mask": { "keys": ["01"] } }
+        });
+        let edited = std::mem::replace(&mut desk.rules[0], on_both(waiting("a", escape), SECOND));
         desk.tick();
         desk.shown();
-        assert!(!Arc::ptr_eq(&before[0], &desk.overlays()[0]));
-        assert!(desk.would_end(W, Duration::from_millis(600)));
+        assert!(!desk.press_after(KEYBOARD, ESCAPE, Duration::from_millis(100)));
+        let enough = Duration::from_millis(600);
+        assert!(!desk.press_after(KEYBOARD, W, enough));
+        assert!(desk.press_after(KEYBOARD, ESCAPE, enough));
+        desk.rules[0] = edited;
+        desk.hold("a", desk.now);
+        desk.tick();
+        desk.shown();
         // Hidden, then back.
         desk.rules.insert(0, showing("b"));
         desk.hold("b", desk.now);
