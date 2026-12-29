@@ -114,7 +114,6 @@ impl Waits {
         look: &Look<Tz>,
         layout: &dyn Fn(DeviceRef) -> Option<&'static Layout>,
     ) {
-        let now = look.now.timestamp_millis();
         let on = |rule: &Rule| !look.paused && rule.switched_on() && rule.until_pressed();
         self.waiting.retain(|id, wait| {
             let rule = look.rules.iter().find(|r| &r.id == id);
@@ -145,10 +144,6 @@ impl Waits {
             });
             if answerable && (waits || look.tried.contains_key(&rule.id)) {
                 self.armed.insert(rule.id.clone());
-            }
-            let over = |w: &Wait| w.lasting && now >= w.since + rule.lasts_ms();
-            if self.waiting.get(&rule.id).is_some_and(over) {
-                self.waiting.remove(&rule.id);
             }
         }
     }

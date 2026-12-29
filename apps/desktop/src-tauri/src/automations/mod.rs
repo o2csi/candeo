@@ -664,9 +664,7 @@ impl Automations {
             let listed = tables.current(engine, device);
             tables.listed.remove(&device);
             let drawn = listed.into_iter().map(|l| l.occurrence);
-            // Those that wait for a press have their own mark: their next
-            // occurrence is another one, however soon.
-            let under_way = under_way.into_iter().chain(drawn).filter(|o| !o.waits);
+            let under_way = under_way.into_iter().chain(drawn);
             dismiss_runs(&mut tables, device, under_way);
             tables.forget_noted(device)
         };
@@ -751,6 +749,8 @@ fn choose(
     let mut counted = HashSet::new();
     for occurrence in under_way {
         let key = Run::of(device, &occurrence);
+        // One that waits for a press has its own mark of what *Resume* ended: its
+        // next occurrence is another one, however soon.
         if let Some(until) = dismissed.get_mut(&key).filter(|_| !occurrence.waits) {
             if continues(occurrence.since, *until) {
                 *until = (*until).max(occurrence.until);
@@ -2097,6 +2097,22 @@ pub(crate) mod tests {
         assert_eq!(desk.listed(), ["a"]);
     }
 
+    /// A list made before the press does not bring the layer back.
+    #[test]
+    fn a_press_while_the_scheduler_decides_is_not_undone() {
+        let mut desk = Desk::new(vec![until_pressed("a")]);
+        desk.tick();
+        desk.shown();
+        let epoch = desk.engine.overlays().epoch();
+        assert!(desk.press(KEYBOARD, W));
+        desk.hold("a", desk.now);
+        let ticked = desk.tick_from(epoch, |_, _| {});
+        assert!(ticked.late, "decided again");
+        assert!(desk.overlays().is_empty());
+        desk.tick();
+        assert_eq!(desk.listed(), ["a"], "what came after the press");
+    }
+
     /// On a clock: each match waits, one that was ended does not come back while
     /// a flash would still show it, and the next one is another.
     #[test]
@@ -2163,6 +2179,19 @@ pub(crate) mod tests {
         desk.shown();
         let soon = Duration::from_millis(850);
         assert!(!desk.press_after(SECOND, W, soon));
+        // Another layer beside it does not start the second again.
+        let space = serde_json::json!({
+            "layer": { "effect": "paints", "mask": { "group": "space" } }
+        });
+        desk.rules.push(waiting("space", space));
+        desk.hold("space", desk.now);
+        desk.tick();
+        desk.shown();
+        assert!(!desk.press_after(KEYBOARD, SPACE, soon));
+        assert!(desk.press_after(KEYBOARD, W, soon));
+        desk.hold("a", desk.now);
+        desk.tick();
+        desk.shown();
         // Hidden, then back.
         desk.rules.insert(0, showing("b"));
         desk.hold("b", desk.now);
