@@ -279,9 +279,9 @@ done</pre>
       <section id="coding-agents">
         <h2>Recipe: your coding agents on the keys</h2>
         <p>
-          A key per agent at work in your terminals: amber while it works, blue when it waits for
-          you, green once it is done, and out when its session ends. The agents call this script
-          themselves, through their hooks. Save it as <code>candeo-agent.ps1</code> in your user
+          A key per agent at work in your terminals: amber while it works, blue when it asks for your
+          permission, green once it is done, gray when you stop it, and out when its session ends.
+          The agents call this script themselves, through their hooks. Save it as <code>candeo-agent.ps1</code> in your user
           folder:
         </p>
         <pre data-lang="powershell" data-file="candeo-agent.ps1"># Tells Candeo where a coding agent is, from the agent's own hooks.
@@ -291,22 +291,26 @@ try {
   $word = switch ($hook.hook_event_name) {
     'PermissionRequest' { 'waiting' }
     'Stop' { 'done' }
-    'Interrupt' { 'done' }
+    'Interrupt' { 'interrupted' }
     'StopFailure' { 'failed' }
     'SessionEnd' { '' }
     default { 'running' }
   }
   $id = $hook.session_id -replace '[^A-Za-z0-9]'
   $name = 'agent.' + $id.Substring([Math]::Max(0, $id.Length - 8))
+  $said = @{ $name = $word }
+  if ($word) { $said.agent = $word }  # The end of one leaves what another said.
   # Four hours of life, for a session closed without a word.
   Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:7317/signals?ttl=14400" -TimeoutSec 1 `
     -Headers @{ Authorization = "Bearer $env:CANDEO_TOKEN" } -ContentType "application/json" `
-    -Body (@{ $name = $word; agent = $word } | ConvertTo-Json -Compress) | Out-Null
+    -Body ($said | ConvertTo-Json -Compress) | Out-Null
 } catch { }  # Candeo closed, or signals off: the agent goes on without it.
 exit 0</pre>
         <p>
           The token stays out of the script: put it in a user environment variable named
-          <code>CANDEO_TOKEN</code>, then open your terminal again.
+          <code>CANDEO_TOKEN</code>, then open your terminal again. Once the hooks below are in place,
+          send an agent anything: <code>agent</code> appears in the list of signals in Settings. If it
+          does not, check the token, and the port if you changed it.
         </p>
         <h3>Claude Code</h3>
         <p>
@@ -320,6 +324,8 @@ exit 0</pre>
     "PermissionRequest": [{ "hooks": [{ "type": "command", "command": "powershell.exe",
       "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "C:\\Users\\you\\candeo-agent.ps1"], "async": true }] }],
     "PostToolUse": [{ "hooks": [{ "type": "command", "command": "powershell.exe",
+      "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "C:\\Users\\you\\candeo-agent.ps1"], "async": true }] }],
+    "PostToolUseFailure": [{ "hooks": [{ "type": "command", "command": "powershell.exe",
       "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "C:\\Users\\you\\candeo-agent.ps1"], "async": true }] }],
     "Stop": [{ "hooks": [{ "type": "command", "command": "powershell.exe",
       "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "C:\\Users\\you\\candeo-agent.ps1"], "async": true }] }],
@@ -356,7 +362,9 @@ exit 0</pre>
         <ul>
           <li>
             <strong>Status row</strong> with the prefix <code>agent.</code>, as a layer on the
-            function row, over the lighting you like: a key per session.
+            function keys, blended <em>Cover</em>, over the lighting you like: a key per session, in
+            the order of their names, as many as the row has keys. With no session left, the row
+            breathes a dim gray.
           </li>
           <li>
             <strong>A rule</strong>, for a flash that catches the eye: <em>when agent is waiting, for
@@ -364,8 +372,10 @@ exit 0</pre>
           </li>
         </ul>
         <p>
-          An agent you answered stays blue until the command it asked about has run. Neither what you
-          ask, nor a path, nor a project's name is sent.
+          An agent you answered stays blue until the command it asked about has run, and a session
+          silent for four hours goes out. Two hooks sent at the same moment can arrive in either
+          order: the next one sets the key right. Neither what you ask, nor a path, nor a project's
+          name is sent.
         </p>
       </section>
 

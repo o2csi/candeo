@@ -9836,6 +9836,32 @@ mod signal_tests {
         assert_eq!(at(&frame, row[0]), [235, 24, 24], "ci.build failed: red");
         assert_eq!(at(&frame, row[1]), [32, 200, 64], "ci.tests ok: green");
         assert_eq!(at(&frame, row[2]), [0, 0, 0], "build is not under ci.");
+
+        // Blue does not pulse, unlike amber: at the bottom of the beat.
+        for (params, blue) in [
+            ("{}", [40, 120, 255]),
+            (r#"{"waits":{"r":1,"g":2,"b":3}}"#, [1, 2, 3]),
+        ] {
+            let frame = render_with(
+                &ctx,
+                0.75,
+                0,
+                &FrameInputs {
+                    params,
+                    presses: "",
+                    clock_ms: 0.0,
+                    bound: "",
+                    signals: r#"{"a":" waiting ","b":"awaiting","c":"running"}"#,
+                    audio: "",
+                    system: "",
+                },
+                layout.led_count(),
+            )
+            .expect("render");
+            assert_eq!(at(&frame, row[0]), blue);
+            assert_eq!(at(&frame, row[1]), [150, 150, 165], "another word: gray");
+            assert!(at(&frame, row[2])[0] < 40, "amber is low");
+        }
     }
 
     /// A frame of a shipped effect with this analysis of the sound playing.

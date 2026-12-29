@@ -143,7 +143,7 @@ fn active() -> Vec<Frame> {
                         r#""cs2.burning":0,"cs2.bomb":"planted","#,
                         r#""dota2.health":55,"dota2.mana":80,"dota2.respawn":"","#,
                         r#""dota2.stunned":"yes","dota2.smoked":"no","dota2.daytime":"night","#,
-                        r#""build":"failed","deploy":"running","tests":"passed","load":0.7}}"#
+                        r#""build":"failed","deploy":"running","tests":"passed","agent":"waiting","load":0.7}}"#
                     ),
                     health = 100 - i,
                     flash = if (30..45).contains(&i) { 80 } else { 0 },
