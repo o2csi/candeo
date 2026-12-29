@@ -188,7 +188,8 @@ struct PresetsInput {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct CheckInput {
-    /// The rule to check, as `list_automations` gives rules.
+    /// The rule to check, as `list_automations` gives rules, with the program an
+    /// `app` trigger waits for, which it leaves out.
     #[schemars(with = "crate::automations::resolver::Rule")]
     rule: Value,
 }
@@ -441,13 +442,16 @@ pub(crate) fn tools() -> Vec<Tool> {
             "List automations",
             "The automation rules in priority order: when each applies, on which devices, what \
              it shows, or draws over what the device runs, and for how long; why a rule does \
-             nothing; which devices each applies to now; and whether automations are paused.",
+             nothing; which devices each applies to now; and whether automations are paused. Of a \
+             rule for an application in front, which application is left out.",
         ),
         tool::<CheckInput, CheckView>(
             "check_automation",
             "Check an automation",
             "Whether a rule would be accepted, without saving anything: why not, its next three \
-             starts for a cron rule, and the devices it names that Candeo does not know.",
+             starts for a cron rule, and the devices it names that Candeo does not know. A rule \
+             for an application in front needs its program's file name; nothing says whether it \
+             is running.",
         ),
         tool::<NoInput, SignalsView>(
             "list_signals",
@@ -2121,6 +2125,25 @@ pub(super) mod tests {
         }
         let written = serde_json::to_string(&check.input_schema).unwrap();
         assert!(written.contains("untilPressed"), "{written}");
+
+        // An application is described with the name the check needs.
+        for (when, accepted) in [
+            (
+                serde_json::json!({ "kind": "app", "name": "Code.exe" }),
+                true,
+            ),
+            (serde_json::json!({ "kind": "app" }), false),
+        ] {
+            let rule = serde_json::json!({
+                "id": "x", "enabled": true, "devices": [KEYBOARD], "layer": effect, "when": when
+            });
+            assert_eq!(
+                schema.is_valid(&serde_json::json!({ "rule": rule })),
+                accepted
+            );
+            let checked = crate::automations::resolver::parse(&[rule]).remove(0);
+            assert_eq!(checked.is_ok(), accepted);
+        }
     }
 
     /// Both revisions reach the same tools over the same stream, and each tool

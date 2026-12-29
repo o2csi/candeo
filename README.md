@@ -89,8 +89,9 @@ plays, never the microphone, and records nothing.
 
 <img src="packaging/store/screenshots/en-us/05-automations.png" width="850" alt="The Automations view with its rules.">
 
-- **Rules** run an effect at a time of day, on a schedule, or when the computer
-  has been idle: the time on the hour, the keyboard dark at night. One can light
+- **Rules** run an effect at a time of day, on a schedule, when the computer
+  has been idle, or while an application is in front (Windows): the time on the
+  hour, the keyboard dark at night, a lighting for your editor. One can light
   a few keys until you press one of them. The Activity tab says which one lit the
   keyboard, and when.
   [Rules](https://o2csi.github.io/candeo/automations.html)

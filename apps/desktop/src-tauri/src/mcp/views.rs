@@ -653,13 +653,43 @@ pub(crate) struct AutomationsView {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct RuleView {
     /// The rule, in the shape `check_automation` takes; as written when it does
-    /// not read.
+    /// not read. The program an `app` trigger waits for is left out: `name` under
+    /// `when`, which `check_automation` needs.
     pub rule: Value,
     /// Why it does nothing: it does not read, or cannot apply.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
     /// The devices it interrupts now, or draws its layer on.
     pub applies_now: Vec<DeviceRef>,
+}
+
+/// A rule without the program it waits for, which is the person's to tell: its
+/// trigger keeps the fields of its kind and no other, whatever the file holds. A
+/// kind nobody knows may be a misspelt `app`; of either, the reason it does not
+/// read could say the name again.
+fn no_program(mut rule: Value, error: Option<String>) -> (Value, Option<String>) {
+    let kind = rule.pointer("/when/kind").and_then(Value::as_str);
+    let fields: &[&str] = match kind {
+        Some("cron") => &["kind", "expr"],
+        Some("idle") => &["kind", "minutes"],
+        Some("signal") => &["kind", "name", "equals", "hold"],
+        Some("app") => &["kind"],
+        _ => &[],
+    };
+    let told = matches!(kind, Some("cron" | "idle" | "signal"));
+    if let Some(when) = rule.get_mut("when") {
+        match when.as_object_mut() {
+            Some(when) => when.retain(|field, _| fields.contains(&field.as_str())),
+            None => *when = Value::Object(Map::new()),
+        }
+    }
+    let error = error.map(|error| {
+        if told {
+            return error;
+        }
+        "the rule cannot be used; why is left out, as it could name an application".into()
+    });
+    (rule, error)
 }
 
 pub(crate) fn automations_view(
@@ -678,6 +708,7 @@ pub(crate) fn automations_view(
                 ),
                 Err(error) => (raw.clone(), Some(error)),
             };
+            let (rule, error) = no_program(rule, error);
             let id = rule.get("id").and_then(Value::as_str).unwrap_or_default();
             let applies_now = engine
                 .iter()
@@ -1018,6 +1049,75 @@ mod tests {
         assert_eq!(rules.rules[0].applies_now, [KEYBOARD]);
     }
 
+    /// Which program a rule waits for is in no answer, whether the rule reads or
+    /// not, its kind misspelt or changed by hand. A signal keeps its name.
+    #[test]
+    fn the_application_of_a_rule_is_never_told() {
+        let rule = |when: Value| {
+            serde_json::json!({
+                "id": "r", "name": "Mine", "enabled": true, "devices": [KEYBOARD],
+                "when": when, "show": { "effect": "shipped:Rain" }
+            })
+        };
+        let no_device = |when: Value| {
+            let mut rule = rule(when);
+            rule["devices"] = serde_json::json!([]);
+            rule
+        };
+        let app = serde_json::json!({ "kind": "app" });
+        let idle = serde_json::json!({ "kind": "idle" });
+        let none = serde_json::json!({});
+        let named = |kind: Value| serde_json::json!({ "kind": kind, "name": "Zebra.exe" });
+        for (raw, when, reads) in [
+            (rule(named("app".into())), &app, true),
+            (no_device(named("app".into())), &app, false),
+            (rule(named("ap".into())), &none, false),
+            (rule(named("Zebra.exe".into())), &none, false),
+            (rule(named(named("app".into()))), &none, false),
+            (
+                rule(serde_json::json!({ "name": "Zebra.exe" })),
+                &none,
+                false,
+            ),
+            (rule("Zebra.exe".into()), &none, false),
+            (rule(named("idle".into())), &idle, false),
+            (
+                rule(serde_json::json!({ "kind": "app", "name": { "Zebra.exe": 1 } })),
+                &app,
+                false,
+            ),
+        ] {
+            let mut settings = Settings::default();
+            settings.rules = vec![raw.clone()];
+            let view = serde_json::to_value(automations_view(&settings, &[])).unwrap();
+            assert_eq!(&view["rules"][0]["rule"]["when"], when, "{raw}");
+            assert_eq!(view["rules"][0]["rule"]["name"], "Mine");
+            assert_eq!(view["rules"][0].get("error").is_none(), reads, "{raw}");
+            assert!(!view.to_string().contains("ebra"), "{view}");
+        }
+
+        let signal = rule(serde_json::json!({ "kind": "signal", "name": "done", "equals": 3 }));
+        let mut settings = Settings::default();
+        settings.rules = vec![signal.clone()];
+        let view = automations_view(&settings, &[]);
+        assert_eq!(view.rules[0].rule, signal);
+        assert!(view.rules[0]
+            .error
+            .as_ref()
+            .unwrap()
+            .contains("invalid type"));
+
+        // Checking one needs the name, and refuses without repeating it.
+        let now = chrono::Utc::now();
+        let check = |raw: &Value| check_view(raw, &[KEYBOARD], &now);
+        assert!(check(&rule(named("app".into()))).ok);
+        assert!(!check(&rule(app)).ok);
+        let refused = check(&rule(
+            serde_json::json!({ "kind": "app", "name": "Zebra?.exe" }),
+        ));
+        assert!(!refused.error.unwrap().contains("ebra"));
+    }
+
     #[test]
     fn an_unopened_device_says_why_by_its_code_alone() {
         let mut info = device("Keyboard");
@@ -1128,7 +1228,7 @@ mod tests {
         });
         let view = automations_view(&settings, &[status]);
         assert!(view.paused);
-        assert_eq!(view.rules[0].rule["when"], "soon");
+        assert_eq!(view.rules[0].rule["when"], serde_json::json!({}));
         assert!(view.rules[0].error.is_some());
         assert!(view.rules[0].applies_now.is_empty());
         assert_eq!(view.rules[1].rule["for"]["seconds"], 10, "defaults filled");

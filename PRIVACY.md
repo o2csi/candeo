@@ -41,6 +41,14 @@ kept. Only which keys are held down stays in memory meanwhile, so that a held
 key counts once. Nothing is written to the log or to disk, and nothing leaves
 the computer.
 
+**Which application is in front is not read**, except while a rule that waits for
+one is switched on and automations are not paused — and then only its program's
+file name, `Code.exe`, once a second, compared in memory with the one the rule
+names. Window titles are never read. The programs that have a window open are
+listed only when you open the choice of an application in a rule. The name you
+choose is kept in the settings; none is written to the log, the copied diagnostic
+or the Activity tab, given to an AI assistant, or sent anywhere.
+
 **The sound the computer plays is not captured**, except while an effect that
 reacts to sound runs, a setting follows the sound, or Settings › Sound shows its
 meter — and then only what goes to the speakers, never the microphone. It is turned, in memory, into a few numbers per frame (how loud,

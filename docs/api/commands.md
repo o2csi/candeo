@@ -1608,7 +1608,8 @@ Rule = {
   when:
     | { kind: 'cron', expr: string }    // 5 fields, or 6 with seconds first, local time
     | { kind: 'idle', minutes: number } // nobody has used the computer for that long
-    | { kind: 'signal', name: string, equals: string, hold: boolean }, // absent hold: true
+    | { kind: 'signal', name: string, equals: string, hold: boolean } // absent hold: true
+    | { kind: 'app', name: string },    // a program's file name, while it is in front
   // Exactly one of the two; null is absent.
   show?: { effect: string, params: Record<string, ParamValue>,
            bindings?: Record<string, string> },  // a setting reading a signal
@@ -1616,7 +1617,7 @@ Rule = {
             mask?: { group?: string, keys?: string[] },  // absent: the whole device
             blend?: 'cover' | 'add' | 'screen' | 'multiply',  // absent: screen
             opacity?: number },         // 0 to 100, whole; absent: 100
-  for: { seconds: number,               // absent: 10; an idle or held signal rule's
+  for: { seconds: number,               // absent: 10; an idle, app or held signal rule's
                                         // applies to Try only
          untilPressed?: boolean }       // absent: false; with layer only, and a cron
                                         // trigger or a signal whose hold is false
@@ -1641,6 +1642,15 @@ matches `"1"`. With `hold`, it starts when that value was set and lasts while it
 holds, like idle; without, it starts at **each receipt** of the value and lasts
 `for` seconds, so a doorbell rung again flashes again, and rung during the flash
 lengthens it. An expired or erased value applies no more.
+
+An app occurrence lasts while the program `name` — `Code.exe`, whatever its case or
+its folder — is in front (#476). An application counts once it has been in front
+for a second without another between, and until another one, or none, has been:
+one crossed for less changes nothing. *Resume*, or an effect applied by hand, ends
+the rule until its next visit there. The name is 1 to 255 characters, those Windows
+takes in a file name; where the system does not say what is in front, the rule does
+nothing. Its `until` is absent from `engine_status`. No name read is logged, and
+window titles are never read ([`inputs-and-automations.md`](../design/inputs-and-automations.md) §3.7).
 
 With `untilPressed`, the layer stays after `for` seconds, whatever becomes of the
 signal, until a key it lights is pressed on a keyboard it is shown on, each press
@@ -1697,6 +1707,17 @@ Runs a rule once, now, for its duration — switched on or not, paused or not.
 
 Whether this system says how long the computer has been idle: `true` on Windows,
 `false` elsewhere for now. The Automations tab disables the idle choice when not.
+
+### `front_available() → boolean`
+
+Whether this system says which application is in front: `true` on Windows, `false`
+elsewhere. Reads no window. The Automations tab disables the choice when not.
+
+### `open_applications() → string[]`
+
+The file names of the programs that have a window the task switcher shows now, once
+each, Candeo left out; empty where the system does not say. The Automations tab
+reads them when someone opens the choice of an application.
 
 ### `keys_available() → boolean`
 

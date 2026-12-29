@@ -852,7 +852,7 @@ export interface Rule {
   /** Off until someone switches it on. */
   enabled: boolean
   devices: DeviceRef[]
-  when: CronTrigger | IdleTrigger | SignalTrigger
+  when: CronTrigger | IdleTrigger | SignalTrigger | AppTrigger
   show?: RuleShow | null
   layer?: RuleLayer | null
   /** Named `for` in the file, as the sentence reads: show Clock *for* 10 seconds. */
@@ -891,6 +891,16 @@ export interface SignalTrigger {
   equals: string
   /** Absent from a rule written by hand: it holds, as Rust reads it. */
   hold?: boolean
+}
+
+/**
+ * Under way while a window of the program `name` is in front, a second after it
+ * came until a second after it left (#476). The rule's `for` only applies to Try.
+ */
+export interface AppTrigger {
+  kind: 'app'
+  /** The program's file name, `Code.exe`, whatever its case. */
+  name: string
 }
 
 /** The effect a rule shows, with its own settings rather than the device's. */
@@ -1110,6 +1120,16 @@ export function tryRule(id: string): Promise<void> {
 /** Whether this system says how long the computer has been idle (#179, #183). */
 export function idleAvailable(): Promise<boolean> {
   return invoke('idle_available')
+}
+
+/** Whether this system says which application is in front (#476). */
+export function frontAvailable(): Promise<boolean> {
+  return invoke('front_available')
+}
+
+/** The programs that have a window open now, by file name, Candeo left out. */
+export function openApplications(): Promise<string[]> {
+  return invoke('open_applications')
 }
 
 /** Whether this system reads key presses, for a rule that lasts until one. */

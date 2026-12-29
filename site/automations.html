@@ -27,8 +27,8 @@
           Every hour · on weekdays · on DeathStalker V2 Pro · show Clock · for 10 seconds
         </blockquote>
         <p>
-          Each part is a choice in the <strong>Automations</strong> tab: when — a time, or nobody at
-          the computer — on which devices, which effect, for how long. The effect can be any of them — one that ships with Candeo,
+          Each part is a choice in the <strong>Automations</strong> tab: when — a time, nobody at
+          the computer, an application in front, a signal — on which devices, which effect, for how long. The effect can be any of them — one that ships with Candeo,
           one of yours, or one the device's firmware runs, <em>Off</em> included — with settings of
           its own, so the hourly clock need not look like the clock you apply by hand.
         </p>
@@ -107,6 +107,24 @@
           The time comes from the system's own count of the last input — Candeo reads no keys for
           this, and someone using only the mouse is not away. Windows answers it;
           elsewhere the choice is shown unavailable, and a rule waiting for it does nothing.
+        </p>
+      </section>
+
+      <section>
+        <h2>When: an application is in front</h2>
+        <blockquote class="sentence">
+          When Code is in front · on DeathStalker V2 Pro · show Gradient · as long as it stays there
+        </blockquote>
+        <p>
+          One lighting for a game, another for your editor, your usual one the rest of the time. Pick
+          the application among those open now, or type its program's name. The rule applies once the
+          application has been in front for a second, so crossing a window changes nothing. Windows
+          only: elsewhere the choice is shown unavailable.
+        </p>
+        <p>
+          While such a rule is on, Candeo reads which program is in front — its file name, never a
+          window's title — and writes none in its log. An AI assistant sees that a rule waits for an
+          application, not which one.
         </p>
       </section>
 
