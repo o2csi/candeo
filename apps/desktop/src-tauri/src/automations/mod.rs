@@ -1971,6 +1971,15 @@ pub(crate) mod tests {
             self.automations.pressed(&self.engine, press, mark)
         }
 
+        /// Whether a press on [`KEYBOARD`], `after` from now, would end something.
+        fn would_end(&self, scancode: u16, after: Duration) -> bool {
+            let read = self.automations.tables.lock().unwrap().reading.unwrap();
+            let table = self.engine.overlays();
+            !table
+                .pressed(KEYBOARD, scancode, Instant::now() + after, read)
+                .is_empty()
+        }
+
         /// The same once someone had the time to see the layer.
         pub fn press(&self, device: DeviceRef, scancode: u16) -> bool {
             self.press_after(device, scancode, crate::runtime::overlays::GRACE)
@@ -2205,6 +2214,14 @@ pub(crate) mod tests {
         desk.hold("a", desk.now);
         desk.tick();
         desk.shown();
+        // Another colour, still there: no new second, once it is shown.
+        std::thread::sleep(Duration::from_millis(500));
+        desk.rules[0].layer.as_mut().unwrap().opacity = Some(50);
+        let before = desk.overlays();
+        desk.tick();
+        desk.shown();
+        assert!(!Arc::ptr_eq(&before[0], &desk.overlays()[0]));
+        assert!(desk.would_end(W, Duration::from_millis(600)));
         // Hidden, then back.
         desk.rules.insert(0, showing("b"));
         desk.hold("b", desk.now);
@@ -2445,12 +2462,16 @@ pub(crate) mod tests {
         desk.layout = boards;
         over(&mut desk);
 
-        // The keys come back before the seconds are over.
+        // The keys come back before the seconds are over. What comes next waits.
         let mut desk = Desk::new(vec![until_pressed("a")]);
         desk.keys = false;
         desk.tick();
         desk.keys = true;
         over(&mut desk);
+        desk.hold("a", desk.now);
+        desk.tick();
+        desk.later(20);
+        assert_eq!(desk.listed(), ["a"]);
 
         let whole = serde_json::json!({ "layer": { "effect": "paints" } });
         let mut desk = Desk::new(vec![Rule {
@@ -2575,7 +2596,8 @@ pub(crate) mod tests {
         desk.shown();
         assert!(desk.presses.wanted());
 
-        // Its device gone, without a decision: the settings cannot be read.
+        // Its device gone, without a decision, as when the settings cannot be
+        // read.
         desk.automations.leave_keys(&desk.engine);
         assert!(desk.presses.wanted(), "still shown");
         desk.engine.overlays().took(KEYBOARD, 1, &[]);
