@@ -87,8 +87,8 @@ The draft stays a draft; nothing is public.
   gh workflow run release.yml -f tag=vX.Y.Z
   ```
 
-  The tag must exist and point at the commit to build. The fix therefore ships
-  in the next version, unless the tag is moved on purpose.
+  The tag must exist and point at the commit to build. The repository refuses to
+  move or delete a `v*` tag, so the fix ships in the next version.
 - **Already published:** release a new version. To rebuild it anyway, turn it
   back into a draft first (`gh release edit vX.Y.Z --draft`), then run the
   command above. A run that published and then reported a failure has finished:
