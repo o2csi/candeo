@@ -133,10 +133,11 @@ gh workflow run store-listing.yml -f tag=vX.Y.Z -f dry_run=false
 with the release the Store has. `packaging/store/submit-listing.mjs` creates a
 submission from the last published one through Partner Center's API, writes the
 listings and `packaging/store/screenshots/<locale>/` into it (they replace the
-screenshots it had), from `main`, keeps the *What's new* published, and commits it for certification, whose result
-is in Partner Center. Run it first without `dry_run=false`: it does everything
-but the commit, then deletes its draft. It stops when a submission is already
-pending. Both wait for approval, and run from `main` only.
+screenshots it had), from `main`, keeps the *What's new* published, and commits
+it for certification, whose result is in Partner Center. Run it first without
+`dry_run=false`: it does everything but the commit, then deletes its draft. It
+stops when a submission is already pending. Both wait for approval, and run from
+`main` only.
 
 **A new language on the Store** needs its `listing-*.md` and its screenshots: a
 release leaves it out, and `store-listing.yml` adds it once
