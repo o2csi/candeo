@@ -17,8 +17,9 @@ For maintainers. Installing is in the README.
    - Windows: the Store's MSIX package, kept as an artifact of the run;
    - Linux: `.deb` and `.rpm`, each checked to contain the udev rule;
    - then `SHA256SUMS`, and the draft is published.
-5. **Once it is public, it goes to the Store**, which certifies and signs the
-   package. Each step does nothing until what it needs is set up.
+5. **Once it is public, it goes to the Store**, after a maintainer's approval on
+   the run's page. The Store certifies and signs the package. Each step does
+   nothing until what it needs is set up.
 6. **Once certified, the signed package is attached** and sent to winget, by a
    scheduled task on a maintainer's Windows or with one command (below).
    Windows ships nothing else: no installer of its own, which would need an
@@ -44,6 +45,16 @@ when one disagrees with the tag. A new crate is added to the `Cargo.lock` line o
 - **Numbers-only versions.** An MSIX version is four numbers, so a tag like
   `v1.2.0-beta` is refused before anything is built.
 - **No cache.** What ships is built from nothing another run left behind.
+- **Provenance.** The two Linux packages carry a signed attestation naming this
+  repository, the workflow and the commit, made before publishing. `SHA256SUMS`
+  has none, since the signed Windows package adds its line later; that package
+  carries the Store's signature. Checking one takes a signed-in GitHub CLI:
+
+  ```bash
+  gh attestation verify <file> --repo o2csi/candeo \
+    --signer-workflow o2csi/candeo/.github/workflows/release.yml
+  ```
+
 - **Least privilege.** Actions are pinned to a commit, and each job gets only the
   permissions it needs.
 
@@ -88,7 +99,7 @@ The draft stays a draft; nothing is public.
 The `windows` job builds the MSIX package from the executable it just built
 (`packaging/windows/msix.mjs`, `docs/design/msix.md`) and keeps it as the run's
 `msix` artifact, not as a release file. Once the release is public, the `store`
-job submits it (#162):
+job waits for approval, then submits it (#162):
 
 1. the package is uploaded to a **draft** submission;
 2. the texts of `packaging/store/listing-*.md` replace those of the draft (short
@@ -122,11 +133,10 @@ gh workflow run store-listing.yml -f tag=vX.Y.Z -f dry_run=false
 with the release the Store has. `packaging/store/submit-listing.mjs` creates a
 submission from the last published one through Partner Center's API, writes the
 listings and `packaging/store/screenshots/<locale>/` into it (they replace the
-screenshots it had), from `main` unless the workflow is run from another branch,
-keeps the *What's new* published, and commits it for certification, whose result
+screenshots it had), from `main`, keeps the *What's new* published, and commits it for certification, whose result
 is in Partner Center. Run it first without `dry_run=false`: it does everything
 but the commit, then deletes its draft. It stops when a submission is already
-pending.
+pending. Both wait for approval, and run from `main` only.
 
 **A new language on the Store** needs its `listing-*.md` and its screenshots: a
 release leaves it out, and `store-listing.yml` adds it once
@@ -138,6 +148,13 @@ language.
 The screenshots are taken from the running app by
 `packaging/store/screenshots/capture.mjs` (its header says how), in each
 language, with the site's gallery: look at each one before committing it.
+
+**The `microsoft-store` environment** holds every job that signs in to Partner
+Center until a maintainer approves it, and refuses any branch but `main`.
+*Settings → Environments* has it with a required reviewer, `main` as its only
+deployment branch, and no bypass for administrators. Set it up before a workflow
+names it: GitHub creates a missing environment without any rule. A job left
+without an answer fails after 30 days.
 
 What the job needs, set once under *Settings → Secrets and variables → Actions*:
 

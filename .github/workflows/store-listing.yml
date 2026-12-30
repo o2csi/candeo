@@ -29,10 +29,13 @@ permissions: {}
 concurrency:
   group: candeo-store
   cancel-in-progress: false
+  queue: max
 
 jobs:
   listing:
     if: vars.STORE_PRODUCT_ID != ''
+    # A dry run signs in with the same credentials: it waits for approval too.
+    environment: microsoft-store
     runs-on: ubuntu-latest
     permissions:
       contents: read

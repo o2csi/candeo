@@ -240,8 +240,11 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      # To sign the packages' provenance.
+      id-token: write
+      attestations: write
     steps:
-      - name: Checksums, last checks, publish
+      - name: Checksums and last checks
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -290,6 +293,23 @@ jobs:
             fi
           fi
 
+      # Before publishing: when signing fails, the release stays a draft. Not
+      # SHA256SUMS, which store-package.ps1 rewrites when the signed Windows
+      # package joins the release; that package carries the Store's signature.
+      - name: Sign where the packages come from
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: |
+            installers/*.deb
+            installers/*.rpm
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
           gh release edit "$TAG" --draft=false
           if [ "$(gh release view "$TAG" --json isDraft --jq .isDraft)" != "false" ]; then
             echo "::error::Release $TAG is still a draft"
@@ -303,10 +323,16 @@ jobs:
   store:
     needs: [prepare, windows, publish]
     if: vars.STORE_PRODUCT_ID != ''
-    # Shared with store-listing.yml: the Store holds one draft at a time.
+    # Waits for a maintainer's approval, and runs from main only. The
+    # environment must exist with its rules (docs/releasing.md): GitHub creates a
+    # missing one without any.
+    environment: microsoft-store
+    # Shared with store-listing.yml: the Store holds one draft at a time. Every
+    # run waits its turn, where a newer one would replace one still waiting.
     concurrency:
       group: candeo-store
       cancel-in-progress: false
+      queue: max
     runs-on: windows-latest
     permissions:
       contents: read
