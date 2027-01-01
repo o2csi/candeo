@@ -134,6 +134,8 @@ windows-sys = { version = "0.101", features = [
   "Win32_Security",
   "Win32_Security_Authorization",
   "Win32_System_Threading",
+  # The request for a newer version (`src/http.rs`, #541).
+  "Win32_Networking_WinHttp",
   # How long the session has been idle, with `GetLastInputInfo` (`src/idle.rs`).
   "Win32_System_SystemInformation",
   # What the computer is doing (`src/system/windows.rs`, #242): performance
@@ -166,6 +168,9 @@ features = [
   "ApplicationModel",
   "ApplicationModel_Activation",
   "Foundation",
+  # Notifications under the package's identity (`src/notice.rs`).
+  "Data_Xml_Dom",
+  "UI_Notifications",
   # The sound playing, through WASAPI loopback (`src/audio/wasapi.rs`, #107):
   # COM interfaces, which `windows-sys` does not carry either.
   "Win32_Media_Audio",
@@ -179,6 +184,11 @@ features = [
 # Already in the tree.
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+
+# The request for a newer version (`src/http.rs`, #541). Already in the tree: it is
+# what the web view asks with.
+[target.'cfg(target_os = "linux")'.dependencies]
+soup3 = "0.9"
 
 [dev-dependencies]
 # Storage is tested in a temporary folder, never in the user's — and without

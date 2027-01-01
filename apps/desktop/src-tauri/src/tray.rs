@@ -61,7 +61,6 @@ use tauri::menu::{
 };
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, Runtime, Wry};
-use tauri_plugin_notification::NotificationExt;
 
 use candeo_device::{Inspection, Layout};
 
@@ -126,16 +125,13 @@ pub(crate) fn tell_still_running(app: &AppHandle) {
     }
     let language = crate::language::current(app);
     let quit = i18n::text(language, "tray.quit");
-    let shown = app
-        .notification()
-        .builder()
-        .title(i18n::text(language, "tray.stillRunningTitle"))
-        .body(i18n::t(
-            language,
-            "tray.stillRunningBody",
-            &BTreeMap::from([("quit", quit)]),
-        ))
-        .show();
+    let body = i18n::t(
+        language,
+        "tray.stillRunningBody",
+        &BTreeMap::from([("quit", quit)]),
+    );
+    let title = i18n::text(language, "tray.stillRunningTitle");
+    let shown = crate::notice::show(app, &title, &body);
     if let Err(e) = shown {
         tracing::warn!("notification not shown: {e}");
     }

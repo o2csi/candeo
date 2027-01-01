@@ -19,6 +19,11 @@
     "dismiss": "Diese Meldung schließen",
     "openWindowsSecurity": "Windows-Sicherheit öffnen"
   },
+  "update": {
+    "title": "Candeo {version} ist verfügbar",
+    "body": "Öffnen Sie Candeo, um zu aktualisieren.",
+    "button": "Auf {version} aktualisieren"
+  },
   "welcome": {
     "label": "Willkommen",
     "hello": {
@@ -1050,15 +1055,15 @@
     "version": {
       "title": "Candeo {version}",
       "check": "Nach neuen Versionen suchen",
-      "checkDetail": "Beim Start fragt Candeo bei GitHub nach, ob eine neuere Version veröffentlicht ist. Es wird nichts heruntergeladen.",
+      "checkDetail": "Beim Start und danach einmal täglich fragt Candeo bei GitHub nach, ob eine neuere Version veröffentlicht ist. Es wird nichts heruntergeladen.",
       "store": "Der Microsoft Store hält Candeo aktuell.",
       "checkNow": "Jetzt suchen",
       "asking": "Suche läuft…",
       "upToDate": "Dies ist die neueste Version.",
       "newer": "Version {version} ist verfügbar.",
-      "unreadable": "Die neueste Version, {version}, lässt sich nicht mit dieser vergleichen.",
       "failed": "Suche fehlgeschlagen.",
-      "openRelease": "Seite der Version öffnen"
+      "openRelease": "Seite der Version öffnen",
+      "openStore": "Microsoft Store öffnen"
     },
     "log": {
       "title": "Protokoll",

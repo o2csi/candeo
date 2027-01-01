@@ -12,7 +12,8 @@ and test it.
   at submission. Signing the GitHub installers is a separate question (#145): a
   Store signature covers the package, not the files inside it.
 - **Updates come with it**: the Store updates what it installed, so the
-  application needs no updater of its own there (#139).
+  application needs no updater of its own there (#139). It only says that a
+  version is out, and opens the Store's page (#541).
 - **Uninstalling takes the package with it**, and the effects people write are
   outside it, in `Documents` (`effects-sources.md`).
 
@@ -92,8 +93,13 @@ What follows for the application:
   turned back on from here, and the window says so. The task passes no argument,
   so `--hidden` never arrives: the application asks Windows what activated it.
 - **An updater would have nothing to replace**: the files are read only and the
-  package is signed. A check must be skipped when packaged (#139), which
-  `msix::packaged()` answers.
+  package is signed. The check for a newer version (#139) runs there too,
+  but counts a release only once it holds the package the Store signed, which
+  joins it when the Store serves it: a release precedes the Store by hours or
+  days. `msix::packaged()` tells which case it is (#541).
+- **Notifications go through the package's identity** (`notice.rs`, #541): the
+  plugin names the bundle's identifier, which an installer's shortcut makes
+  known to Windows and a package does not.
 
 ## 3. Building and testing
 

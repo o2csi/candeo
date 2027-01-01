@@ -4,28 +4,25 @@ import type { UpdateCheck } from '../api/candeo'
 import { forgetUpdateCheck, useUpdateCheck } from './useUpdateCheck'
 
 const getUpdateCheck = vi.fn()
-const setCheckForUpdates = vi.fn()
-const latestRelease = vi.fn()
+const onUpdateChanged = vi.fn()
 
 vi.mock('../api/candeo', () => ({
-  getUpdateCheck: (...args: unknown[]) => getUpdateCheck(...args),
-  setCheckForUpdates: (...args: unknown[]) => setCheckForUpdates(...args),
+  getUpdateCheck: () => getUpdateCheck(),
+  onUpdateChanged: (then: () => void) => onUpdateChanged(then),
+  checkForUpdate: vi.fn(),
 }))
 
-vi.mock('../api/version', async () => {
-  const real = await vi.importActual<typeof import('../api/version')>('../api/version')
-  return { ...real, latestRelease: (...args: unknown[]) => latestRelease(...args) }
-})
+vi.mock('../api/journal', () => ({ warn: vi.fn(), message: String }))
 
-const RELEASE = { version: '0.5.0', url: 'https://example.invalid/v0.5.0' }
-
-/** What the Rust side answers; `latest` is built there from the repository. */
 function answer(changes: Partial<UpdateCheck>): UpdateCheck {
   return {
     version: '0.4.0',
     available: true,
+    store: false,
     enabled: true,
-    latest: 'https://api.invalid/releases/latest',
+    asking: false,
+    offer: null,
+    outcome: null,
     ...changes,
   }
 }
@@ -33,97 +30,38 @@ function answer(changes: Partial<UpdateCheck>): UpdateCheck {
 beforeEach(() => {
   forgetUpdateCheck()
   vi.clearAllMocks()
-  latestRelease.mockResolvedValue(RELEASE)
+  onUpdateChanged.mockResolvedValue(() => {})
 })
 
 describe('useUpdateCheck', () => {
-  it('asks nothing when the setting is off', async () => {
-    getUpdateCheck.mockResolvedValue(answer({ enabled: false }))
-    const { start, found } = useUpdateCheck()
-
-    await start()
-
-    expect(latestRelease).not.toHaveBeenCalled()
-    expect(found.value).toBeNull()
-  })
-
-  it('asks nothing in the Store version, whatever the setting says', async () => {
-    getUpdateCheck.mockResolvedValue(answer({ available: false }))
-    const { start } = useUpdateCheck()
-
-    await start()
-
-    expect(latestRelease).not.toHaveBeenCalled()
-  })
-
-  it('asks once per window, not once per screen opened', async () => {
+  it('shows a version found after the window opened', async () => {
     getUpdateCheck.mockResolvedValue(answer({}))
-    const { start, found } = useUpdateCheck()
-
+    const { start, newer } = useUpdateCheck()
     await start()
-    await start()
+    expect(newer.value).toBeNull()
 
-    expect(latestRelease).toHaveBeenCalledTimes(1)
-    expect(found.value).toEqual({ state: 'newer', release: RELEASE })
+    getUpdateCheck.mockResolvedValue(answer({ offer: '0.5.0', outcome: 'newer' }))
+    onUpdateChanged.mock.calls[0][0]()
+    await vi.waitFor(() => expect(newer.value).toBe('0.5.0'))
   })
 
-  it('says it could not check rather than up to date', async () => {
+  it('follows once, however many screens start it', async () => {
     getUpdateCheck.mockResolvedValue(answer({}))
-    latestRelease.mockRejectedValue(new Error('no network'))
-    const { start, found } = useUpdateCheck()
-
-    await start()
-
-    expect(found.value).toEqual({ state: 'failed' })
+    await useUpdateCheck().start()
+    await useUpdateCheck().start()
+    expect(onUpdateChanged).toHaveBeenCalledTimes(1)
   })
 
-  it('the button asks even when the setting is off', async () => {
-    getUpdateCheck.mockResolvedValue(answer({ enabled: false }))
-    const { start, checkNow, found } = useUpdateCheck()
+  it('drops an answer overtaken by a later one', async () => {
+    let late = (_: UpdateCheck) => {}
+    getUpdateCheck.mockReturnValueOnce(new Promise((done) => (late = done)))
+    getUpdateCheck.mockResolvedValueOnce(answer({ enabled: false }))
+    const { start, status } = useUpdateCheck()
+    const first = start()
+    await vi.waitFor(() => expect(getUpdateCheck).toHaveBeenCalledTimes(1))
     await start()
-
-    await checkNow()
-
-    expect(latestRelease).toHaveBeenCalledTimes(1)
-    expect(found.value).toEqual({ state: 'newer', release: RELEASE })
-  })
-
-  it('turning the setting on writes it and asks', async () => {
-    getUpdateCheck.mockResolvedValue(answer({ enabled: false }))
-    const { start, choose, status } = useUpdateCheck()
-    await start()
-
-    await choose(true)
-
-    expect(setCheckForUpdates).toHaveBeenCalledWith(true)
-    expect(status.value?.enabled).toBe(true)
-    expect(latestRelease).toHaveBeenCalledTimes(1)
-  })
-
-  it('turning it off forgets what was found', async () => {
-    getUpdateCheck.mockResolvedValue(answer({}))
-    const { start, choose, found } = useUpdateCheck()
-    await start()
-    expect(found.value).not.toBeNull()
-
-    await choose(false)
-
-    expect(setCheckForUpdates).toHaveBeenCalledWith(false)
-    expect(found.value).toBeNull()
-  })
-
-  it('does not compare a version it cannot read', async () => {
-    getUpdateCheck.mockResolvedValue(answer({}))
-    latestRelease.mockResolvedValue({ version: '0.5.0-rc.1', url: RELEASE.url })
-    const { start, found } = useUpdateCheck()
-
-    await start()
-
-    expect(found.value).toEqual({
-      state: 'unreadable',
-      release: { version: '0.5.0-rc.1', url: RELEASE.url },
-    })
+    late(answer({ enabled: true, offer: '0.5.0' }))
+    await first
+    expect(status.value).toEqual(answer({ enabled: false }))
   })
 })
-
-

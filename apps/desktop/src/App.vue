@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import { computed, onMounted, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 
 import * as api from './api/candeo'
@@ -15,6 +15,7 @@ import { refreshLibrary } from './editor/library'
 import { refreshFirmwareEffects } from './composables/useEffects'
 import { refreshGames, valveGames } from './composables/games'
 import AssistantRequest from './components/AssistantRequest.vue'
+import FailureNote from './components/FailureNote.vue'
 import GuidedTour from './components/GuidedTour.vue'
 import { t } from './i18n'
 
@@ -22,7 +23,7 @@ const route = useRoute()
 const { devices, error, restore } = useDevice()
 const { reload, dropEffect } = useSettings()
 const { theme, choose: chooseTheme } = useTheme()
-const { start: startUpdateCheck } = useUpdateCheck()
+const { newer, start: startUpdateCheck } = useUpdateCheck()
 
 /** In the order a switch reads: follow the system, or force one side. */
 const THEMES: readonly ThemeSetting[] = ['system', 'light', 'dark']
@@ -45,15 +46,27 @@ watch(
   { immediate: true },
 )
 
+const updateProblem = ref<unknown>(null)
+
+/** Opens where this copy of Candeo is updated from: the Store, or the release. */
+async function openUpdate(): Promise<void> {
+  updateProblem.value = null
+  try {
+    await api.openUpdate()
+  } catch (e) {
+    warn('App', `update page not opened: ${message(e, 'en')}`, e)
+    updateProblem.value = e
+  }
+}
+
 /** The editor takes the whole window: it is a mode, not a tab. */
 const full = computed(() => route.meta.full === true)
 
 
 onMounted(() => {
   void restore()
-  // Whether a newer version is published, asked here rather than in Settings:
-  // what it is for is telling someone who would not have gone looking (#139).
-  // It says nothing when the setting is off, and never interrupts.
+  // A newer version shows a button until the update is done (#541). Asking is
+  // the application's, which also does it with no window.
   startUpdateCheck().catch((e: unknown) =>
     warn('App', `version not checked: ${message(e, 'en')}`, e),
   )
@@ -116,6 +129,30 @@ onMounted(() => {
 
       <span class="spacer" />
 
+      <button
+        v-if="newer"
+        type="button"
+        class="update"
+        :aria-label="t('update.button', { version: newer })"
+        :title="t('update.button', { version: newer })"
+        @click="openUpdate"
+      >
+        <svg
+          viewBox="0 0 16 16"
+          width="14"
+          height="14"
+          aria-hidden="true"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.5"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        >
+          <path d="M8 13V3M3.75 7.25 8 3l4.25 4.25" />
+        </svg>
+        <span class="update-text">{{ t('update.button', { version: newer }) }}</span>
+      </button>
+
       <!--
         The theme, reachable from every screen. What the close button does is
         said by a system notification on the first close instead (#110).
@@ -160,6 +197,12 @@ onMounted(() => {
 
     <main class="body">
       <p v-if="error" class="error" role="alert">{{ error }}</p>
+      <FailureNote
+        v-if="updateProblem"
+        class="update-problem"
+        :failure="updateProblem"
+        @close="updateProblem = null"
+      />
       <RouterView />
     </main>
 
@@ -209,6 +252,39 @@ onMounted(() => {
 
 .spacer {
   flex: 1;
+}
+
+.update {
+  display: flex;
+  flex: none;
+  gap: 6px;
+  align-items: center;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: var(--r-md);
+  color: var(--accent);
+  background: var(--accent-soft);
+  white-space: nowrap;
+}
+
+.update:hover {
+  color: var(--text);
+}
+
+.update svg {
+  flex: none;
+}
+
+/* The tabs come first: the arrow alone keeps its name for who points at it or
+   hears it. */
+@media (max-width: 1000px) {
+  .update-text {
+    display: none;
+  }
+}
+
+.update-problem {
+  margin: var(--gap-3) var(--gap-4) 0;
 }
 
 /* Every tab in French at the narrowest the window goes, 640 px. */

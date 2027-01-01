@@ -19,9 +19,10 @@ import {
   getLaunchAtLogin,
   getSettings,
   openLogDir,
-  openRelease,
+  openUpdate,
   resetSettings,
   setLanguage,
+  setCheckForUpdates,
   setLaunchAtLogin,
   setLogFilesKept,
   setLogLevel,
@@ -44,7 +45,7 @@ import { setValveGames, valveGames } from '../composables/games'
 import { useTour } from '../composables/tour'
 import { useSettings } from '../composables/useSettings'
 import { useTheme } from '../composables/useTheme'
-import { useUpdateCheck, type Found } from '../composables/useUpdateCheck'
+import { useUpdateCheck } from '../composables/useUpdateCheck'
 import { useWelcome } from '../composables/welcome'
 import { LANGUAGES, showIn, t } from '../i18n'
 
@@ -112,46 +113,28 @@ async function chooseResume(event: Event): Promise<void> {
 
 // ---------------------------------------------------------------- version
 
-const {
-  status: update,
-  found,
-  // `asking` is taken in this view: it is the reset confirmation.
-  asking: checking,
-  start: startUpdateCheck,
-  checkNow,
-  choose: chooseUpdateCheck,
-} = useUpdateCheck()
+const { status: update, newer, start: startUpdateCheck, checkNow } = useUpdateCheck()
 
-/** What the check found, in one line. */
-function foundNote(state: Found): string {
-  switch (state.state) {
-    case 'upToDate':
-      return t('settings.version.upToDate')
-    case 'newer':
-      return t('settings.version.newer', { version: state.release.version })
-    case 'unreadable':
-      return t('settings.version.unreadable', { version: state.release.version })
-    default:
-      return t('settings.version.failed')
+/** Runs what the section's controls do; a failure shows under its title. */
+async function versionDoes(act: () => Promise<void>): Promise<void> {
+  versionProblem.value = null
+  try {
+    await act()
+  } catch (e) {
+    versionProblem.value = message(e)
   }
 }
 
+/** Turned on, it asks straight away. */
 async function chooseCheck(event: Event): Promise<void> {
-  versionProblem.value = null
-  try {
-    await chooseUpdateCheck((event.target as HTMLInputElement).checked)
-  } catch (e) {
-    versionProblem.value = message(e)
-  }
-}
-
-async function open(url: string): Promise<void> {
-  versionProblem.value = null
-  try {
-    await openRelease(url)
-  } catch (e) {
-    versionProblem.value = message(e)
-  }
+  const box = event.target as HTMLInputElement
+  const on = box.checked
+  await versionDoes(async () => {
+    await setCheckForUpdates(on)
+    if (on) await checkNow()
+  })
+  // Refused, the box says what is still so.
+  if (update.value) box.checked = update.value.enabled
 }
 
 const versionProblem = ref<string | null>(null)
@@ -335,8 +318,7 @@ onMounted(() => {
   void readResume()
   void readLogin()
   void readJournal()
-  // Reads the setting again; the check itself already ran at startup, and runs
-  // once per window.
+  // Reads the setting again; the check itself already ran at startup.
   void startUpdateCheck()
 })
 </script>
@@ -438,20 +420,32 @@ onMounted(() => {
         {{ t('settings.version.check') }}
       </label>
       <p class="note">
-        {{ update.available ? t('settings.version.checkDetail') : t('settings.version.store') }}
+        {{ t('settings.version.checkDetail') }}
+        <template v-if="update.store">{{ t('settings.version.store') }}</template>
       </p>
 
       <template v-if="update.available">
         <p class="level">
-          <button type="button" class="ghost" :disabled="checking" @click="checkNow">
+          <button
+            type="button"
+            class="ghost"
+            :disabled="update.asking"
+            @click="versionDoes(checkNow)"
+          >
             {{ t('settings.version.checkNow') }}
           </button>
-          <span v-if="checking" class="note">{{ t('settings.version.asking') }}</span>
-          <span v-else-if="found" class="note">{{ foundNote(found) }}</span>
+          <span v-if="update.asking" class="note">{{ t('settings.version.asking') }}</span>
+          <span v-else-if="update.outcome === 'failed'" class="note">
+            {{ t('settings.version.failed') }}
+          </span>
+          <span v-else-if="update.outcome === 'upToDate'" class="note">
+            {{ t('settings.version.upToDate') }}
+          </span>
         </p>
-        <p v-if="found && 'release' in found" class="note">
-          <button type="button" class="ghost" @click="open(found.release.url)">
-            {{ t('settings.version.openRelease') }}
+        <p v-if="newer" class="level">
+          <span class="note">{{ t('settings.version.newer', { version: newer }) }}</span>
+          <button type="button" class="ghost" @click="versionDoes(openUpdate)">
+            {{ t(update.store ? 'settings.version.openStore' : 'settings.version.openRelease') }}
           </button>
         </p>
       </template>

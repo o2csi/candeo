@@ -631,7 +631,7 @@ export interface Preferences {
   logFilesKept?: number
   /** Light or dark interface. Absent = the system's. */
   theme?: ThemeSetting
-  /** Whether Candeo asks GitHub, once per launch, for a newer version. Absent = on. */
+  /** Whether Candeo asks GitHub, at launch then once a day, for a newer version. Absent = on. */
   checkForUpdates?: boolean
   /** Pause automations: no rule interrupts any device. Absent = off. */
   automationsPaused?: boolean
@@ -666,29 +666,44 @@ export function setLaunchAtLogin(on: boolean): Promise<LaunchAtLogin> {
   return invoke('set_launch_at_login', { on })
 }
 
-/** The version running, and what may be asked about newer ones. */
+/** The version running, and what Candeo knows of a newer one (`update.rs`). */
 export interface UpdateCheck {
   version: string
-  /** False in the Microsoft Store version, which the Store updates. */
+  /** False for a build that has nowhere to ask. */
   available: boolean
-  /** Whether the check runs once per launch. */
+  /** True for the Microsoft Store's package, which the Store updates. */
+  store: boolean
+  /** Whether Candeo asks by itself, at launch then once a day. */
   enabled: boolean
-  /** Where to ask for the latest release, built from the repository this came from. */
-  latest: string
+  asking: boolean
+  /** The newer version to update to. A failure leaves it. */
+  offer: string | null
+  /** How the last question ended; `null` until one did. */
+  outcome: 'upToDate' | 'newer' | 'failed' | null
 }
 
 export function getUpdateCheck(): Promise<UpdateCheck> {
   return invoke('get_update_check')
 }
 
-/** Turns the version check on or off. */
+/** Called when anything {@link getUpdateCheck} answers changed. */
+export function onUpdateChanged(then: () => void): Promise<UnlistenFn> {
+  return listen('candeo://update-changed', then)
+}
+
+/** Asks now, whatever the setting says. */
+export function checkForUpdate(): Promise<void> {
+  return invoke('check_for_update')
+}
+
+/** Turns asking by itself on or off; off, what was found is forgotten. */
 export function setCheckForUpdates(on: boolean): Promise<void> {
   return invoke('set_check_for_updates', { on })
 }
 
-/** Opens a release's page in the browser; refused for any other address. */
-export function openRelease(url: string): Promise<void> {
-  return invoke('open_release', { url })
+/** Opens where this copy is updated from: the Microsoft Store, or the release's page. */
+export function openUpdate(): Promise<void> {
+  return invoke('open_update')
 }
 
 /** What someone chose for the interface theme. */

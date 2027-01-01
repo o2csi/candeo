@@ -25,6 +25,7 @@ mod controlled_folders;
 mod failure;
 mod front;
 mod hotplug;
+mod http;
 mod i18n;
 mod idle;
 mod journal;
@@ -34,6 +35,7 @@ mod layers;
 mod machine;
 mod mcp;
 mod msix;
+mod notice;
 mod paths;
 mod presets;
 mod runtime;
@@ -2080,6 +2082,7 @@ pub fn run() {
             let store = app.state::<AppState>().engine.signals();
             app.manage(signals::Signals::sharing(store));
             app.manage(mcp::Mcp::default());
+            app.manage(update::Updates::default());
 
             // After `manage`, since starting goes through the command path, which
             // reads the state from the manager; before the tray, so its first menu
@@ -2103,6 +2106,7 @@ pub fn run() {
             // Last, once everything a tool reads is managed: an assistant may
             // connect the moment the pipe opens.
             mcp::start(app.handle());
+            update::start(app.handle());
 
             // The window is declared `create: false`, and built here once the
             // state it reads is managed. Launched at login, no window is built
@@ -2247,8 +2251,9 @@ pub fn run() {
             autostart::get_launch_at_login,
             autostart::set_launch_at_login,
             update::get_update_check,
-            update::open_release,
-            storage::set_check_for_updates,
+            update::check_for_update,
+            update::set_check_for_updates,
+            update::open_update,
             storage::reset_settings,
             storage::remember_effect_params,
             storage::remember_effect_bindings,
