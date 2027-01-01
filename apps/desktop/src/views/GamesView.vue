@@ -44,7 +44,7 @@ import {
   withNewGameRule,
   type WhilePlaying,
 } from '../composables/games'
-import { withPlace, withRuleLook, type Place } from '../composables/place'
+import { withKeys, withPlace, withRuleLook, type Place } from '../composables/place'
 import { editable, ruleEffect } from '../composables/rules'
 import { signalText } from '../composables/signals'
 import { useDevice } from '../composables/useDevice'
@@ -346,6 +346,7 @@ onBeforeUnmount(() => {
               :boards="boardsOf(rule.devices)"
               screen="games"
               @place="(place) => setPlace(game, place)"
+              @keys="(keys) => change(game, (r) => withKeys(r, keys))"
               @blend="(blend) => change(game, (r) => withRuleLook(r, { blend }))"
               @opacity="(opacity) => change(game, (r) => withRuleLook(r, { opacity }))"
             />

@@ -8,7 +8,7 @@
 import { computed } from 'vue'
 
 import { useHandMask, type Board } from '../composables/boards'
-import { litAt, placeName } from '../composables/place'
+import { litAt, ownMask, placeName } from '../composables/place'
 import type { RuleLine } from '../composables/ruleLines'
 import { t } from '../i18n'
 import RegionGlyph from './RegionGlyph.vue'
@@ -17,14 +17,14 @@ const props = defineProps<{ lines: readonly RuleLine[]; board: Board }>()
 
 const emit = defineEmits<{ open: [screen: RuleLine['opens']] }>()
 
-const byHand = useHandMask(() =>
-  props.lines.map((l) => (l.place === 'byHand' ? { mask: l.rule.layer?.mask, board: props.board } : null)),
+const own = useHandMask(() =>
+  props.lines.map((l) => (ownMask(l.place) ? { mask: l.rule.layer?.mask, board: props.board } : null)),
 )
 
 const rows = computed(() =>
   props.lines.map((line, i) => ({
     line,
-    lit: litAt(line.place, props.board, byHand.value[i] ?? null) ?? [],
+    lit: litAt(line.place, props.board, own.value[i] ?? null) ?? [],
     says: t(`layers.rules.${line.state}`),
     opens: line.opens === 'games' ? t('layers.rules.openGames') : t('layers.rules.openAutomations'),
   })),

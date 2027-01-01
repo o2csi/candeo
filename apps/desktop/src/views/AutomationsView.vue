@@ -57,7 +57,7 @@ import { applies, listedDevices, offeredFor, wants } from '../composables/applie
 import { declaredBindings, ruleReadsSignal } from '../composables/bindings'
 import { useBoards } from '../composables/boards'
 import { setOnItsCard, valveGames } from '../composables/games'
-import { withPlace, withRuleLook } from '../composables/place'
+import { withKeys, withPlace, withRuleLook } from '../composables/place'
 import { hardwareEffectsFor, hardwareEffectsForAll, named, type HardwareEffect } from '../composables/useEffects'
 import {
   EVERY_DAY,
@@ -544,6 +544,7 @@ function onDrop(to: number): void {
                 :rule="raw"
                 :boards="boardsOf(raw.devices)"
                 @place="(place) => update(index, (r) => withPlace(r, place))"
+                @keys="(keys) => update(index, (r) => withKeys(r, keys))"
                 @blend="(blend) => update(index, (r) => withRuleLook(r, { blend }))"
                 @opacity="(opacity) => update(index, (r) => withRuleLook(r, { opacity }))"
               />

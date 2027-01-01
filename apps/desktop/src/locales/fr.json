@@ -1111,6 +1111,7 @@
     "replace": "Remplacer mon éclairage",
     "where": "Où l'effet s'affiche",
     "topKeys": "Touches de fonction et des chiffres",
+    "keys": "Touches choisies",
     "byHand": "Réglé à la main",
     "dark": "Rien ne s'y allume sur : {names}.",
     "over": "par-dessus mon éclairage",

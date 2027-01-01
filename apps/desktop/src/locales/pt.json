@@ -1111,6 +1111,7 @@
     "replace": "Substituir minha iluminação",
     "where": "Onde o efeito aparece",
     "topKeys": "Teclas de função e teclas de números",
+    "keys": "Teclas escolhidas",
     "byHand": "Como definido manualmente",
     "dark": "Nada acende ali em: {names}.",
     "over": "sobre minha iluminação",

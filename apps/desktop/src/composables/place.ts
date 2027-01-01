@@ -16,9 +16,15 @@ import { ruleEffect, settled } from './rules'
 
 /**
  * `replace` is `show`; the others are `layer`: the whole keyboard, the function
- * and number keys together, a key group, or a mask someone wrote by hand.
+ * and number keys together, a key group, keys chosen one by one, or a mask
+ * someone wrote by hand.
  */
-export type Place = 'replace' | 'whole' | 'topKeys' | `group:${string}` | 'byHand'
+export type Place = 'replace' | 'whole' | 'topKeys' | `group:${string}` | 'keys' | 'byHand'
+
+/** Whether what a place lights is in the rule's own mask, which Rust resolves. */
+export function ownMask(place: Place): boolean {
+  return place === 'keys' || place === 'byHand'
+}
 
 /**
  * The function and number keys, where the games' effects draw their bars. The
@@ -45,9 +51,16 @@ function sameKeys(a: readonly unknown[], b: readonly string[]): boolean {
   return left.size === b.length && b.every((k) => left.has(k))
 }
 
+/** As masks write them, `29` or `e01d`. */
+function areScancodes(keys: unknown): boolean {
+  const written = (k: unknown) => typeof k === 'string' && /^(e[01])?[0-9a-f]{2}$/i.test(k)
+  return Array.isArray(keys) && keys.length > 0 && keys.every(written)
+}
+
 function placeOfMask(mask: RuleMask | null | undefined): Place {
   if (!mask) return 'whole'
   const { group, keys = [], ...others } = mask
+  if (group === undefined && Object.keys(others).length === 0 && areScancodes(keys)) return 'keys'
   if (group === undefined || !Array.isArray(keys) || Object.keys(others).length > 0) return 'byHand'
   if (keys.length === 0) return isKeyGroup(group) ? `group:${group}` : 'byHand'
   return group === TOP_KEYS.group && sameKeys(keys, TOP_KEYS.keys!) ? 'topKeys' : 'byHand'
@@ -70,21 +83,41 @@ function maskOfPlace(place: Place): RuleMask | undefined {
  * keyboard lets what is under it through; a few keys are covered, to be read.
  * A rule over the lighting keeps its opacity.
  *
- * The same rule when nothing changes: the place it has already, one nobody
- * chooses, or a firmware effect, which draws over nothing.
+ * The same rule when nothing changes: the place it has already, one that only
+ * its own mask says, or a firmware effect, which draws over nothing.
  */
 export function withPlace(rule: Rule, place: Place): Rule {
-  if (place === 'byHand' || place === placeOf(rule)) return rule
-  const { show: _show, layer, ...rest } = rule
+  if (ownMask(place) || place === placeOf(rule)) return rule
+  if (place === 'replace') {
+    const { show: _show, layer: _layer, ...rest } = rule
+    return settled({ ...rest, show: shownBy(rule) })
+  }
+  return drawnOver(rule, maskOfPlace(place), place === 'whole' ? 'screen' : 'cover')
+}
+
+/**
+ * The rule drawing on these keys, by scancode. Keys chosen again keep the blend
+ * they had. The same rule without a key, or for a firmware effect.
+ */
+export function withKeys(rule: Rule, keys: readonly string[]): Rule {
+  if (keys.length === 0) return rule
+  const blend = placeOf(rule) === 'keys' ? rule.layer?.blend : undefined
+  return drawnOver(rule, { keys: [...keys] }, blend ?? 'cover')
+}
+
+function shownBy(rule: Rule) {
   const { effect, params, bindings } = ruleEffect(rule)
-  const kept = { effect, params: params ?? {}, ...(bindings && { bindings }) }
-  if (place === 'replace') return settled({ ...rest, show: kept })
-  if (effect.startsWith('hardware:')) return rule
-  const mask = maskOfPlace(place)
+  return { effect, params: params ?? {}, ...(bindings && { bindings }) }
+}
+
+function drawnOver(rule: Rule, mask: RuleMask | undefined, blend: Blend): Rule {
+  const { show: _show, layer, ...rest } = rule
+  const kept = shownBy(rule)
+  if (kept.effect.startsWith('hardware:')) return rule
   const drawn: RuleLayer = {
     ...kept,
     ...(mask && { mask }),
-    blend: place === 'whole' ? 'screen' : 'cover',
+    blend,
     opacity: layer?.opacity ?? OPACITY_DEFAULT,
   }
   return { ...rest, layer: drawn }
@@ -133,6 +166,8 @@ export function placeName(place: Place): string {
       return t('layers.mask.whole')
     case 'topKeys':
       return t('place.topKeys')
+    case 'keys':
+      return t('place.keys')
     case 'byHand':
       return t('place.byHand')
     default:
@@ -142,16 +177,44 @@ export function placeName(place: Place): string {
 
 /**
  * What a place lights on a keyboard, for its drawing; `null` while unknown.
- * `byHand` is what the rule's own mask lights there, which Rust resolves.
+ * `own` is what the rule's own mask lights there, which Rust resolves.
  */
 export function litAt(
   place: Place,
   board: Board,
-  byHand: readonly number[] | null,
+  own: readonly number[] | null,
 ): readonly number[] | null {
-  if (place === 'byHand') return byHand
+  if (ownMask(place)) return own
   if (place === 'whole') return board.layout?.keys.map((k) => k.index) ?? null
   if (place === 'replace' || board.groups === null) return null
   const ids = place === 'topKeys' ? ['functionRow', 'numberRow'] : [place.slice('group:'.length)]
   return board.groups.filter((g) => ids.includes(g.id)).flatMap((g) => g.positions)
+}
+
+// ------------------------------------------------------------- choosing keys
+
+/** A key as a mask names it; `null` for one without a scancode, like Fn. */
+function codeAt(board: Board, position: number): string | null {
+  const code = board.layout?.keys.find((k) => k.index === position)?.scancode
+  return code === undefined ? null : code.toString(16).padStart(2, '0')
+}
+
+/** The keys lit at these positions of each keyboard, each once. */
+export function keysAt(lit: ReadonlyArray<{ board: Board; lit: readonly number[] | null }>): string[] {
+  const codes = lit.flatMap((b) => (b.lit ?? []).map((p) => codeAt(b.board, p)))
+  return [...new Set(codes.filter((code) => code !== null))].sort()
+}
+
+/** Where a keyboard has these keys. */
+export function positionsOfKeys(board: Board, keys: readonly string[]): number[] {
+  const wanted = new Set(keys)
+  const here = board.layout?.keys.map((k) => k.index) ?? []
+  return here.filter((p) => wanted.has(codeAt(board, p) ?? ''))
+}
+
+/** The keys with the one at `position` in or out, on every keyboard that has it. */
+export function withKey(keys: readonly string[], board: Board, position: number, on: boolean): string[] {
+  const code = codeAt(board, position)
+  const others = keys.filter((k) => k !== code)
+  return on && code !== null ? [...others, code].sort() : others
 }

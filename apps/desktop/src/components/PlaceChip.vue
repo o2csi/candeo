@@ -8,14 +8,14 @@ import { computed, ref, watch } from 'vue'
 import type { Rule } from '../api/candeo'
 import type { Blend } from '../api/layers'
 import { useHandMask } from '../composables/boards'
-import { litAt, placeName, placeOf, type Board, type Place } from '../composables/place'
+import { litAt, ownMask, placeName, placeOf, type Board, type Place } from '../composables/place'
 import { t } from '../i18n'
 import PlacePicker from './PlacePicker.vue'
 import RegionGlyph from './RegionGlyph.vue'
 
 const props = defineProps<{ rule: Rule; boards: readonly Board[] }>()
 
-const emit = defineEmits<{ place: [place: Place]; blend: [blend: Blend]; opacity: [value: number] }>()
+const emit = defineEmits<{ place: [place: Place]; keys: [keys: string[]]; blend: [blend: Blend]; opacity: [value: number] }>()
 
 const place = computed(() => placeOf(props.rule))
 const text = computed(() => (place.value === 'replace' ? t('place.inPlace') : t('place.over')))
@@ -23,15 +23,15 @@ const text = computed(() => (place.value === 'replace' ? t('place.inPlace') : t(
 const label = computed(() =>
   place.value === 'replace' ? text.value : `${text.value}, ${placeName(place.value)}`,
 )
-const byHand = useHandMask(() =>
-  place.value === 'byHand' ? props.boards.map((board) => ({ mask: props.rule.layer?.mask, board })) : [],
+const own = useHandMask(() =>
+  ownMask(place.value) ? props.boards.map((board) => ({ mask: props.rule.layer?.mask, board })) : [],
 )
 const drawings = computed(() =>
   place.value === 'replace'
     ? []
     : props.boards.map((board, i) => ({
         board,
-        lit: litAt(place.value, board, byHand.value[i] ?? null) ?? [],
+        lit: litAt(place.value, board, own.value[i] ?? null) ?? [],
       })),
 )
 
@@ -66,6 +66,7 @@ watch(
         :boards="boards"
         screen="automations"
         @place="emit('place', $event)"
+        @keys="emit('keys', $event)"
         @blend="emit('blend', $event)"
         @opacity="emit('opacity', $event)"
       />

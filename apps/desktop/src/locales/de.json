@@ -1111,6 +1111,7 @@
     "replace": "Meine Beleuchtung ersetzen",
     "where": "Wo der Effekt erscheint",
     "topKeys": "Funktionstasten und Zifferntasten",
+    "keys": "Ausgewählte Tasten",
     "byHand": "Wie von Hand eingestellt",
     "dark": "Dort leuchtet nichts auf: {names}.",
     "over": "über meiner Beleuchtung",
