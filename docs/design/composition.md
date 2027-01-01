@@ -306,15 +306,17 @@ top of what runs, for as long as it is under way, and takes it away after:
   it draws now. Such a line only opens the tab where the rule is set, Games or Automations: it is no
   row of the stack, whose order and limit do not count it.
 - **One question on screen**, the same in Automations and on a game's card
-  (`PlacePicker.vue`): *keep my lighting underneath* writes `layer`, *replace my
-  lighting* writes `show`. Where it draws is chosen on drawings, one per keyboard of
-  the rule from that keyboard's own layout, never described: the whole keyboard,
-  blended *screen*; the function and number keys together, or any key
-  group, blended *cover*. A choice needing key groups is offered when every keyboard
-  of the rule has them; the one a rule has stays listed, and the keyboards where it
-  lights nothing are named. The blend and the opacity are set with it. A mask no
-  screen writes reads *as set by hand* and is kept until another is chosen. A
-  firmware effect only replaces.
+  (`PlacePicker.vue`): *keep my lighting underneath* writes `layer`, *replace my lighting*
+  writes `show`. Where it draws is chosen on drawings, one per keyboard of the rule from
+  that keyboard's own layout, never described: the whole keyboard, blended *screen*; the
+  function and number keys together, any key group, or keys chosen one by one (#545),
+  blended *cover*. A choice needing key groups is offered when every keyboard of the rule
+  has them; the one a rule has stays listed, and the keyboards where it lights nothing are
+  named. *Choose keys…* draws every keyboard of the rule, with a layer's gestures: a rule
+  names keys by scancode, so one chosen on a keyboard is chosen on all that have it, and
+  Fn, which has none, cannot be. The blend and the opacity are set with it. A mask no
+  screen writes reads *as set by hand* and is kept until another is chosen. A firmware
+  effect only replaces.
 - **On a split device**, overlays are drawn over the composed device frame; their
   mask names a key group and keys, which mean the same on every device a rule
   names; a region, a light's address or a saved mask belongs to one device, and

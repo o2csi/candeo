@@ -4,7 +4,19 @@ vi.mock('../api/candeo', () => ({}))
 
 import type { Rule, RuleLayer } from '../api/candeo'
 import type { KeyInfo } from '../api/types'
-import { litAt, placeName, placeOf, placesOver, withPlace, withRuleLook, type Board } from './place'
+import {
+  keysAt,
+  litAt,
+  placeName,
+  placeOf,
+  placesOver,
+  positionsOfKeys,
+  withKey,
+  withKeys,
+  withPlace,
+  withRuleLook,
+  type Board,
+} from './place'
 import { withRuleEffect } from './rules'
 
 const show = { effect: 'shipped:Clock', params: { size: 2 }, bindings: { colour: 'signal:status' } }
@@ -120,7 +132,9 @@ describe('place', () => {
       layered({ mask: { group: 'functionRow', keys: [29] as unknown as string[] } }),
       layered({ mask: { group: 'functionRow', keys: null } as unknown as RuleLayer['mask'] }),
       layered({ mask: { group: 'keypad' } }),
-      layered({ mask: { keys: ['29', '02'] } }),
+      layered({ mask: { keys: ['29', 'Escape'] } }),
+      layered({ mask: { keys: [] } }),
+      layered({ mask: { keys: ['29'], lights: [3] } as RuleLayer['mask'] }),
       layered({ mask: { group: 'wasd', region: 'lid' } as RuleLayer['mask'] }),
       layered({ mask: topKeys, blend: 'glow' as RuleLayer['blend'] }),
     ]
@@ -159,5 +173,41 @@ describe('place', () => {
     expect(withRuleLook(faint, { blend: 'add' }).layer).toEqual({ ...faint.layer, blend: 'add' })
     expect(withRuleLook(faint, { opacity: 0 }).layer).toEqual({ ...faint.layer, opacity: 0 })
     expect(withRuleLook(clock, { opacity: 40 })).toBe(clock)
+  })
+
+  it('draws on keys chosen one by one', () => {
+    const chosen = withKeys(layered({ mask: topKeys, blend: 'add', opacity: 40 }), ['01', 'e01d'])
+    expect(chosen).toEqual({
+      ...bare,
+      layer: { ...show, mask: { keys: ['01', 'e01d'] }, blend: 'cover', opacity: 40 },
+    })
+    expect(placeOf(chosen)).toBe('keys')
+    expect(placeName('keys')).toBe('Chosen keys')
+    expect(placesOver(chosen, [small], 'games')).toEqual([...placesOver(clock, [small], 'games'), 'keys'])
+    expect(litAt('keys', full, [0])).toEqual([0])
+    expect(withPlace(chosen, 'keys')).toBe(chosen)
+    // Chosen again, they keep the blend set since.
+    expect(withKeys(withRuleLook(chosen, { blend: 'add' }), ['02']).layer).toEqual({
+      ...chosen.layer,
+      mask: { keys: ['02'] },
+      blend: 'add',
+    })
+    expect(withKeys(chosen, [])).toBe(chosen)
+    expect(placeOf(layered({ mask: { keys: ['E01D'] } }))).toBe('keys')
+  })
+
+  it('chooses a key on every keyboard that has it', () => {
+    const key = (index: number, scancode?: number) => ({ index, scancode }) as KeyInfo
+    const wide = { ...full, layout: { keys: [key(4, 0x01), key(5, 0xe01d), key(6)] } }
+    const narrow = { ...small, layout: { keys: [key(0, 0xe01d), key(1, 0x02)] } }
+    expect(keysAt([{ board: wide, lit: [5, 6] }, { board: narrow, lit: [0, 1] }])).toEqual(['02', 'e01d'])
+    const keys = withKey(['02'], wide, 5, true)
+    expect(keys).toEqual(['02', 'e01d'])
+    expect(positionsOfKeys(wide, keys)).toEqual([5])
+    expect(positionsOfKeys(narrow, keys)).toEqual([0, 1])
+    expect(withKey(keys, narrow, 0, false)).toEqual(['02'])
+    // Fn sends nothing: no rule can name it.
+    expect(withKey(keys, wide, 6, true)).toEqual(keys)
+    expect(positionsOfKeys(wide, ['01'])).toEqual([4])
   })
 })

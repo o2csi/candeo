@@ -8,14 +8,15 @@
  * from that keyboard's own layout, as a layer's mask is (`MaskPicker.vue`): a
  * name says what is lit, read out and on hover, never beside the drawing.
  */
-import { computed, ref, useId } from 'vue'
+import { computed, nextTick, ref, useId, watch } from 'vue'
 
 import type { Rule } from '../api/candeo'
 import type { Blend } from '../api/layers'
 import { useHandMask } from '../composables/boards'
 import { BLENDS, blendName, blendOf, blendSentence, opacityOf } from '../composables/layers'
-import { litAt, placeName, placeOf, placesOver, type Board, type Place } from '../composables/place'
+import { keysAt, litAt, ownMask, placeName, placeOf, placesOver, type Board, type Place } from '../composables/place'
 import { joinNames, t } from '../i18n'
+import KeysChoice from './KeysChoice.vue'
 import RegionGlyph from './RegionGlyph.vue'
 
 const props = defineProps<{
@@ -25,15 +26,21 @@ const props = defineProps<{
   screen: 'games' | 'automations'
 }>()
 
-const emit = defineEmits<{ place: [place: Place]; blend: [blend: Blend]; opacity: [value: number] }>()
+const emit = defineEmits<{
+  place: [place: Place]
+  /** Keys chosen one by one, by scancode. */
+  keys: [keys: string[]]
+  blend: [blend: Blend]
+  opacity: [value: number]
+}>()
 
 const uid = useId()
 
 const current = computed(() => placeOf(props.rule))
 const over = computed(() => placesOver(props.rule, props.boards, props.screen))
 
-const byHand = useHandMask(() =>
-  current.value === 'byHand' ? props.boards.map((board) => ({ mask: props.rule.layer?.mask, board })) : [],
+const own = useHandMask(() =>
+  ownMask(current.value) ? props.boards.map((board) => ({ mask: props.rule.layer?.mask, board })) : [],
 )
 
 const drawn = computed(() =>
@@ -41,14 +48,41 @@ const drawn = computed(() =>
     place,
     boards: props.boards.map((board, i) => ({
       board,
-      lit: litAt(place, board, byHand.value[i] ?? null),
+      lit: litAt(place, board, own.value[i] ?? null),
     })),
   })),
 )
 
+/** What the place in force lights on each keyboard. */
+const here = computed(() => drawn.value.find((d) => d.place === current.value)?.boards ?? [])
+
+/** Whether a keyboard of the rule has keys a rule can name. */
+const choosable = computed(() =>
+  props.boards.some((b) => b.layout?.keys.some((k) => k.scancode !== undefined)),
+)
+
+/** The keys a choice starts from, `null` while none is made. */
+const choosing = ref<string[] | null>(null)
+const choose = ref<HTMLButtonElement | null>(null)
+
+function startChoosing(): void {
+  // The whole keyboard starts from nothing chosen: choosing is narrowing it.
+  choosing.value = current.value === 'whole' ? [] : keysAt(here.value)
+}
+
+async function endChoosing(keys: string[] | null): Promise<void> {
+  if (keys) emit('keys', keys)
+  choosing.value = null
+  await nextTick()
+  choose.value?.focus()
+}
+
+// Another place chosen meanwhile, the choice would start from keys gone.
+watch(current, () => (choosing.value = null))
+
 /** The keyboards with none of the keys chosen: the rule draws nothing there. */
 const dark = computed(() =>
-  (drawn.value.find((d) => d.place === current.value)?.boards ?? [])
+  here.value
     .filter((b) => b.lit?.length === 0)
     .map((b) => b.board.name),
 )
@@ -89,7 +123,14 @@ function onOpacity(e: Event): void {
       </label>
     </div>
 
-    <template v-if="current !== 'replace'">
+    <KeysChoice
+      v-if="current !== 'replace' && choosing"
+      :boards="boards"
+      :start="choosing"
+      @done="endChoosing"
+      @cancel="endChoosing(null)"
+    />
+    <template v-else-if="current !== 'replace'">
       <div class="tiles" role="radiogroup" :aria-label="t('place.where')">
         <label
           v-for="d in drawn"
@@ -115,6 +156,9 @@ function onOpacity(e: Event): void {
           />
         </label>
       </div>
+      <button v-if="choosable" ref="choose" type="button" class="choose" @click="startChoosing">
+        {{ t('layers.mask.chooseKeys') }}
+      </button>
       <p v-if="dark.length" class="dark" role="status">
         {{ t('place.dark', { names: joinNames(dark) }) }}
       </p>
@@ -249,6 +293,21 @@ function onOpacity(e: Event): void {
   width: 1px;
   height: 1px;
   opacity: 0;
+}
+
+.choose {
+  align-self: flex-start;
+  min-height: 28px;
+  padding: 4px var(--gap-2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-md);
+  color: var(--text);
+  font-size: 13px;
+}
+
+.choose:hover {
+  border-color: var(--accent);
+  color: var(--accent);
 }
 
 .dark {

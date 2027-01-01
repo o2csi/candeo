@@ -1111,6 +1111,7 @@
     "replace": "Replace my lighting",
     "where": "Where the effect shows",
     "topKeys": "Function keys and number keys",
+    "keys": "Chosen keys",
     "byHand": "As set by hand",
     "dark": "Nothing lights there on: {names}.",
     "over": "over my lighting",
