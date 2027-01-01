@@ -310,7 +310,14 @@ jobs:
           TAG: ${{ inputs.tag }}
         run: |
           set -euo pipefail
-          gh release edit "$TAG" --draft=false
+          # Said where the Linux packages are downloaded, once: a rebuilt draft
+          # may already hold it.
+          LINUX="**Linux is experimental**: no keyboard has been tried there yet. [What is missing](https://github.com/$GH_REPO/blob/main/docs/linux.md)."
+          NOTES="$(gh release view "$TAG" --json body --jq .body)"
+          if [[ "$NOTES" != *"$LINUX"* ]]; then
+            NOTES="$NOTES"$'\n\n'"$LINUX"
+          fi
+          gh release edit "$TAG" --draft=false --notes "$NOTES"
           if [ "$(gh release view "$TAG" --json isDraft --jq .isDraft)" != "false" ]; then
             echo "::error::Release $TAG is still a draft"
             exit 1

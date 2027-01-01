@@ -1,5 +1,13 @@
 # Linux
 
+**Linux is experimental**: Candeo builds and packages there, but no supported
+device has been tried on it yet. One that is ends the experiment (#230).
+
+Windows only for now:
+
+- sound and key presses, so the effects, settings and layers that follow them;
+- rules for an idle computer or an application in front.
+
 Candeo is developed on Windows, written so as not to be locked into it. Nobody
 has a Linux machine in the loop, so CI plays that role: the `linux` job builds
 the full workspace on `ubuntu-latest`, runs the tests, packages as `.deb` and
@@ -31,8 +39,6 @@ plugged into a Linux machine: that feature report writes go through over hidraw,
 that `interface_number` tells the composite device's interfaces apart as it does
 on Windows, and that the folders resolved by Tauri really do land in
 `~/.local/share` and `~/.config`.
-
-Key presses and sound are read on Windows only for now.
 
 ## Building
 

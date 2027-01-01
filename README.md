@@ -26,7 +26,10 @@ account, no administrator rights, nothing sent anywhere.
 |---|---|
 | Windows | The [Microsoft Store](https://apps.microsoft.com/detail/9MXFM8QT1X7P), which keeps it up to date |
 | Windows, without the Store | The signed package from the [latest release](https://github.com/o2csi/candeo/releases/latest), or winget |
-| Linux | The packages from the [latest release](https://github.com/o2csi/candeo/releases/latest) |
+| Linux, experimental | The packages from the [latest release](https://github.com/o2csi/candeo/releases/latest) |
+
+Windows is supported. Linux is experimental: no keyboard has been tried there
+yet, and some features are missing ([Linux](docs/linux.md)).
 
 [Install](https://o2csi.github.io/candeo/install.html) has every way in detail,
 and how to check a download.

@@ -41,7 +41,7 @@
           </div>
           <div class="way">
             <h3>Linux</h3>
-            <p><code>.deb</code> and <code>.rpm</code> packages, x86_64.</p>
+            <p>Experimental. <code>.deb</code> and <code>.rpm</code> packages, x86_64.</p>
             <a class="download" href="{{releaseUrl}}">All downloads</a>
           </div>
         </div>
@@ -74,11 +74,16 @@
       </section>
 
       <section>
-        <h2>Linux</h2>
+        <h2 id="linux">Linux</h2>
         <p>
-          Candeo runs on Linux, and support for real devices there is still being finished
-          (<a href="{{repository}}/issues/230">#230</a>). Both packages install the udev rule that
-          lets your account talk to the device: plug it in again afterwards.
+          Linux is experimental: no keyboard has been tried there yet. Sound, key presses, and
+          rules for an idle computer or an application in front are Windows only. If you have a
+          <a href="devices.html">supported device</a>, trying it is what would end the experiment:
+          <a href="{{repository}}/issues/230">say how it went</a>.
+        </p>
+        <p>
+          Both packages install the udev rule that lets your account talk to the device: plug it in
+          again afterwards.
         </p>
         <div class="command">sudo apt install ./candeo_&lt;version&gt;_amd64.deb</div>
         <div class="command">sudo dnf install ./candeo-&lt;version&gt;-1.x86_64.rpm</div>
