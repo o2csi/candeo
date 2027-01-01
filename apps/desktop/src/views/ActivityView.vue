@@ -9,17 +9,22 @@
  */
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import type { UnlistenFn } from '@tauri-apps/api/event'
+import { useRouter } from 'vue-router'
 
-import { listActivity, onActivityChanged, type ActivityLine } from '../api/candeo'
+import { getSettings, listActivity, onActivityChanged, type ActivityLine } from '../api/candeo'
 import { effectName } from '../api/effectKey'
 import { message } from '../api/journal'
 import FailureNote from '../components/FailureNote.vue'
-import { causeText, changeText, whenText } from '../composables/activity'
+import { causeText, changeText, ruleToOpen, whenText } from '../composables/activity'
 import { named } from '../composables/useEffects'
 import { languageTag, t } from '../i18n'
 import { localized } from '../i18n/text'
 
+const router = useRouter()
+
 const lines = ref<ActivityLine[] | null>(null)
+/** Read with the lines: those that can still be opened. */
+const rules = ref<unknown[]>([])
 /** Read with the lines: which of them are today's. */
 const now = ref(Date.now())
 const problem = ref<string | null>(null)
@@ -31,10 +36,12 @@ let asked = 0
 async function load(): Promise<void> {
   const mine = ++asked
   try {
-    const read = await listActivity()
+    const [read, settings] = await Promise.all([listActivity(), getSettings().catch(() => null)])
     // Two changes ask twice, and the first answer may come last.
     if (mine !== asked) return
     lines.value = read
+    // Unread settings open nothing, and the changes are still listed.
+    rules.value = settings?.rules ?? []
     now.value = Date.now()
     problem.value = null
   } catch (e) {
@@ -62,6 +69,10 @@ onBeforeUnmount(() => {
 /** Its key names it, deleted since or not. */
 function nameOf(key: string): string {
   return key.startsWith('hardware:') ? named(key).name : effectName(key)
+}
+
+function openRule(rule: string): void {
+  void router.push({ name: 'automations', query: { rule } })
 }
 
 function place(line: ActivityLine): string {
@@ -93,7 +104,17 @@ function place(line: ActivityLine): string {
           <td class="when">{{ whenText(line.at, now, languageTag()) }}</td>
           <td>{{ place(line) }}</td>
           <td class="change">{{ changeText(line.change, nameOf) }}</td>
-          <td class="cause">{{ causeText(line.cause, nameOf) }}</td>
+          <td class="cause">
+            <button
+              v-if="ruleToOpen(line.cause, rules)"
+              type="button"
+              class="link"
+              @click="openRule(ruleToOpen(line.cause, rules)!)"
+            >
+              {{ causeText(line.cause, nameOf) }}
+            </button>
+            <template v-else>{{ causeText(line.cause, nameOf) }}</template>
+          </td>
         </tr>
       </tbody>
     </table>
@@ -153,6 +174,14 @@ th {
 
 .cause {
   color: var(--text-muted);
+}
+
+.link {
+  padding: 0;
+  color: var(--accent);
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 .none {
