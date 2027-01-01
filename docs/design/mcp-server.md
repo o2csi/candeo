@@ -634,7 +634,7 @@ All are read-only and idempotent.
 
 | Tool | Input | Output | The same as |
 |---|---|---|---|
-| `list_devices` | | per device: `device`, `name`, `present`, `state` (`detected`, `adopted`, `ignored`), `open`, `firmware`, `split`, `regions` (id, name, lights, capabilities); what runs, with its params, bindings and error (withheld for an effect reading keys, §3.6); per region when split; `interruption` (rule, effect, until); `overlays` (rule, effect, until, drawn), what rules draw over it; `reachingKeyboard`. Then `automationsPaused` | `list_devices`, `engine_status`, `activeEffects` |
+| `list_devices` | | per device: `device`, `name`, `present`, `state` (`detected`, `adopted`, `ignored`), `open`, `firmware`, `split`, `regions` (id, name, lights, capabilities); what runs, with its params, bindings and error (withheld for an effect reading keys, §3.6); per region when split; `layers` (effect, params, bindings, blend, opacity, partial), the person's layers over it, top first, per region too; `interruption` (rule, effect, until); `overlays` (rule, effect, until, drawn), what rules draw over it; `reachingKeyboard`. Then `automationsPaused` | `list_devices`, `engine_status`, `activeEffects` |
 | `get_layout` | `device?`; absent, the default layout the preview borrows | `rows`, `cols`, `frameLen`, `keys` (index, row, col, label, rectangle, shape), `regions`, `outline` | `get_layout` |
 | `list_effects` | `kind?` (`builtin`, `user`) | per effect: `id`, `name`, `kind`, `state`, `error`, `description`, `params` (as `ParamSpec`), `apiVersion`, `inputs`, `lights`, `swatch` | `list_effects` |
 | `get_effect` | `id` | the entry and its `source` | `read_effect_source` |
@@ -705,7 +705,7 @@ All are read-only and idempotent.
 | Firmware effects (`set_effect`), brightness | They stay in the window for now. Each would be one more confirmed write, if asked for. |
 | Settings, the diagnostic, the log | Not lighting. The diagnostic is the person's to send. |
 | Pausing automations | One switch in the tray and in the window; nothing an assistant needs to compose lighting. |
-| Layered composition | #360's layers do not exist yet. When they do, a tool takes the same data as the window. |
+| Changing layers | They are read, since one may hide the effect applied under it. Adding or changing one would be one more confirmed write, if asked for. |
 | A type check | Optional per [`headless-transpile-poc.md`](headless-transpile-poc.md) §5: 0.4 to 0.7 s and up to a few hundred MB. Later, as `check_effect_types`, if assistants need it. |
 
 ## 5. Preview
@@ -749,7 +749,7 @@ All are read-only and idempotent.
 | `candeo://effects-api/example` | `example.ts`, the editor's starting point | `text/x-typescript` | yes |
 | `candeo://effects/{source}/{name}` | an effect's source; `source` is `shipped` or `user`, as in the effect's id. The 27 shipped effects are the examples. Names are percent-encoded. | `text/x-typescript` | each effect |
 | `candeo://devices/{vid}-{pid}/layout` | a device's layout, as `get_layout` gives it; VID and PID in four hexadecimal digits each | `application/json` | each known device, and `candeo://devices/default/layout` |
-| `candeo://state` | what runs on each device and region, interruptions, what rules draw over it, the pause | `application/json` | yes |
+| `candeo://state` | what runs on each device and region, the layers over it, interruptions, what rules draw over it, the pause | `application/json` | yes |
 
 - **One function each.** A resource and the tool that gives the same thing
   return what one function builds. Resources serve assistants that attach

@@ -403,8 +403,8 @@ pub(crate) fn tools() -> Vec<Tool> {
             "List devices",
             "The lighting devices Candeo knows, plugged in or not: whether each is controlled, \
              open and split into regions, what effect runs on it or on each region with its \
-             settings, the rule interrupting it, what rules draw over it, and whether \
-             automations are paused.",
+             settings, the person's layers over it, which may hide it, the rule interrupting it, \
+             what rules draw over it, and whether automations are paused.",
         ),
         tool::<LayoutInput, LayoutView>(
             "get_layout",
@@ -480,7 +480,7 @@ pub(crate) fn tools() -> Vec<Tool> {
             "apply_effect",
             "Apply an effect",
             "Lights an open device, or one of its regions, with an effect of the library, and \
-             keeps it there with its settings. The person agrees in Candeo's window first, unless \
+             keeps it there with its settings, under the layers there. The person agrees in Candeo's window first, unless \
              they turned that off: the call waits for them, two minutes at most. Answers with the \
              device, as `list_devices` gives it.",
         )),
@@ -1766,6 +1766,7 @@ pub(super) mod tests {
                         split: false,
                         regions: Vec::new(),
                         runs: None,
+                        layers: Vec::new(),
                         region_runs: Vec::new(),
                         interruption: None,
                         overlays: Vec::new(),
