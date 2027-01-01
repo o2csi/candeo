@@ -19,7 +19,8 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 
 use crate::automations::resolver::{self, Trigger};
-use crate::runtime::{DeviceEngineStatus, EngineStatus, RegionEngineStatus};
+use crate::layers::LayerRecord;
+use crate::runtime::{DeviceEngineStatus, EngineStatus, LayerEngineStatus, RegionEngineStatus};
 use crate::signals::store::SignalView;
 use crate::storage::{DeviceState, EffectEntry, EffectKind, EffectState, Settings};
 use crate::{DeviceInfo, DeviceRef, LayoutInfo, RegionInfo};
@@ -86,6 +87,10 @@ pub(crate) struct DeviceView {
     /// it is split.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub runs: Option<RunView>,
+    /// The person's layers drawn over what runs on the whole device, the first on
+    /// top: one may hide or darken it.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub layers: Vec<LayerView>,
     /// What runs on each region, while it is split.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub region_runs: Vec<RegionRunView>,
@@ -159,6 +164,29 @@ pub(crate) struct RegionRunView {
     /// Absent while nothing runs there.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub runs: Option<RunView>,
+    /// The person's layers drawn over it, the first on top: one may hide or
+    /// darken it.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub layers: Vec<LayerView>,
+}
+
+/// An effect the person added over the applied one, which goes on under it.
+#[derive(Serialize, JsonSchema, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct LayerView {
+    #[serde(flatten)]
+    pub run: RunView,
+    /// How its colours meet those under it: `cover` replaces them, `add` and
+    /// `screen` brighten them, `multiply` tints or darkens them, a black layer
+    /// turning them off.
+    pub blend: String,
+    /// 0, which shows nothing of it, to 100.
+    pub opacity: i64,
+    /// What its opacity follows, up to `opacity`: `sound:bass`, `signal:lux`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub opacity_follows: Option<String>,
+    /// Drawn on some of the lights, not all.
+    pub partial: bool,
 }
 
 #[derive(Serialize, JsonSchema, Debug, PartialEq)]
@@ -229,19 +257,24 @@ pub(crate) fn devices_view(
             let interruption = status.and_then(|s| s.interruption.as_ref());
             // A rule shows its effect with its own settings, not the device's.
             let rule = interruption.and_then(|i| rules.iter().find(|r| r.id == i.rule));
-            let (runs, region_runs) = match status {
+            let (runs, layers, region_runs) = match status {
                 Some(EngineStatus {
                     regions: Some(regions),
                     ..
                 }) => (
                     None,
+                    Vec::new(),
                     regions
                         .iter()
                         .map(|r| region_run(r, device, settings))
                         .collect(),
                 ),
-                Some(status) => (whole_run(status, device, settings, rule), Vec::new()),
-                None => (None, Vec::new()),
+                Some(status) => (
+                    whole_run(status, device, settings, rule),
+                    layer_views(&status.layers, settings.stack_of(device, None)),
+                    Vec::new(),
+                ),
+                None => (None, Vec::new(), Vec::new()),
             };
             DeviceView {
                 device,
@@ -257,6 +290,7 @@ pub(crate) fn devices_view(
                 split: info.split,
                 regions: info.regions.iter().map(RegionView::from).collect(),
                 runs,
+                layers,
                 region_runs,
                 interruption: interruption.map(|i| InterruptionView {
                     rule: i.rule.clone(),
@@ -317,6 +351,33 @@ fn whole_run(
     })
 }
 
+/// The layers that run, the first on top, each with how the settings keep it.
+fn layer_views(running: &[LayerEngineStatus], kept: &[LayerRecord]) -> Vec<LayerView> {
+    running
+        .iter()
+        .rev()
+        .map(|layer| {
+            let kept = kept.iter().find(|k| k.id == layer.layer);
+            let spec = kept.map(|k| k.spec.clone()).unwrap_or_default();
+            let (error, error_withheld) = error_of(layer.error.as_ref(), layer.reads_private);
+            LayerView {
+                run: RunView {
+                    effect: layer.effect_id.clone().unwrap_or(spec.effect),
+                    running: layer.running,
+                    params: spec.values,
+                    bindings: spec.bindings,
+                    error,
+                    error_withheld,
+                },
+                blend: spec.blend.unwrap_or_else(|| "screen".into()),
+                opacity: spec.opacity.unwrap_or(100),
+                opacity_follows: spec.follows.map(|f| f.source),
+                partial: spec.mask.is_some(),
+            }
+        })
+        .collect()
+}
+
 fn region_run(
     region: &RegionEngineStatus,
     device: DeviceRef,
@@ -342,6 +403,10 @@ fn region_run(
     RegionRunView {
         region: region.region.clone(),
         runs,
+        layers: layer_views(
+            &region.layers,
+            settings.stack_of(device, Some(&region.region)),
+        ),
     }
 }
 
@@ -361,6 +426,8 @@ pub(crate) struct DeviceStateView {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub runs: Option<RunView>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub layers: Vec<LayerView>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub region_runs: Vec<RegionRunView>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub interruption: Option<InterruptionView>,
@@ -377,6 +444,7 @@ pub(crate) fn state_view(devices: DevicesView) -> StateView {
             .map(|d| DeviceStateView {
                 device: d.device,
                 runs: d.runs,
+                layers: d.layers,
                 region_runs: d.region_runs,
                 interruption: d.interruption,
                 overlays: d.overlays,
@@ -1052,6 +1120,78 @@ mod tests {
         let rules = automations_view(&settings, &engine);
         assert_eq!(rules.rules[0].error, None);
         assert_eq!(rules.rules[0].applies_now, [KEYBOARD]);
+    }
+
+    /// A layer over the applied effect may hide it: an assistant is told of it,
+    /// the top one first, with how it is drawn.
+    #[test]
+    fn the_layers_over_an_effect_are_reported_top_first() {
+        let settings: Settings = serde_json::from_value(serde_json::json!({
+            "layers": [
+                { "vid": KEYBOARD.vid, "pid": KEYBOARD.pid, "stack": [
+                    { "id": "l1", "effect": "shipped:Ripples", "blend": "multiply",
+                      "values": { "speed": 12 } },
+                    { "id": "l2", "effect": "user:Typing", "opacity": 40,
+                      "mask": { "group": "wasd" },
+                      "follows": { "source": "sound:bass" } }
+                ] },
+                { "vid": KEYBOARD.vid, "pid": KEYBOARD.pid, "region": "logo", "stack": [
+                    { "id": "l1", "effect": "shipped:Breathing", "blend": "cover" }
+                ] }
+            ]
+        }))
+        .unwrap();
+        let layer = |id: &str, effect: &str, error: Option<&str>| LayerEngineStatus {
+            layer: id.into(),
+            running: error.is_none(),
+            effect_id: Some(effect.into()),
+            error: error.map(str::to_owned),
+            reads_private: error.is_some(),
+        };
+        let mut whole = running("user:Lighthouse", None, false);
+        whole.status.layers = vec![
+            layer("l1", "shipped:Ripples", None),
+            layer("l2", "user:Typing", Some("typed: secret")),
+        ];
+        let expected = serde_json::json!([
+            { "effect": "user:Typing", "running": false, "params": {}, "bindings": {},
+              "errorWithheld": true, "blend": "screen", "opacity": 40,
+              "opacityFollows": "sound:bass", "partial": true },
+            { "effect": "shipped:Ripples", "running": true, "params": { "speed": 12 },
+              "bindings": {}, "blend": "multiply", "opacity": 100, "partial": false }
+        ]);
+        let view = devices_view(&[device("Keyboard")], &[whole], &settings);
+        let json = serde_json::to_value(&view).unwrap();
+        assert_eq!(json["devices"][0]["runs"]["effect"], "user:Lighthouse");
+        assert_eq!(json["devices"][0]["layers"], expected);
+        let state = serde_json::to_value(state_view(view)).unwrap();
+        assert_eq!(state["devices"][0]["layers"], expected);
+
+        let split = DeviceEngineStatus {
+            device: KEYBOARD,
+            status: EngineStatus {
+                running: true,
+                regions: Some(vec![RegionEngineStatus {
+                    region: "logo".into(),
+                    running: true,
+                    effect_id: Some("shipped:Rain".into()),
+                    error: None,
+                    reads_private: false,
+                    layers: vec![layer("l1", "shipped:Breathing", None)],
+                }]),
+                ..EngineStatus::default()
+            },
+        };
+        let view = devices_view(&[device("Keyboard")], &[split], &settings);
+        let json = serde_json::to_value(&view).unwrap();
+        assert!(json["devices"][0].get("layers").is_none());
+        assert_eq!(
+            json["devices"][0]["regionRuns"][0]["layers"],
+            serde_json::json!([
+                { "effect": "shipped:Breathing", "running": true, "params": {}, "bindings": {},
+                  "blend": "cover", "opacity": 100, "partial": false }
+            ])
+        );
     }
 
     /// Which program a rule waits for is in no answer, whether the rule reads or

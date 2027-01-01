@@ -101,7 +101,7 @@ something, all those that write but `rename_preset`.
 
 | Tool | Input | What it gives |
 |---|---|---|
-| `list_devices` | | every device known, plugged in or not: whether it is controlled, open, split; what runs on it or on each region, with the settings kept for it and the rule interrupting it; whether frames reach it; and whether automations are paused |
+| `list_devices` | | every device known, plugged in or not: whether it is controlled, open, split; what runs on it or on each region, with the settings kept for it, your layers over it, the first on top, and the rule interrupting it; whether frames reach it; and whether automations are paused |
 | `get_layout` | `device?` | a device's lights — index, matrix row and column, key name, rectangle in key units, shape — its regions and outline; without `device`, the default layout effects are written against |
 | `list_effects` | `kind?`: `builtin` or `user` | each effect: id, state, error, description, settings, `apiVersion`, inputs, the lights it suits, what it requires, a sample of its colours |
 | `get_effect` | `id` | one effect and its TypeScript source |
@@ -165,7 +165,7 @@ same content, nothing is asked nor written. When nothing has that name,
 
 | Tool | Input | What it gives |
 |---|---|---|
-| `apply_effect` | `device`, `region?`, `effect`; `preset?`, or `params?` and `bindings?` | applies an effect to a device that is open, or to a region of a split one, as *Apply* does: remembered, and ending a rule that interrupts the device. Without settings, those kept for the effect there. Answers with the device as `list_devices` gives it |
+| `apply_effect` | `device`, `region?`, `effect`; `preset?`, or `params?` and `bindings?` | applies an effect to a device that is open, or to a region of a split one, as *Apply* does: remembered, under the layers there, and ending a rule that interrupts the device. Without settings, those kept for the effect there. Answers with the device as `list_devices` gives it |
 | `stop_effect` | `device`, `region?` | stops what is applied there, as *Stop* does; layers stay. Answers with the device |
 | `save_effect`, `save_preset` | with `replace` | replaces one of your effects, or a preset. What runs an effect goes on with the version it started |
 | `delete_effect` | `id` | deletes one of your effects, with its presets, its layers, saved or in use, and its settings: `{ "deleted": "user:Rain" }`. Rules that name it stay |
@@ -223,7 +223,7 @@ tool or a malformed request is a JSON-RPC error.
 | `candeo://effects/{source}/{name}` | an effect's source; `source` is `shipped` or `user`, the name percent-encoded | `text/x-typescript` |
 | `candeo://devices/{vid}-{pid}/layout` | a device's layout, as `get_layout` gives it, VID and PID in four hexadecimal digits: `1532-0292` | `application/json` |
 | `candeo://devices/default/layout` | the default layout | `application/json` |
-| `candeo://state` | what runs on each device and region, the rules interrupting them, the pause | `application/json` |
+| `candeo://state` | what runs on each device and region, your layers over it, the rules interrupting them, the pause | `application/json` |
 
 Every resource is listed, one per effect and per known device. Each is cached
 privately; the API's three for a day, since they change only with Candeo, the
