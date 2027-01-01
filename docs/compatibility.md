@@ -29,7 +29,8 @@ Not covered:
 
 - **Your settings are read.** A language, a theme, a log level or a device's
   state the older version does not know is at its default there. It comes back
-  with the newer version, unless you made that choice again meanwhile.
+  with the newer version, unless you made that choice again or reset your
+  settings meanwhile.
 - **Something newer may be refused or ignored**, one item at a time: an effect, a
   scene, a rule. The others are not affected.
 - **Changing an item in the older version** may drop what that version does not
@@ -48,6 +49,8 @@ it adds follows these rules:
   `settings.json`, `preferences`, a device, `mcp`, a layer, a preset. Not inside
   `signals`, `sound`, `definitions`, `activeEffects`, `effectParams`,
   `splitDevices` or what a brightness follows: an older version would erase it.
+  What a rule or a scene holds is kept as it is, except that a renamed or moved
+  effect is renamed there too.
 - **What decides when or whether a rule or a scene acts takes a form older
   versions refuse**, such as a new kind of trigger. As an extra field, they would
   ignore it and act anyway.

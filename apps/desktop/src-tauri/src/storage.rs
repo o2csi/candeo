@@ -659,7 +659,7 @@ pub struct Preferences {
 /// A choice from a list, such as a theme, as a newer version wrote it: a text
 /// this version does not know (#535). The choice is at its default while it
 /// runs, and [`Store::write_settings`] puts the text back at its key, until
-/// someone makes that choice again. Apart from the settings' own fields, so that
+/// someone makes that choice again or resets the settings. Apart from the settings' own fields, so that
 /// the window never receives it.
 type Kept = String;
 
@@ -6228,6 +6228,11 @@ mod tests {
             let shown = window.pointer(key);
             let default = key.ends_with("state").then(|| "detected".into());
             assert_eq!(shown, default.as_ref(), "{key}");
+            let text = serde_json::to_string(NEWER).unwrap();
+            assert!(
+                !window.to_string().contains(&text),
+                "{key}: the window got it"
+            );
             assert_eq!(on_disk(&path), newer, "reading rewrote it");
         }
     }
@@ -6261,12 +6266,18 @@ mod tests {
         for (key, newer, choose, expected) in unknown_choices() {
             let (tmp, store) = temp_store();
             let mut file = serde_json::json!({
-                "preferences": { "language": NEWER, "theme": NEWER, "logLevel": NEWER },
-                "devices": [{ "vid": VID, "pid": PID, "state": NEWER }]
+                "preferences": { "language": "aa", "theme": "bb", "logLevel": "cc" },
+                "devices": [
+                    { "vid": VID, "pid": PID, "state": "dd" },
+                    { "vid": VID, "pid": PID + 1, "state": "ee" }
+                ]
             });
             let path = written_by_another_version(&tmp, &file);
             assert!(newer.pointer(key).is_some());
             let mut settings = store.read_settings().unwrap();
+            // A brightness, or what it follows, is no state.
+            settings.set_brightness(VID, PID + 1, None, 128);
+            settings.set_dimming(VID, PID + 1, None, Some(following("sound:bass")));
             assert!(choose(&mut settings), "{key}: the file must be written");
             store.write_settings(&settings).unwrap();
 
@@ -6280,6 +6291,7 @@ mod tests {
             for (other, ..) in unknown_choices().iter().filter(|(k, ..)| *k != key) {
                 assert_eq!(written.pointer(other), file.pointer(other), "{key}");
             }
+            assert_eq!(written["devices"][1]["state"], "ee", "{key}");
             let mut again = store.read_settings().unwrap();
             assert_eq!(again, settings);
             if !key.ends_with("state") {
@@ -6295,16 +6307,21 @@ mod tests {
         let (tmp, store) = temp_store();
         for (key, mut file, _, _) in unknown_choices() {
             *file.pointer_mut(key).unwrap() = 5.into();
-            // Beside another one that would be tolerated.
-            file["preferences"]["fromLater"] = true.into();
+            // Beside another one that is tolerated.
+            let other = if key.ends_with("theme") {
+                "language"
+            } else {
+                "theme"
+            };
+            file["preferences"][other] = NEWER.into();
             let path = written_by_another_version(&tmp, &file);
             let refused = store.read_settings().unwrap_err();
             assert_eq!(refused.code, "settingsUnreadable", "{key}");
             assert_eq!(fs::read_to_string(&path).unwrap(), file.to_string());
         }
-        let both = serde_json::json!({ "preferences": { "theme": NEWER, "language": 5 } });
-        written_by_another_version(&tmp, &both);
-        assert!(store.read_settings().is_err(), "one text excuses nothing");
+        let root = serde_json::json!({ "logLevel": NEWER, "preferences": { "theme": NEWER } });
+        written_by_another_version(&tmp, &root);
+        assert!(store.read_settings().is_err(), "the old key stays strict");
         let tagged = serde_json::json!({ "preferences": { "language": { "system": null } } });
         written_by_another_version(&tmp, &tagged);
         assert!(store.read_settings().is_err(), "a language is a text");
@@ -6444,7 +6461,9 @@ mod tests {
         let settings = store.read_settings().unwrap();
         assert_eq!(settings.preferences.log_level, None);
         store.write_settings(&settings).unwrap();
-        assert_eq!(on_disk(&path)["preferences"]["logLevel"], NEWER);
+        let written = on_disk(&path);
+        assert_eq!(written["preferences"]["logLevel"], NEWER);
+        assert!(written.get("logLevel").is_none(), "{written}");
 
         // `null` is no choice: the legacy key counts.
         let path = written_by_another_version(

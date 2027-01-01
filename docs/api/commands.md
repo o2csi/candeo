@@ -826,7 +826,8 @@ a rule draws over all of it. Neither command writes anything.
 
 A `language`, `theme`, `logLevel` or device `state` that a newer version wrote
 with a text this one does not know arrives here as absent, `detected` for a
-state. The file keeps the text until that choice is made again.
+state. The file keeps the text until that choice is made again, or the
+file replaced as a whole by `reset_settings` or `set_settings`.
 
 `splitDevices` has an entry while a model is split, keyed by VID and PID as
 `activeEffects` is; `{ vid, pid }` alone is a split device whose regions run
