@@ -3,7 +3,7 @@
 //! Seven languages, English as the reference. Log messages and the copied
 //! diagnostic are not concerned: they serve bug reports (`AGENTS.md`).
 
-use serde::{Deserialize, Serialize};
+use serde::{de::Error as _, Deserialize, Deserializer, Serialize};
 use tauri::AppHandle;
 
 use crate::CmdResult;
@@ -31,6 +31,13 @@ impl LanguageSetting {
             Self::System => system,
             Self::Chosen(language) => language,
         }
+    }
+
+    /// The setting as `settings.json` holds it: a text, and nothing else that
+    /// serde would read as this type.
+    pub fn from_file<'de, D: Deserializer<'de>>(value: D) -> Result<Self, D::Error> {
+        let said = String::deserialize(value)?;
+        serde_json::from_value(said.into()).map_err(D::Error::custom)
     }
 }
 

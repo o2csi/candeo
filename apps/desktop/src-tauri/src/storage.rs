@@ -618,7 +618,10 @@ pub struct Preferences {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub log_level: Option<LogLevel>,
     /// Interface language. `system`, the default, is not written.
-    #[serde(skip_serializing_if = "LanguageSetting::is_system")]
+    #[serde(
+        skip_serializing_if = "LanguageSetting::is_system",
+        deserialize_with = "LanguageSetting::from_file"
+    )]
     pub language: LanguageSetting,
     /// A device that opens starts its applied effect again. On by default, and
     /// written only when turned off. See [`crate::runtime::resume_applied`].
@@ -6297,11 +6300,14 @@ mod tests {
             let path = written_by_another_version(&tmp, &file);
             let refused = store.read_settings().unwrap_err();
             assert_eq!(refused.code, "settingsUnreadable", "{key}");
-            assert_eq!(on_disk(&path), file, "{key}");
+            assert_eq!(fs::read_to_string(&path).unwrap(), file.to_string());
         }
         let both = serde_json::json!({ "preferences": { "theme": NEWER, "language": 5 } });
         written_by_another_version(&tmp, &both);
         assert!(store.read_settings().is_err(), "one text excuses nothing");
+        let tagged = serde_json::json!({ "preferences": { "language": { "system": null } } });
+        written_by_another_version(&tmp, &tagged);
+        assert!(store.read_settings().is_err(), "a language is a text");
 
         let stateless = serde_json::json!({ "devices": [{ "vid": VID, "pid": PID }] });
         written_by_another_version(&tmp, &stateless);
