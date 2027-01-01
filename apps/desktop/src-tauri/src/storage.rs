@@ -6225,6 +6225,7 @@ mod tests {
             assert_eq!(settings.device_state(VID, PID, None), DeviceState::Detected);
 
             let window = serde_json::to_value(&settings).unwrap();
+            assert!(window["preferences"].is_object(), "{key}");
             let shown = window.pointer(key);
             let default = key.ends_with("state").then(|| "detected".into());
             assert_eq!(shown, default.as_ref(), "{key}");
@@ -6249,6 +6250,7 @@ mod tests {
             store.write_settings(&settings).unwrap();
 
             let written = on_disk(&path);
+            assert_eq!(settings.devices.last().unwrap().state, DeviceState::Adopted);
             assert_eq!(written.pointer(key), Some(&NEWER.into()), "{key}");
             let text = serde_json::to_string(NEWER).unwrap();
             let raw = fs::read_to_string(&path).unwrap();
@@ -6257,6 +6259,25 @@ mod tests {
             let expected = if key.ends_with("state") { 2 } else { 1 };
             assert_eq!(raw.matches(&name).count(), expected, "{key}: {raw}");
         }
+    }
+
+    /// An unknown state is a decision of its own: its entry outlives the
+    /// brightness, and what it follows, put back to their defaults.
+    #[test]
+    fn an_unknown_state_outlives_the_brightness() {
+        let (tmp, store) = temp_store();
+        let newer = serde_json::json!({ "devices": [{ "vid": VID, "pid": PID, "state": NEWER }] });
+        let path = written_by_another_version(&tmp, &newer);
+        let mut settings = store.read_settings().unwrap();
+        settings.set_brightness(VID, PID, None, 128);
+        settings.set_brightness(VID, PID, None, DEFAULT_BRIGHTNESS);
+        store.write_settings(&settings).unwrap();
+        assert_eq!(on_disk(&path)["devices"], newer["devices"]);
+
+        settings.set_dimming(VID, PID, None, Some(following("sound:bass")));
+        settings.set_dimming(VID, PID, None, None);
+        store.write_settings(&settings).unwrap();
+        assert_eq!(on_disk(&path)["devices"], newer["devices"]);
     }
 
     /// Made again, the choice replaces the text, the default in effect included;
@@ -6326,9 +6347,16 @@ mod tests {
         written_by_another_version(&tmp, &tagged);
         assert!(store.read_settings().is_err(), "a language is a text");
 
-        let stateless = serde_json::json!({ "devices": [{ "vid": VID, "pid": PID }] });
-        written_by_another_version(&tmp, &stateless);
-        assert!(store.read_settings().is_err(), "a device says its state");
+        let device = serde_json::json!([{ "vid": VID, "pid": PID }]);
+        for stateless in [
+            serde_json::json!({ "devices": device }),
+            serde_json::json!({ "devices": device, "preferences": { "theme": NEWER } }),
+        ] {
+            let path = written_by_another_version(&tmp, &stateless);
+            let refused = store.read_settings().unwrap_err();
+            assert_eq!(refused.code, "settingsUnreadable");
+            assert_eq!(on_disk(&path), stateless, "a device says its state");
+        }
 
         let null = serde_json::json!({ "preferences": { "logLevel": null, "theme": NEWER } });
         written_by_another_version(&tmp, &null);
