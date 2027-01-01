@@ -219,6 +219,8 @@ pnpm tauri dev
   checks CI runs.
 - [`docs/design/`](docs/design/): decisions, written before the code.
 - [`docs/protocol/`](docs/protocol/): the device protocols.
+- [`docs/compatibility.md`](docs/compatibility.md): what keeps working from one
+  version to the next, from 1.0 on.
 - [How Candeo is built](https://o2csi.github.io/candeo/sdk.html#how-candeo-is-built),
   including the legal basis for surveying protocols.
 

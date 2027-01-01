@@ -342,6 +342,10 @@ pub struct DeviceRecord {
     /// slider's brightness, as before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dimming: Option<Dimming>,
+    /// A state this version does not know: see [`Kept`]. `state` is then
+    /// `detected`, so the device is not controlled.
+    #[serde(skip)]
+    kept_state: Option<Kept>,
     /// What this version does not know, written back unchanged: see
     /// [`Settings::unknown`].
     #[serde(flatten)]
@@ -359,6 +363,7 @@ impl DeviceRecord {
         self.state == DeviceState::Detected
             && self.brightness.is_none()
             && self.dimming.is_none()
+            && self.kept_state.is_none()
             && self.unknown.is_empty()
     }
 
@@ -641,10 +646,48 @@ pub struct Preferences {
     /// middle of it. Off by default, and written only when on.
     #[serde(skip_serializing_if = "is_false")]
     pub automations_paused: bool,
+    /// The choices a newer version wrote with a text this one does not know, by
+    /// key: see [`Kept`]. Each is at its default here.
+    #[serde(skip)]
+    kept: BTreeMap<&'static str, Kept>,
     /// What this version does not know, written back unchanged: see
     /// [`Settings::unknown`].
     #[serde(flatten)]
     pub unknown: serde_json::Map<String, serde_json::Value>,
+}
+
+/// A choice from a list, such as a theme, as a newer version wrote it: a text
+/// this version does not know (#535). The choice is at its default while it
+/// runs, and [`Store::write_settings`] puts the text back at its key, until
+/// someone makes that choice again or resets the settings. Apart from the settings' own fields, so that
+/// the window never receives it.
+type Kept = String;
+
+/// The text of a choice from the list `T`, when `T` does not have it.
+fn unknown_text<T: serde::de::DeserializeOwned>(value: &serde_json::Value) -> Option<Kept> {
+    let text = value.as_str()?;
+    T::deserialize(value).is_err().then(|| text.to_owned())
+}
+
+impl Preferences {
+    /// Sets the theme. Returns true if the file must be written: a kept text is
+    /// replaced even by the default already in effect.
+    pub fn set_theme(&mut self, theme: Theme) -> bool {
+        let kept = self.kept.remove("theme").is_some();
+        std::mem::replace(&mut self.theme, theme) != theme || kept
+    }
+
+    /// As [`Self::set_theme`], for the language.
+    pub fn set_language(&mut self, language: LanguageSetting) -> bool {
+        let kept = self.kept.remove("language").is_some();
+        std::mem::replace(&mut self.language, language) != language || kept
+    }
+
+    /// As [`Self::set_theme`], for the log level.
+    pub fn set_log_level(&mut self, level: LogLevel) -> bool {
+        let kept = self.kept.remove("logLevel").is_some();
+        self.log_level.replace(level) != Some(level) || kept
+    }
 }
 
 impl Default for Preferences {
@@ -657,6 +700,7 @@ impl Default for Preferences {
             theme: Theme::default(),
             check_for_updates: true,
             automations_paused: false,
+            kept: BTreeMap::new(),
             unknown: serde_json::Map::new(),
         }
     }
@@ -814,6 +858,11 @@ pub struct Settings {
     /// Store's at logon, a development one beside it. From this version on, a
     /// build changes only what it understands; the same goes for
     /// [`Preferences`] and [`DeviceRecord`], where new settings land most.
+    ///
+    /// ⚠️ `signals`, `sound`, `definitions`, `activeEffects`, `effectParams`,
+    /// `splitDevices` and a [`Dimming`] keep nothing unknown: add no field to
+    /// them, an older 1.x would erase it. New data goes beside them, where it is
+    /// kept (`docs/compatibility.md`).
     #[serde(flatten)]
     pub unknown: serde_json::Map<String, serde_json::Value>,
 }
@@ -918,12 +967,86 @@ impl Settings {
         crate::automations::resolver::parse(&self.rules)
     }
 
+    /// The settings a file holds. A choice written with a text this version does
+    /// not know is set apart instead of refusing the file: see [`Kept`]. A file
+    /// without one is read exactly as its fields say.
+    fn from_file(raw: &str) -> serde_json::Result<Self> {
+        let refused = match serde_json::from_str(raw) {
+            Ok(settings) => return Ok(settings),
+            Err(e) => e,
+        };
+        let Ok(mut file) = serde_json::from_str::<serde_json::Value>(raw) else {
+            return Err(refused);
+        };
+
+        let mut kept = BTreeMap::new();
+        if let Some(preferences) = file
+            .get_mut("preferences")
+            .and_then(serde_json::Value::as_object_mut)
+        {
+            for (key, unknown) in [
+                ("language", unknown_text::<LanguageSetting> as fn(&_) -> _),
+                ("logLevel", unknown_text::<LogLevel>),
+                ("theme", unknown_text::<Theme>),
+            ] {
+                if let Some(text) = preferences.get(key).and_then(unknown) {
+                    preferences.shift_remove(key);
+                    kept.insert(key, text);
+                }
+            }
+        }
+        let mut kept_states = Vec::new();
+        if let Some(devices) = file
+            .get_mut("devices")
+            .and_then(serde_json::Value::as_array_mut)
+        {
+            for (i, device) in devices.iter_mut().enumerate() {
+                let Some(state) = device.get_mut("state") else {
+                    continue;
+                };
+                if let Some(text) = unknown_text::<DeviceState>(state) {
+                    *state = serde_json::to_value(DeviceState::default())?;
+                    kept_states.push((i, text));
+                }
+            }
+        }
+        if kept.is_empty() && kept_states.is_empty() {
+            return Err(refused);
+        }
+
+        let mut settings: Self = serde_json::from_value(file)?;
+        settings.preferences.kept = kept;
+        for (i, text) in kept_states {
+            settings.devices[i].kept_state = Some(text);
+        }
+        Ok(settings)
+    }
+
+    /// The text of the file, each kept choice back at its key: see [`Kept`].
+    fn to_file(&self) -> serde_json::Result<String> {
+        if self.preferences.kept.is_empty() && self.devices.iter().all(|d| d.kept_state.is_none()) {
+            return serde_json::to_string_pretty(self);
+        }
+        let mut file = serde_json::to_value(self)?;
+        for (key, text) in &self.preferences.kept {
+            file["preferences"][*key] = text.clone().into();
+        }
+        for (i, device) in self.devices.iter().enumerate() {
+            if let Some(text) = &device.kept_state {
+                file["devices"][i]["state"] = text.clone().into();
+            }
+        }
+        serde_json::to_string_pretty(&file)
+    }
+
     /// Moves into [`Preferences`] what an earlier file carried at the root.
     ///
     /// What is already in place wins: a file written by this version is right
     /// against a legacy key a text editor may have left in it.
     fn absorb_legacy(&mut self) {
-        if let Some(legacy_level) = self.legacy_log_level.take() {
+        // A level this version does not know is in place too.
+        let chosen = self.preferences.kept.contains_key("logLevel");
+        if let Some(legacy_level) = self.legacy_log_level.take().filter(|_| !chosen) {
             self.preferences.log_level.get_or_insert(legacy_level);
         }
         // A serial an earlier version wrote becomes its fingerprint, and the
@@ -974,6 +1097,7 @@ impl Settings {
             Some(i) => {
                 let record = &mut self.devices[i];
                 record.state = state;
+                record.kept_state = None;
                 record.learn(serial);
             }
             None => self.devices.push(DeviceRecord {
@@ -984,6 +1108,7 @@ impl Settings {
                 state,
                 brightness: None,
                 dimming: None,
+                kept_state: None,
                 unknown: serde_json::Map::new(),
             }),
         }
@@ -1020,6 +1145,7 @@ impl Settings {
                     state: DeviceState::default(),
                     brightness: None,
                     dimming: Some(dimming),
+                    kept_state: None,
                     unknown: serde_json::Map::new(),
                 });
             }
@@ -1113,6 +1239,7 @@ impl Settings {
                     state: DeviceState::default(),
                     brightness: Some(level),
                     dimming: None,
+                    kept_state: None,
                     unknown: serde_json::Map::new(),
                 });
             }
@@ -2967,7 +3094,7 @@ impl Store {
                 )))
             }
         };
-        let mut settings: Settings = serde_json::from_str(&raw).map_err(|e| {
+        let mut settings = Settings::from_file(&raw).map_err(|e| {
             Failure::new("settingsUnreadable")
                 .with("path", crate::paths::shown(&self.settings_file))
                 .with("detail", e)
@@ -3005,7 +3132,8 @@ impl Store {
         };
         create_dir(parent)?;
 
-        let json = serde_json::to_string_pretty(settings)
+        let json = settings
+            .to_file()
             .map_err(|e| Failure::unexpected(format!("settings not serialisable: {e}")))?;
         let tmp = self.settings_file.with_extension("json.tmp");
         write(&tmp, &json)?;
@@ -3801,10 +3929,9 @@ pub fn set_check_for_updates(app: AppHandle, on: bool) -> CmdResult<()> {
 pub fn set_theme(app: AppHandle, theme: Theme) -> CmdResult<()> {
     let store = store(&app)?;
     let mut settings = store.read_settings()?;
-    if settings.preferences.theme == theme {
+    if !settings.preferences.set_theme(theme) {
         return Ok(());
     }
-    settings.preferences.theme = theme;
     store.write_settings(&settings)
 }
 
@@ -5581,6 +5708,7 @@ mod tests {
                 theme: Theme::Light,
                 check_for_updates: false,
                 automations_paused: true,
+                kept: BTreeMap::new(),
                 unknown: serde_json::Map::new(),
             },
             devices: vec![DeviceRecord {
@@ -5591,6 +5719,7 @@ mod tests {
                 state: DeviceState::Adopted,
                 brightness: Some(128),
                 dimming: None,
+                kept_state: None,
                 unknown: serde_json::Map::new(),
             }],
             definitions: vec![DefinitionChoice {
@@ -6022,40 +6151,273 @@ mod tests {
         }
     }
 
-    /// A language a newer version wrote is the system's here, not a file that
-    /// cannot be read, and the next write leaves it out. A value of another kind
-    /// is no language of any version: the file is still refused.
-    #[test]
-    fn a_language_unknown_to_this_version_reads_as_the_system_s() {
-        let (tmp, store) = temp_store();
+    /// A text no version knows. Quotes, backslashes and an accent: it comes back
+    /// as it was.
+    const NEWER: &str = r#"é "new" \\ one"#;
+
+    type Choose = fn(&mut Settings) -> bool;
+
+    /// The four choices from a list: the key, a file holding [`NEWER`] there and
+    /// nothing else, how to make the choice again, with the default in effect
+    /// when the file leaves it out, and what the file then holds.
+    fn unknown_choices() -> [(
+        &'static str,
+        serde_json::Value,
+        Choose,
+        Option<&'static str>,
+    ); 4] {
+        let preference = |key: &str| serde_json::json!({ "preferences": { key: NEWER } });
+        [
+            (
+                "/preferences/language",
+                preference("language"),
+                |s| s.preferences.set_language(LanguageSetting::System),
+                None,
+            ),
+            (
+                "/preferences/theme",
+                preference("theme"),
+                |s| s.preferences.set_theme(Theme::System),
+                None,
+            ),
+            (
+                "/preferences/logLevel",
+                preference("logLevel"),
+                |s| s.preferences.set_log_level(LogLevel::Info),
+                Some("info"),
+            ),
+            (
+                "/devices/0/state",
+                serde_json::json!({ "devices": [{ "vid": VID, "pid": PID, "state": NEWER }] }),
+                |s| {
+                    s.set_device_state(VID, PID, None, DeviceState::Ignored);
+                    true
+                },
+                Some("ignored"),
+            ),
+        ]
+    }
+
+    /// Writes `file` as `settings.json`, and gives its path.
+    fn written_by_another_version(tmp: &tempfile::TempDir, file: &serde_json::Value) -> PathBuf {
         let config = tmp.path().join("config");
         fs::create_dir_all(&config).unwrap();
-        let file = config.join("settings.json");
-        let newer = r#"{"preferences":{"language":"xx","logFilesKept":3,"later":true}}"#;
-        fs::write(&file, newer).unwrap();
+        let path = config.join("settings.json");
+        fs::write(&path, file.to_string()).unwrap();
+        path
+    }
 
-        let settings = store.read_settings().unwrap();
-        assert_eq!(settings.preferences.language, LanguageSetting::System);
-        assert_eq!(settings.preferences.log_files_kept, 3);
-        assert_eq!(
-            fs::read_to_string(&file).unwrap(),
-            newer,
-            "reading rewrote it"
-        );
+    fn on_disk(path: &Path) -> serde_json::Value {
+        serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap()
+    }
 
+    /// The default is in effect, for the window too: `get_settings` sends what
+    /// `read_settings` returns. Reading leaves the file alone.
+    #[test]
+    fn a_choice_unknown_to_this_version_reads_as_its_default() {
+        for (key, newer, _, _) in unknown_choices() {
+            let (tmp, store) = temp_store();
+            let path = written_by_another_version(&tmp, &newer);
+            let settings = store.read_settings().unwrap();
+            assert_eq!(settings.preferences.language, LanguageSetting::System);
+            assert_eq!(settings.preferences.theme, Theme::System);
+            assert_eq!(settings.preferences.log_level, None);
+            assert_eq!(settings.device_state(VID, PID, None), DeviceState::Detected);
+
+            let window = serde_json::to_value(&settings).unwrap();
+            assert!(window["preferences"].is_object(), "{key}");
+            let shown = window.pointer(key);
+            let default = key.ends_with("state").then(|| "detected".into());
+            assert_eq!(shown, default.as_ref(), "{key}");
+            let text = serde_json::to_string(NEWER).unwrap();
+            assert!(
+                !window.to_string().contains(&text),
+                "{key}: the window got it"
+            );
+            assert_eq!(on_disk(&path), newer, "reading rewrote it");
+        }
+    }
+
+    /// Controlling another device rewrites the file and drops the entries that
+    /// keep no decision: a text this version does not know is one.
+    #[test]
+    fn a_choice_unknown_to_this_version_stays_in_the_file() {
+        for (key, newer, _, _) in unknown_choices() {
+            let (tmp, store) = temp_store();
+            let path = written_by_another_version(&tmp, &newer);
+            let mut settings = store.read_settings().unwrap();
+            settings.set_device_state(VID, PID + 1, None, DeviceState::Adopted);
+            store.write_settings(&settings).unwrap();
+
+            let written = on_disk(&path);
+            assert_eq!(settings.devices.last().unwrap().state, DeviceState::Adopted);
+            assert_eq!(written.pointer(key), Some(&NEWER.into()), "{key}");
+            let text = serde_json::to_string(NEWER).unwrap();
+            let raw = fs::read_to_string(&path).unwrap();
+            assert_eq!(raw.matches(&text).count(), 1, "{key}: {raw}");
+            let name = format!("\"{}\":", key.rsplit('/').next().unwrap());
+            let expected = if key.ends_with("state") { 2 } else { 1 };
+            assert_eq!(raw.matches(&name).count(), expected, "{key}: {raw}");
+        }
+    }
+
+    /// An unknown state is a decision of its own: its entry outlives the
+    /// brightness, and what it follows, put back to their defaults.
+    #[test]
+    fn an_unknown_state_outlives_the_brightness() {
+        let (tmp, store) = temp_store();
+        let newer = serde_json::json!({ "devices": [{ "vid": VID, "pid": PID, "state": NEWER }] });
+        let path = written_by_another_version(&tmp, &newer);
+        let mut settings = store.read_settings().unwrap();
+        settings.set_brightness(VID, PID, None, 128);
+        settings.set_brightness(VID, PID, None, DEFAULT_BRIGHTNESS);
         store.write_settings(&settings).unwrap();
-        let written: serde_json::Value =
-            serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
-        assert_eq!(
-            written["preferences"],
-            serde_json::json!({ "logFilesKept": 3, "later": true })
-        );
+        assert_eq!(on_disk(&path)["devices"], newer["devices"]);
 
-        fs::write(&file, r#"{"preferences":{"language":5}}"#).unwrap();
-        assert_eq!(
-            store.read_settings().unwrap_err().code,
-            "settingsUnreadable"
+        settings.set_dimming(VID, PID, None, Some(following("sound:bass")));
+        settings.set_dimming(VID, PID, None, None);
+        store.write_settings(&settings).unwrap();
+        assert_eq!(on_disk(&path)["devices"], newer["devices"]);
+    }
+
+    /// Made again, the choice replaces the text, the default in effect included;
+    /// the other texts stay.
+    #[test]
+    fn making_a_choice_again_replaces_the_unknown_text() {
+        for (key, newer, choose, expected) in unknown_choices() {
+            let (tmp, store) = temp_store();
+            let mut file = serde_json::json!({
+                "preferences": { "language": "aa", "theme": "bb", "logLevel": "cc" },
+                "devices": [
+                    { "vid": VID, "pid": PID, "state": "dd" },
+                    { "vid": VID, "pid": PID + 1, "state": "ee" }
+                ]
+            });
+            let path = written_by_another_version(&tmp, &file);
+            assert!(newer.pointer(key).is_some());
+            let mut settings = store.read_settings().unwrap();
+            // A brightness, or what it follows, is no state.
+            settings.set_brightness(VID, PID + 1, None, 128);
+            settings.set_dimming(VID, PID + 1, None, Some(following("sound:bass")));
+            assert!(choose(&mut settings), "{key}: the file must be written");
+            store.write_settings(&settings).unwrap();
+
+            let written = on_disk(&path);
+            assert_eq!(
+                written.pointer(key),
+                expected.map(Into::into).as_ref(),
+                "{key}"
+            );
+            *file.pointer_mut(key).unwrap() = serde_json::Value::Null;
+            for (other, ..) in unknown_choices().iter().filter(|(k, ..)| *k != key) {
+                assert_eq!(written.pointer(other), file.pointer(other), "{key}");
+            }
+            assert_eq!(written["devices"][1]["state"], "ee", "{key}");
+            let mut again = store.read_settings().unwrap();
+            assert_eq!(again, settings);
+            if !key.ends_with("state") {
+                assert!(!choose(&mut again), "{key}: nothing left to write");
+            }
+        }
+    }
+
+    /// Only a text is a choice of another version. Anything else there refuses
+    /// the file, left as it is; a level may be absent or `null`, a state not.
+    #[test]
+    fn a_choice_that_is_no_text_refuses_the_file() {
+        let (tmp, store) = temp_store();
+        for (key, mut file, _, _) in unknown_choices() {
+            *file.pointer_mut(key).unwrap() = 5.into();
+            // Beside another one that is tolerated.
+            let other = if key.ends_with("theme") {
+                "language"
+            } else {
+                "theme"
+            };
+            file["preferences"][other] = NEWER.into();
+            let path = written_by_another_version(&tmp, &file);
+            let refused = store.read_settings().unwrap_err();
+            assert_eq!(refused.code, "settingsUnreadable", "{key}");
+            assert_eq!(fs::read_to_string(&path).unwrap(), file.to_string());
+        }
+        let root = serde_json::json!({ "logLevel": NEWER, "preferences": { "theme": NEWER } });
+        written_by_another_version(&tmp, &root);
+        assert!(store.read_settings().is_err(), "the old key stays strict");
+        let tagged = serde_json::json!({ "preferences": { "language": { "system": null } } });
+        written_by_another_version(&tmp, &tagged);
+        assert!(store.read_settings().is_err(), "a language is a text");
+
+        let device = serde_json::json!([{ "vid": VID, "pid": PID }]);
+        for stateless in [
+            serde_json::json!({ "devices": device }),
+            serde_json::json!({ "devices": device, "preferences": { "theme": NEWER } }),
+        ] {
+            let path = written_by_another_version(&tmp, &stateless);
+            let refused = store.read_settings().unwrap_err();
+            assert_eq!(refused.code, "settingsUnreadable");
+            assert_eq!(on_disk(&path), stateless, "a device says its state");
+        }
+
+        let null = serde_json::json!({ "preferences": { "logLevel": null, "theme": NEWER } });
+        written_by_another_version(&tmp, &null);
+        assert_eq!(store.read_settings().unwrap().preferences.log_level, None);
+    }
+
+    /// An unknown state stays with its device when the serial an earlier version
+    /// wrote becomes a fingerprint.
+    #[test]
+    fn an_unknown_state_follows_its_device() {
+        let (tmp, store) = temp_store();
+        let path = written_by_another_version(
+            &tmp,
+            &serde_json::json!({ "devices": [
+                { "vid": VID, "pid": PID, "state": "adopted" },
+                { "vid": VID, "pid": PID, "serial": "XY01", "state": NEWER }
+            ]}),
         );
+        let settings = store.read_settings().unwrap();
+        store.write_settings(&settings).unwrap();
+        let written = on_disk(&path);
+        assert_eq!(written["devices"][0]["state"], "adopted");
+        assert_eq!(written["devices"][1]["state"], NEWER);
+        assert_eq!(
+            written["devices"][1]["fingerprint"],
+            crate::journal::fingerprint("XY01")
+        );
+    }
+
+    /// What a version before this change reads: the same keys and values, a
+    /// device's state always there.
+    #[test]
+    fn settings_without_anything_unknown_are_written_as_before() {
+        let (tmp, store) = temp_store();
+        let mut settings = Settings::default();
+        settings.set_brightness(VID, PID, None, 128);
+        store.write_settings(&settings).unwrap();
+        let path = tmp.path().join("config").join("settings.json");
+        let empty = serde_json::json!({
+            "version": 3,
+            "preferences": {},
+            "devices": [{ "vid": 5426, "pid": 658, "state": "detected", "brightness": 128 }],
+            "activeEffects": [],
+            "effectParams": [],
+            "shippedEffects": {},
+            "rules": []
+        });
+        assert_eq!(on_disk(&path), empty);
+
+        settings
+            .preferences
+            .set_language(LanguageSetting::Chosen(Language::Fr));
+        settings.preferences.set_theme(Theme::Dark);
+        settings.preferences.set_log_level(LogLevel::Debug);
+        settings.sound.gain = 1.1;
+        store.write_settings(&settings).unwrap();
+        let mut chosen = empty;
+        chosen["preferences"] =
+            serde_json::json!({ "logLevel": "debug", "language": "fr", "theme": "dark" });
+        chosen["sound"] = serde_json::json!({ "gain": 1.1, "sensitivity": 0.5 });
+        assert_eq!(on_disk(&path), chosen);
     }
 
     /// On by default, so a file written before the setting existed resumes; only
@@ -6118,6 +6480,29 @@ mod tests {
             store.read_settings().unwrap().preferences.log_level,
             Some(LogLevel::Error)
         );
+
+        // A level of a newer version is in place too.
+        let path = written_by_another_version(
+            &tmp,
+            &serde_json::json!({ "logLevel": "debug", "preferences": { "logLevel": NEWER } }),
+        );
+        let settings = store.read_settings().unwrap();
+        assert_eq!(settings.preferences.log_level, None);
+        store.write_settings(&settings).unwrap();
+        let written = on_disk(&path);
+        assert_eq!(written["preferences"]["logLevel"], NEWER);
+        assert!(written.get("logLevel").is_none(), "{written}");
+
+        // `null` is no choice: the legacy key counts.
+        let path = written_by_another_version(
+            &tmp,
+            &serde_json::json!({ "logLevel": "debug", "preferences": { "logLevel": null } }),
+        );
+        let settings = store.read_settings().unwrap();
+        assert_eq!(settings.preferences.log_level, Some(LogLevel::Debug));
+        store.write_settings(&settings).unwrap();
+        let raw = fs::read_to_string(&path).unwrap();
+        assert_eq!(raw.matches(r#""logLevel""#).count(), 1, "{raw}");
     }
 
     #[test]
@@ -7177,6 +7562,7 @@ mod tests {
             theme: Theme::Dark,
             check_for_updates: false,
             automations_paused: true,
+            kept: BTreeMap::new(),
             unknown: serde_json::Map::new(),
         };
         mirror("Preferences", &preferences);
@@ -7276,6 +7662,7 @@ mod tests {
                 state: DeviceState::Adopted,
                 brightness: Some(DEFAULT_BRIGHTNESS),
                 dimming: Some(following("sound:bass")),
+                kept_state: None,
                 unknown: serde_json::Map::new(),
             },
         );

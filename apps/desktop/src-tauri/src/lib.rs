@@ -2636,6 +2636,53 @@ mod tests {
         opened.iter().map(|(_, name)| *name).collect()
     }
 
+    /// A state a newer version wrote opens nothing, even where the model alone
+    /// is controlled: that unit's own entry decides, as *detected*.
+    #[test]
+    fn a_unit_of_unknown_state_is_not_opened() {
+        let folder = tempfile::tempdir().unwrap();
+        let at = |name: &str| folder.path().join(name);
+        let store = storage::Store::new(&at("data"), &at("effects"), &at("config"), &at("cache"));
+        std::fs::create_dir_all(at("config")).unwrap();
+        let serial = plugged_with_serial(&FIRST).flatten().unwrap();
+        let file = serde_json::json!({ "devices": [
+            { "vid": FIRST.vid, "pid": FIRST.pid, "state": "adopted" },
+            { "vid": FIRST.vid, "pid": FIRST.pid, "state": "fromLater",
+              "fingerprint": journal::fingerprint(&serial) },
+            { "vid": SECOND.vid, "pid": SECOND.pid, "state": "adopted" }
+        ]});
+        std::fs::write(at("config").join("settings.json"), file.to_string()).unwrap();
+
+        let mut attempts = Vec::new();
+        let (opened, _) = open_adopted(
+            &[&FIRST, &SECOND],
+            &store.read_settings().unwrap(),
+            plugged_with_serial,
+            |l, _| {
+                attempts.push(l.pid);
+                Ok(l.name)
+            },
+        );
+        assert_eq!(attempts, vec![SECOND.pid]);
+        assert_eq!(newly_opened(&opened), vec!["Second"]);
+
+        // Its serial number read only once it is open: let go before any write.
+        let late = serde_json::json!({ "devices": [
+            { "vid": FIRST.vid, "pid": FIRST.pid, "state": "adopted" },
+            { "vid": FIRST.vid, "pid": FIRST.pid, "state": "fromLater",
+              "fingerprint": journal::fingerprint("XY01") }
+        ]});
+        std::fs::write(at("config").join("settings.json"), late.to_string()).unwrap();
+        let (opened, outcomes) = open_adopted(
+            &[&FIRST],
+            &store.read_settings().unwrap(),
+            plugged_without_serial,
+            unit(Some("XY01")),
+        );
+        assert!(newly_opened(&opened).is_empty());
+        assert_eq!(outcomes[0].error.as_ref().unwrap().code, "wrongUnit");
+    }
+
     /// **The heart of adoption.** The first device refuses to open; the second
     /// must open anyway, and the failure message must stay attached to the one
     /// that failed.
