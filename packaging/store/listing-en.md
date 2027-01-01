@@ -28,7 +28,7 @@ HIGHLIGHTS
 • Signals from your other tools: a build script or Home Assistant tells Candeo what happened. A rule switches the lighting while it holds, or any setting of the effect running follows the value sent — a colour, a speed. Off until you turn it on.
 • Your AI assistant, invited in: Claude, Codex, GitHub Copilot, Cursor or VS Code write an effect with you through MCP: describe it, they try it on a drawing of your keyboard, correct it, add it to your effects and light your keyboard with it once you agree — on this computer only, only once you turn it on.
 • Always on, never in the way: effects keep running with the window closed, from the notification area.
-• Private by design: no account, nothing collected. Candeo only asks GitHub, once a day and without identifying you, whether a new version is out, and you can turn that off.
+• Private by design: no account, nothing collected. Candeo only asks GitHub whether a new version is out, without identifying you, and you can turn that off.
 • Easy to start with: a short guide lights your keyboard with you, one step at a time, then a tour shows what each tab does.
 • Starts with Windows if you want it to. Light and dark themes. In seven languages: English, French, Spanish, German, Brazilian Portuguese, simplified Chinese and Japanese.
 

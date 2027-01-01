@@ -33,8 +33,8 @@ quitting it. This is deliberate: an effect keeps running with the window closed.
 "Quit Candeo" in the notification area menu is the way out.
 
 Nothing is collected. The one network request this package makes by itself asks
-api.github.com, at launch and then once a day, whether a newer version is
-published, with no identifier; Settings > Check for new versions turns it off.
+api.github.com, at launch and then once a day (an hour later after a failure),
+whether a newer version is published, with no identifier; Settings > Check for new versions turns it off.
 A newer version is only announced, with a button that opens the Store's page:
 nothing is downloaded or installed outside the Store.
 

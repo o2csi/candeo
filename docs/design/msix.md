@@ -97,6 +97,9 @@ What follows for the application:
   but counts a release only once it holds the package the Store signed, which
   joins it when the Store serves it: a release precedes the Store by hours or
   days. `msix::packaged()` tells which case it is (#541).
+- **Notifications go through the package's identity** (`notice.rs`, #541): the
+  plugin names the bundle's identifier, which an installer's shortcut makes
+  known to Windows and a package does not.
 
 ## 3. Building and testing
 

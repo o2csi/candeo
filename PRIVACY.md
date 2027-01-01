@@ -15,6 +15,7 @@ Everything the application writes stays on the computer it runs on:
 | Settings, including which keyboards you chose to control and the signals token | `settings.json`, in the application's configuration folder |
 | The effects you write, duplicate or drop in | `Documents\candeo\effects`, yours to open, move or delete |
 | The effects the application ships, and their compiled form | the application's data and cache folders |
+| The newer versions you were already told of | `versions-told.txt`, in the application's data folder |
 | The log | the application's log folder, one file a day, the last seven kept |
 
 None of it is sent anywhere. There is no account to create, no identifier
@@ -76,9 +77,10 @@ list is kept in memory only, and forgotten when you quit Candeo.
 Settings offers *Check for new versions*. When it is on, the application asks
 `api.github.com` whether a newer version of Candeo is published, at launch and
 then once a day, trying again after an hour when that fails. *Check now* asks
-when you click it. The request carries no identifier and nothing about what you
-do with Candeo; the answer is this repository's latest public release, and the
-comparison happens on the computer.
+when you click it. The request names Candeo as the one asking, and carries no
+version, no identifier and nothing about you or the computer; the answer is the
+public list of this repository's releases, and the comparison happens on the
+computer.
 
 - It is a setting, on until you turn it off: **off, nothing is asked unless you
   click *Check now*.**
