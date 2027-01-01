@@ -743,8 +743,7 @@ pub fn set_log_files_kept(app: AppHandle, keep: u32) -> CmdResult<JournalStatus>
 pub fn set_log_level(app: AppHandle, level: LogLevel) -> CmdResult<JournalStatus> {
     let store = crate::storage::store(&app)?;
     let mut settings = store.read_settings()?;
-    if settings.preferences.log_level != Some(level) {
-        settings.preferences.log_level = Some(level);
+    if settings.preferences.set_log_level(level) {
         store.write_settings(&settings)?;
     }
 

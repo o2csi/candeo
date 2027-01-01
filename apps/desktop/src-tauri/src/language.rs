@@ -3,7 +3,7 @@
 //! Seven languages, English as the reference. Log messages and the copied
 //! diagnostic are not concerned: they serve bug reports (`AGENTS.md`).
 
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
 
 use crate::CmdResult;
@@ -31,14 +31,6 @@ impl LanguageSetting {
             Self::System => system,
             Self::Chosen(language) => language,
         }
-    }
-
-    /// The setting as `settings.json` holds it: a language this version does not
-    /// know, chosen in a newer one, reads as `system` instead of making the
-    /// whole file unreadable. `set_language` does not read its argument this way.
-    pub fn from_file<'de, D: Deserializer<'de>>(value: D) -> Result<Self, D::Error> {
-        let said = String::deserialize(value)?;
-        Ok(serde_json::from_value(said.into()).unwrap_or_default())
     }
 }
 
@@ -218,8 +210,7 @@ pub fn get_language(app: AppHandle) -> LanguageStatus {
 pub fn set_language(app: AppHandle, setting: LanguageSetting) -> CmdResult<LanguageStatus> {
     let store = crate::storage::store(&app)?;
     let mut settings = store.read_settings()?;
-    if settings.preferences.language != setting {
-        settings.preferences.language = setting;
+    if settings.preferences.set_language(setting) {
         store.write_settings(&settings)?;
     }
     crate::tray::refresh(&app);
