@@ -1061,7 +1061,6 @@
       "asking": "確認中…",
       "upToDate": "最新バージョンです。",
       "newer": "バージョン {version} が公開されています。",
-      "unreadable": "最新バージョン {version} は、このバージョンと比較できません。",
       "failed": "確認できませんでした。",
       "openRelease": "リリースページを開く",
       "openStore": "Microsoft Store を開く"

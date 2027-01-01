@@ -1061,7 +1061,6 @@
       "asking": "Suche läuft…",
       "upToDate": "Dies ist die neueste Version.",
       "newer": "Version {version} ist verfügbar.",
-      "unreadable": "Die neueste Version, {version}, lässt sich nicht mit dieser vergleichen.",
       "failed": "Suche fehlgeschlagen.",
       "openRelease": "Seite der Version öffnen",
       "openStore": "Microsoft Store öffnen"

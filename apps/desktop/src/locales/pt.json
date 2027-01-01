@@ -1061,7 +1061,6 @@
       "asking": "Verificando…",
       "upToDate": "Esta é a versão mais recente.",
       "newer": "A versão {version} está disponível.",
-      "unreadable": "Não é possível comparar a versão mais recente, {version}, com esta.",
       "failed": "Não foi possível verificar.",
       "openRelease": "Abrir a página da versão",
       "openStore": "Abrir a Microsoft Store"

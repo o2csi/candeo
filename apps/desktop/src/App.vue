@@ -23,7 +23,7 @@ const route = useRoute()
 const { devices, error, restore } = useDevice()
 const { reload, dropEffect } = useSettings()
 const { theme, choose: chooseTheme } = useTheme()
-const { status: update, found, start: startUpdateCheck } = useUpdateCheck()
+const { newer, start: startUpdateCheck } = useUpdateCheck()
 
 /** In the order a switch reads: follow the system, or force one side. */
 const THEMES: readonly ThemeSetting[] = ['system', 'light', 'dark']
@@ -46,16 +46,13 @@ watch(
   { immediate: true },
 )
 
-/** The newer version, while there is one to update to. */
-const newer = computed(() => (found.value?.state === 'newer' ? found.value.release : null))
-
 const updateProblem = ref<unknown>(null)
 
 /** Opens where this copy of Candeo is updated from: the Store, or the release. */
-async function openUpdate(url: string): Promise<void> {
+async function openUpdate(): Promise<void> {
   updateProblem.value = null
   try {
-    await (update.value?.store ? api.openStorePage() : api.openRelease(url))
+    await api.openUpdate()
   } catch (e) {
     warn('App', `update page not opened: ${message(e, 'en')}`, e)
     updateProblem.value = e
@@ -68,10 +65,8 @@ const full = computed(() => route.meta.full === true)
 
 onMounted(() => {
   void restore()
-  // Whether a newer version is published, asked here rather than in Settings:
-  // what it is for is telling someone who would not have gone looking (#139).
-  // It says nothing when the setting is off, and never interrupts: a
-  // notification once per version, and a button until the update is done (#541).
+  // A newer version shows a button until the update is done (#541). Asking is
+  // the application's, which also does it with no window.
   startUpdateCheck().catch((e: unknown) =>
     warn('App', `version not checked: ${message(e, 'en')}`, e),
   )
@@ -138,9 +133,9 @@ onMounted(() => {
         v-if="newer"
         type="button"
         class="update"
-        :aria-label="t('update.button', { version: newer.version })"
-        :title="t('update.button', { version: newer.version })"
-        @click="openUpdate(newer.url)"
+        :aria-label="t('update.button', { version: newer })"
+        :title="t('update.button', { version: newer })"
+        @click="openUpdate"
       >
         <svg
           viewBox="0 0 16 16"
@@ -155,7 +150,7 @@ onMounted(() => {
         >
           <path d="M8 13V3M3.75 7.25 8 3l4.25 4.25" />
         </svg>
-        <span class="update-text">{{ t('update.button', { version: newer.version }) }}</span>
+        <span class="update-text">{{ t('update.button', { version: newer }) }}</span>
       </button>
 
       <!--

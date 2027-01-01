@@ -1061,7 +1061,6 @@
       "asking": "正在检查…",
       "upToDate": "这是最新版本。",
       "newer": "版本 {version} 现已推出。",
-      "unreadable": "最新版本 {version} 无法与此版本比较。",
       "failed": "无法检查。",
       "openRelease": "打开发布页面",
       "openStore": "打开 Microsoft Store"
