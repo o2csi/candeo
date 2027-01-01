@@ -775,7 +775,7 @@ a rule draws over all of it. Neither command writes anything.
 {
   preferences: {
     logLevel?: 'error' | 'warn' | 'info' | 'debug' | 'trace',
-    language?: Language,          // absent: the system's; one this version does not know reads as absent
+    language?: Language,          // absent: the system's
     resumeEffects?: false,        // absent: a device that opens resumes its applied effect
     logFilesKept?: number,        // absent: 7; 0 keeps every log file
     theme?: 'light' | 'dark',     // absent: the system's
@@ -823,6 +823,10 @@ a rule draws over all of it. Neither command writes anything.
   rules: Rule[]                  // in their order, which is their priority — see Automations
 }
 ```
+
+A `language`, `theme`, `logLevel` or device `state` that a newer version wrote
+with a text this one does not know arrives here as absent, `detected` for a
+state. The file keeps the text until that choice is made again.
 
 `splitDevices` has an entry while a model is split, keyed by VID and PID as
 `activeEffects` is; `{ vid, pid }` alone is a split device whose regions run
