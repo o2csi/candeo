@@ -361,6 +361,11 @@ kbd {
 }
 
 /* A sentence after the cards belongs to them, not glued to them. */
+/* Four cards: two rows of two, rather than three and one alone. */
+.ways.four {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+}
+
 .ways + p {
   margin-top: 16px;
 }

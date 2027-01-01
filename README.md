@@ -16,7 +16,7 @@ account, no administrator rights, nothing sent anywhere.
 [![CI](https://img.shields.io/github/actions/workflow/status/o2csi/candeo/ci.yml?branch=main)](https://github.com/o2csi/candeo/actions/workflows/ci.yml)
 [![License: GPL v3](https://img.shields.io/badge/license-GPL--3.0--only-blue)](LICENSE)
 
-<img src="site/assets/gallery.png" width="850" alt="The Candeo gallery: the devices on the left, the effects in the middle, and the effect selected drawn on a keyboard with its settings.">
+<img src="site/assets/gallery.png" width="850" alt="The Candeo gallery: the devices on the left, the scenes and the effects in the middle, and the effect selected drawn on a keyboard with its settings.">
 
 </div>
 
@@ -96,7 +96,8 @@ plays, never the microphone, and records nothing.
   keyboard, and when.
   [Rules](https://o2csi.github.io/candeo/automations.html)
 - **Signals** let a script, a build or Home Assistant set a named value that a
-  rule waits for: the keyboard red when a build fails.
+  rule waits for: the keyboard red when a build fails. Your coding agents fit
+  too, one key each: busy, done, or waiting for you.
   [Signals](https://o2csi.github.io/candeo/signals.html)
 - **The computer itself**: a setting or the brightness can follow how busy the
   processor or the graphics card is, read without a driver.
@@ -139,7 +140,7 @@ export default defineEffect({
 ### It works with what you already use
 
 - **Assistants.** Claude, Codex, GitHub Copilot, Cursor or VS Code can read
-  your devices, effects and rules through MCP, and write an effect with you:
+  your devices, effects, layers and rules through MCP, and write an effect with you:
   try it on a drawing of your keyboard, correct it and add it to your effects.
   Candeo asks you before one replaces or deletes anything and, unless you turn
   that off, before one applies or stops an effect. Off until you turn it on.
