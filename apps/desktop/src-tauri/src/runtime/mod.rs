@@ -92,7 +92,7 @@
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -591,6 +591,7 @@ struct LayerLoad {
     layout: &'static Layout,
     owns: Vec<u16>,
     look: Look,
+    unreadable: Option<String>,
 }
 
 impl LayerLoad {
@@ -606,6 +607,7 @@ impl LayerLoad {
             layout: masked.layout,
             owns: masked.owns,
             look: layer.look,
+            unreadable: layer.unreadable,
         })
     }
 }
@@ -1097,6 +1099,10 @@ impl Follows {
 struct DeviceLoop {
     thread: Mutex<Option<JoinHandle<()>>>,
     shared: Mutex<Option<Arc<Shared>>>,
+    /// How many times what it draws was changed: a loop started or stopped, a
+    /// base, a layer, a setting — neither a brightness nor what rules draw over
+    /// it. What *Undo* reads to know the lighting is still the one it follows.
+    changes: AtomicU64,
 }
 
 /// What was asked of a stack, for the log once the verdicts are in: its region
@@ -1278,6 +1284,7 @@ impl DeviceLoop {
     /// which one would be worthless with two keyboards plugged in.
     fn stop(&self, target: Target) {
         let mut thread = self.thread.lock().unwrap();
+        self.changed();
         let was_running = self.shared.lock().unwrap().take().inspect(|s| {
             s.leaves_nothing.store(true, Ordering::Relaxed);
             // Released, for the loop that sees it to see the line above.
@@ -1336,8 +1343,27 @@ impl DeviceLoop {
         self.take_over(&mut thread, previous, candidate)
     }
 
+    /// [`Self::commit`], *Send to the device* staying as it was, and how many
+    /// changes there were with this one.
+    fn replace(&self, candidate: Candidate) -> u64 {
+        let mut thread = self.thread.lock().unwrap();
+        let previous = self.end(&mut thread);
+        if let Some(previous) = &previous {
+            let on = previous.to_keyboard.load(Ordering::Relaxed);
+            candidate.shared.to_keyboard.store(on, Ordering::Relaxed);
+        }
+        self.take_over(&mut thread, previous, candidate);
+        // Read under the lock: whatever takes the device next counts after it.
+        self.changes.load(Ordering::Relaxed)
+    }
+
+    fn changed(&self) {
+        self.changes.fetch_add(1, Ordering::Relaxed);
+    }
+
     /// Stops what runs, and waits for its last frame.
     fn end(&self, thread: &mut Option<JoinHandle<()>>) -> Option<Arc<Shared>> {
+        self.changed();
         let previous = self.shared.lock().unwrap().take();
         if let Some(s) = &previous {
             s.stop.store(true, Ordering::Release);
@@ -1420,6 +1446,9 @@ impl DeviceLoop {
         let verdict = answer.recv().map_err(|_| PartError::NotRunning)?;
         let logged = verdict.as_ref().map(|_| ()).map_err(ToString::to_string);
         log_start(Target::Device(device), region, None, &effect, &logged);
+        if verdict.is_ok() {
+            self.changed();
+        }
         verdict
     }
 
@@ -1448,6 +1477,9 @@ impl DeviceLoop {
         };
         let logged = verdict.as_ref().map(|_| ()).map_err(ToString::to_string);
         log_start(Target::Device(device), region, Some(&id), &effect, &logged);
+        if verdict.is_ok() {
+            self.changed();
+        }
         verdict
     }
 
@@ -1462,7 +1494,11 @@ impl DeviceLoop {
             ids,
             verdict,
         })?;
-        answer.recv().map_err(|_| PartError::NotRunning)?
+        let verdict = answer.recv().map_err(|_| PartError::NotRunning)?;
+        if verdict.is_ok() {
+            self.changed();
+        }
+        verdict
     }
 
     /// The base of one target's stack, with `layer` `None`, or that layer,
@@ -1474,6 +1510,7 @@ impl DeviceLoop {
         let Some(shared) = self.current() else {
             return;
         };
+        self.changed();
         let stopped = shared.part(region, layer).and_then(|p| p.effect_id());
         match self.running_target(region) {
             Ok((shared, target)) => {
@@ -1945,8 +1982,29 @@ impl Engine {
         layer: Option<&str>,
         params: String,
     ) {
-        if let Some(p) = self.shared(device).and_then(|s| s.part(region, layer)) {
-            *p.params.lock().unwrap() = params;
+        self.set_part(device, region, layer, |p| {
+            let mut held = p.params.lock().unwrap();
+            let changed = *held != params;
+            *held = params;
+            changed
+        });
+    }
+
+    /// Sets one part of a device's loop, which counts the change when `set`
+    /// says it is one.
+    fn set_part(
+        &self,
+        device: DeviceRef,
+        region: Option<&str>,
+        layer: Option<&str>,
+        set: impl FnOnce(&PartShared) -> bool,
+    ) {
+        let Some(l) = self.existing(device) else {
+            return;
+        };
+        let part = l.current().and_then(|s| s.part(region, layer));
+        if part.is_some_and(|p| set(&p)) {
+            l.changed();
         }
     }
 
@@ -1958,21 +2016,23 @@ impl Engine {
         layer: Option<&str>,
         bindings: Bindings,
     ) {
-        if let Some(p) = self.shared(device).and_then(|s| s.part(region, layer)) {
+        self.set_part(device, region, layer, |p| {
+            let changed = *p.bindings.lock().unwrap() != bindings;
             p.bind(bindings);
-        }
+            changed
+        });
     }
 
     /// How a layer is drawn — its blend, its opacity, what that follows — from
     /// its next frame, its effect going on. A mask changed is another layout
     /// for the effect: that is [`Self::start_layer`].
     pub fn set_look(&self, device: DeviceRef, region: Option<&str>, layer: &str, look: Look) {
-        if let Some(p) = self
-            .shared(device)
-            .and_then(|s| s.part(region, Some(layer)))
-        {
-            *p.look.lock().unwrap() = look;
-        }
+        self.set_part(device, region, Some(layer), |p| {
+            let mut held = p.look.lock().unwrap();
+            let changed = *held != look;
+            *held = look;
+            changed
+        });
     }
 
     /// The sound playing, for Settings to tune and to meter.
@@ -1993,6 +2053,10 @@ impl Engine {
     /// What rules draw over the devices, for [`crate::automations`] to set.
     pub fn overlays(&self) -> &overlays::Table {
         &self.overlays
+    }
+
+    pub(crate) fn presses(&self) -> &Arc<Presses> {
+        &self.presses
     }
 
     fn inputs(&self) -> Inputs {
@@ -2072,6 +2136,59 @@ impl Engine {
     /// [`Self::prepare`] loaded for it.
     pub fn commit(&self, device: DeviceRef, candidate: Candidate) {
         self.device_loop(device).commit(candidate);
+    }
+
+    /// Loads everything a device is to run — its one stack, or one per region
+    /// of a split device — while what runs there goes on, until
+    /// [`Self::replace`]. Refused, with what runs untouched, when the base
+    /// on `target` does not load; another region's keeps to its region, as at
+    /// any start of the regions.
+    pub fn prepare_stacks(
+        &self,
+        device: DeviceRef,
+        layout: &'static Layout,
+        out: Box<dyn DeviceOut>,
+        target: Option<&'static Region>,
+        stacks: Vec<(Option<&'static Region>, StackStart)>,
+    ) -> Result<Candidate, String> {
+        for (_, stack) in &stacks {
+            stack.check().map_err(|refused| refused.to_string())?;
+        }
+        let at = stacks
+            .iter()
+            .position(|(region, _)| region.map(|r| r.id) == target.map(|r| r.id));
+        let loads = stacks
+            .into_iter()
+            .map(|(region, stack)| StackLoad::of(layout, region, stack))
+            .collect();
+        let candidate = Candidate::load(
+            Target::Device(device),
+            layout,
+            out,
+            self.inputs(),
+            loads,
+            target.map(|_| layout.regions),
+            follows_of(layout, target.is_some()),
+        )?;
+        match at.and_then(|at| candidate.loaded.verdicts.get(at)) {
+            Some(StackVerdict { base: Err(e), .. }) => Err(e.clone()),
+            _ => Ok(candidate),
+        }
+    }
+
+    /// Puts what [`Self::prepare_stacks`] loaded in place of whatever runs on
+    /// the device, *Send to the device* staying as it was. Answers with
+    /// [`Self::changes`] as this leaves it.
+    pub fn replace(&self, device: DeviceRef, candidate: Candidate) -> u64 {
+        self.device_loop(device).replace(candidate)
+    }
+
+    /// How many times what a device's loop draws was changed; the same number
+    /// twice says nothing changed in between. A brightness and what rules draw
+    /// over the device do not count.
+    pub fn changes(&self, device: DeviceRef) -> u64 {
+        self.existing(device)
+            .map_or(0, |l| l.changes.load(Ordering::Relaxed))
     }
 
     /// Starts an effect on a whole device, with no layer: [`Self::start_stack`]
@@ -2710,13 +2827,16 @@ impl Stack {
                 layer.look,
                 &layer.start,
             ));
-            let loaded = Part::load(
-                Arc::clone(&part_shared),
-                layer.layout,
-                Some(layer.owns),
-                &layer.start.js,
-                inputs,
-            );
+            let loaded = match layer.unreadable {
+                Some(e) => Err(e),
+                None => Part::load(
+                    Arc::clone(&part_shared),
+                    layer.layout,
+                    Some(layer.owns),
+                    &layer.start.js,
+                    inputs,
+                ),
+            };
             match loaded {
                 Ok(part) => {
                     stack.layers.push(Slot::running(part));
@@ -2939,7 +3059,8 @@ fn render_loop(
     let (Target::Device(device) | Target::Preview(device)) = target;
     if !runs {
         if let Some(under) = left {
-            settle(&shared, out.as_ref(), &under, &inputs, device);
+            // The loop that left it had taken the device over.
+            settle(&shared, out.as_ref(), true, &under, &inputs, device);
         }
         return;
     }
@@ -2948,10 +3069,6 @@ fn render_loop(
         Target::Device(d) => Some((d.vid, d.pid)),
         Target::Preview(_) => None,
     };
-
-    // A firmware that animates goes on redrawing over every frame until it is
-    // told to stop: the Alienware keyboard needed *Off* in between otherwise.
-    out.take_over();
 
     let period = Duration::from_nanos(1_000_000_000 / u64::from(FPS));
     let mut deadline = Instant::now();
@@ -2968,12 +3085,19 @@ fn render_loop(
         Target::Preview(_) => Vec::new(),
     };
     let mut over = overlays::Over::default();
+    let shown = matches!(target, Target::Device(_)).then(|| OnDevice {
+        table: &inputs.overlays,
+        device,
+        by: Arc::as_ptr(&shared) as usize,
+    });
     // Frames still written though nothing rendered: see [`SETTLING_FRAMES`].
     let mut settling: u32 = 0;
     let mut turned_off = false;
     // The last frame without what rules drew over it, while they did: what a
     // loop nothing replaces leaves on the device.
     let mut under: Option<Vec<u8>> = None;
+
+    let mut taken_over = false;
 
     'frames: while !shared.stop.load(Ordering::Acquire) {
         // A load takes up to its budget: what was asked meanwhile is served
@@ -3038,7 +3162,10 @@ fn render_loop(
             // nothing runs, and the gallery says why (#48).
             if left == 0 {
                 shared.stop.store(true, Ordering::Relaxed);
-                out.turn_off();
+                // Nothing at all is sent while *Send to the device* is off.
+                if shared.to_keyboard.load(Ordering::Relaxed) {
+                    out.turn_off();
+                }
                 turned_off = true;
                 break;
             }
@@ -3132,9 +3259,12 @@ fn render_loop(
                 settling = SETTLING_FRAMES;
                 composed(&over.drawn().collect::<Vec<_>>())
             };
-            emit(&shared, out.as_ref(), &mut frame, &|| {
+            let taken = emit(&shared, out.as_ref(), &mut taken_over, &mut frame, &|| {
                 inputs.overlays.clear(device);
             });
+            if let Some(shown) = &shown {
+                shown.took(if taken { over.overlays() } else { &[] });
+            }
         }
         frame = frame.wrapping_add(1);
 
@@ -3154,7 +3284,7 @@ fn render_loop(
         return;
     };
     if shared.leaves_nothing.load(Ordering::Relaxed) {
-        settle(&shared, out.as_ref(), &under, &inputs, device);
+        settle(&shared, out.as_ref(), taken_over, &under, &inputs, device);
     } else if shared.to_keyboard.load(Ordering::Relaxed) {
         *shared.left.lock().unwrap() = Some(under);
     }
@@ -3162,12 +3292,25 @@ fn render_loop(
 
 /// Writes `under`, the last frame of a loop without what rules drew over it, on
 /// a device nothing runs on any more: see [`SETTLING_FRAMES`].
-fn settle(shared: &Shared, out: &dyn DeviceOut, under: &[u8], inputs: &Inputs, device: DeviceRef) {
+fn settle(
+    shared: &Shared,
+    out: &dyn DeviceOut,
+    mut taken_over: bool,
+    under: &[u8],
+    inputs: &Inputs,
+    device: DeviceRef,
+) {
     for _ in 0..SETTLING_FRAMES {
         std::thread::sleep(Duration::from_nanos(1_000_000_000 / u64::from(FPS)));
-        emit(shared, out, &mut || under.to_vec(), &|| {
-            inputs.overlays.clear(device);
-        });
+        emit(
+            shared,
+            out,
+            &mut taken_over,
+            &mut || under.to_vec(),
+            &|| {
+                inputs.overlays.clear(device);
+            },
+        );
     }
 }
 
@@ -3510,21 +3653,52 @@ fn name_the_cause(error: String, budget: &Budget, subject: &str, granted: &str) 
     error
 }
 
+/// The overlays a loop has on its device, none once it ended.
+struct OnDevice<'a> {
+    table: &'a overlays::Table,
+    device: DeviceRef,
+    by: usize,
+}
+
+impl OnDevice<'_> {
+    fn took(&self, overlays: &[Arc<overlays::Overlay>]) {
+        self.table.took(self.device, self.by, overlays);
+    }
+}
+
+impl Drop for OnDevice<'_> {
+    fn drop(&mut self) {
+        self.took(&[]);
+    }
+}
+
 /// The two outputs, independent: either one may be absent, and both get what
 /// `frame` gives, asked for once. `closed` is called as the device is dropped
 /// after too many failed writes: what is late must not show once it opens again.
+/// Says whether the device took the frame; it may have dropped it, as one like
+/// the last or too soon after it.
 fn emit(
     shared: &Shared,
     out: &dyn DeviceOut,
+    taken_over: &mut bool,
     frame: &mut dyn FnMut() -> Vec<u8>,
     closed: &dyn Fn(),
-) {
+) -> bool {
     let mut written = None;
+    let mut taken = false;
     if !shared.to_keyboard.load(Ordering::Relaxed) {
         // Output deliberately turned off: this is not a fault, but the frames
         // reach no keyboard and the interface must be able to say so.
         shared.reaching.store(false, Ordering::Relaxed);
     } else {
+        // A firmware that animates goes on redrawing over every frame until it
+        // is told to stop: the Alienware keyboard needed *Off* in between
+        // otherwise. Here, so that no frame is ever sent before it, and it is
+        // not while *Send to the device* is off.
+        if !*taken_over {
+            out.take_over();
+            *taken_over = true;
+        }
         let mut colours = || {
             let bytes = written.insert(frame());
             let lights = bytes.as_chunks::<3>().0.iter();
@@ -3559,6 +3733,7 @@ fn emit(
                     tracing::info!("writing to the device recovered");
                 }
                 shared.reaching.store(true, Ordering::Relaxed);
+                taken = true;
             }
             Some(Err(e)) if abandon => {
                 // The device was dropped under its own lock (see
@@ -3597,6 +3772,7 @@ fn emit(
     if let Some(ch) = shared.frames.lock().unwrap().as_ref() {
         let _ = ch.send(InvokeResponseBody::Raw(bytes));
     }
+    taken
 }
 
 /// The layout as the effect sees it.
@@ -3714,7 +3890,7 @@ pub fn start_effect(
         let key = crate::storage::EffectKey::parse(&id)?;
         crate::storage::store(&app)?.expect_source(&key, &expected)?;
     }
-    let start = effect_start(&app, &id, &params, bindings)?;
+    let start = effect_start(&crate::storage::store(&app)?, &id, &params, bindings)?;
     start_on(&app, device, part, start)?;
     // A gesture always wins over a rule: an effect applied during an
     // interruption ends it, and becomes the one the device goes back to.
@@ -3781,8 +3957,9 @@ pub(crate) fn run_stack(
 ) -> CmdResult<()> {
     let layout = crate::find_layout(device)?;
     let split = crate::is_split(app, device)?;
-    let settings = crate::storage::store(app)?.read_settings()?;
-    let layers = crate::layers::starts(app, &settings, layout, None);
+    let store = crate::storage::store(app)?;
+    let settings = store.read_settings()?;
+    let layers = crate::layers::starts(&store, &settings, layout, None);
     let id = base.as_ref().map(|b| b.effect_id.clone());
     let state = app.state::<AppState>();
     let out = Box::new(state.handle(device));
@@ -3822,15 +3999,16 @@ fn run_region(
         Err(RegionStart::NotRunningRegions) => {}
     }
     let layout = crate::find_layout(device)?;
-    let settings = crate::storage::store(app)?.read_settings()?;
-    let mut starts = saved_region_starts(app, &settings, device, layout);
+    let store = crate::storage::store(app)?;
+    let settings = store.read_settings()?;
+    let mut starts = saved_region_starts(&store, &settings, device, layout);
     let mut this = Some(start);
     for (r, s) in &mut starts {
         if r.id == region.id {
             *s = this.take();
         }
     }
-    let stacks = region_stacks(app, &settings, layout, starts);
+    let stacks = region_stacks(&store, &settings, layout, starts);
     let out = Box::new(state.handle(device));
     let verdict = state
         .engine
@@ -3851,9 +4029,10 @@ fn run_region(
 /// nothing; the log says why, and its record stays, as a device's does.
 pub(crate) fn run_regions(app: &AppHandle, device: DeviceRef) -> CmdResult<()> {
     let layout = crate::find_layout(device)?;
-    let settings = crate::storage::store(app)?.read_settings()?;
-    let starts = saved_region_starts(app, &settings, device, layout);
-    let stacks = region_stacks(app, &settings, layout, starts);
+    let store = crate::storage::store(app)?;
+    let settings = store.read_settings()?;
+    let starts = saved_region_starts(&store, &settings, device, layout);
+    let stacks = region_stacks(&store, &settings, layout, starts);
     let state = app.state::<AppState>();
     let out = Box::new(state.handle(device));
     // Each verdict is in the log already, under the region's name; the
@@ -3863,8 +4042,8 @@ pub(crate) fn run_regions(app: &AppHandle, device: DeviceRef) -> CmdResult<()> {
 }
 
 /// Each region with its base and the layers kept for it.
-fn region_stacks(
-    app: &AppHandle,
+pub(crate) fn region_stacks(
+    store: &crate::storage::Store,
     settings: &crate::storage::Settings,
     layout: &'static Layout,
     starts: Vec<(&'static Region, Option<EffectStart>)>,
@@ -3872,7 +4051,7 @@ fn region_stacks(
     starts
         .into_iter()
         .map(|(region, base)| {
-            let layers = crate::layers::starts(app, settings, layout, Some(region));
+            let layers = crate::layers::starts(store, settings, layout, Some(region));
             (region, StackStart { base, layers })
         })
         .collect()
@@ -3880,8 +4059,8 @@ fn region_stacks(
 
 /// Each region of `layout` with its applied effect on `device`, ready to start
 /// with the settings saved for it there, as the gallery would start it.
-fn saved_region_starts(
-    app: &AppHandle,
+pub(crate) fn saved_region_starts(
+    store: &crate::storage::Store,
     settings: &crate::storage::Settings,
     device: DeviceRef,
     layout: &'static Layout,
@@ -3889,7 +4068,7 @@ fn saved_region_starts(
     let applied = |r: &Region| settings.region_effect(device.vid, device.pid, r.id);
     // Read once, and only when a region has something to start.
     let library = if layout.regions.iter().any(|r| applied(r).is_some()) {
-        crate::storage::store(app).and_then(|s| s.list_effects())
+        store.list_effects()
     } else {
         Ok(Vec::new())
     };
@@ -3900,7 +4079,7 @@ fn saved_region_starts(
             let start = applied(r).and_then(|effect| {
                 let saved = library.as_ref().map_err(Clone::clone).and_then(|library| {
                     saved_start(
-                        app,
+                        store,
                         library,
                         effect,
                         settings.region_effect_params(device.vid, device.pid, r.id, effect),
@@ -3920,12 +4099,12 @@ fn saved_region_starts(
 
 /// An effect from the library, ready to start: its code, its parameters.
 pub(crate) fn effect_start(
-    app: &AppHandle,
+    store: &crate::storage::Store,
     id: &str,
     params: &serde_json::Value,
     bindings: Bindings,
 ) -> CmdResult<EffectStart> {
-    let js = crate::storage::store(app)?.effect_js(&crate::storage::EffectKey::parse(id)?)?;
+    let js = store.effect_js(&crate::storage::EffectKey::parse(id)?)?;
     Ok(EffectStart {
         effect_id: id.to_owned(),
         js,
@@ -3937,7 +4116,7 @@ pub(crate) fn effect_start(
 /// `effect` ready to start with `stored` over its declared defaults, as the
 /// gallery starts it: see [`crate::storage::starting_params`].
 fn saved_start(
-    app: &AppHandle,
+    store: &crate::storage::Store,
     library: &[crate::storage::EffectEntry],
     effect: &str,
     stored: Option<&serde_json::Map<String, serde_json::Value>>,
@@ -3948,7 +4127,8 @@ fn saved_start(
         .find(|e| e.id == effect)
         .ok_or_else(|| Failure::new("effectNotFound").with("name", effect))?;
     let params = crate::storage::starting_params(&entry.manifest, stored);
-    effect_start(app, effect, &serde_json::Value::Object(params), bindings)
+    let params = serde_json::Value::Object(params);
+    effect_start(store, effect, &params, bindings)
 }
 
 /// Loads a rule's `effect` for `device`, with `stored` over its declared
@@ -3985,8 +4165,9 @@ fn stored_start(
     stored: Option<&serde_json::Map<String, serde_json::Value>>,
     bindings: Bindings,
 ) -> CmdResult<EffectStart> {
-    let library = crate::storage::store(app)?.list_effects()?;
-    saved_start(app, &library, effect, stored, bindings)
+    let store = crate::storage::store(app)?;
+    let library = store.list_effects()?;
+    saved_start(&store, &library, effect, stored, bindings)
 }
 
 /// Gives a whole device its applied stack back, whole: the end of a rule's
@@ -4034,10 +4215,11 @@ pub(crate) fn start_saved_region(
             "{device} has no region {region}"
         )));
     };
-    let settings = crate::storage::store(app)?.read_settings()?;
-    let library = crate::storage::store(app)?.list_effects()?;
+    let store = crate::storage::store(app)?;
+    let settings = store.read_settings()?;
+    let library = store.list_effects()?;
     let start = saved_start(
-        app,
+        &store,
         &library,
         effect,
         settings.region_effect_params(device.vid, device.pid, region.id, effect),
@@ -4369,7 +4551,7 @@ pub fn start_preview(
             Scope::Region(region) => (crate::find_layout(d)?, Some(region)),
         },
     };
-    let start = effect_start(&app, &id, &params, bindings)?;
+    let start = effect_start(&crate::storage::store(&app)?, &id, &params, bindings)?;
 
     state
         .engine
@@ -5377,6 +5559,18 @@ mod tests {
         assert!(region_status(&engine, "keyboard").error.is_some());
     }
 
+    #[test]
+    fn a_failing_effect_turns_nothing_off_while_its_output_is_off() {
+        let engine = Engine::default();
+        let out = Arc::new(Output::default());
+        let late = "let n = 0; export default { render() { if (++n > 20) throw new Error('no') } }";
+        start_regions(&engine, &out, vec![("lid", Some(effect("late", late)))]);
+        engine.set_to_keyboard(R5, false);
+        wait_for("the loop never stopped", || !status(&engine, R5).running);
+        engine.stop(R5);
+        assert!(!out.turned_off.load(Ordering::Relaxed));
+    }
+
     /// A region stopped goes black and the others go on; with none left the
     /// loop keeps the device dark, and a region started then joins it.
     #[test]
@@ -5644,6 +5838,7 @@ mod tests {
                 opacity,
                 follows: None,
             },
+            unreadable: None,
         }
     }
 
@@ -6812,7 +7007,7 @@ mod tests {
 
     // ------------------------------------------------------------ overlays
 
-    use crate::automations::tests::{drawing, held, Desk, Rule, KEYBOARD};
+    use crate::automations::tests::{drawing, held, waiting, Desk, Rule, KEYBOARD};
 
     /// Three clocks at once, none saturated before 8 s: its time in red, its
     /// frame count in green, a value its script keeps in blue.
@@ -7079,6 +7274,81 @@ mod tests {
                 "devices": [{ "vid": device.vid, "pid": device.pid }],
             }),
         )
+    }
+
+    /// A press counts once the device took a frame with the layer, for as long as
+    /// it takes them: not while the frame is on its way, nor while nothing is
+    /// sent, nor once a write failed or the loop ended.
+    #[test]
+    fn a_press_ends_a_layer_the_device_shows() {
+        let out = Arc::new(Output::default());
+        let rule = waiting("a", serde_json::json!({}));
+        let mut desk = acting(KEYBOARD, |_| Some(layout()), vec![rule], &out);
+        let (heard, hears) = std::sync::mpsc::channel();
+        desk.engine.overlays().tell(heard);
+        let start = |desk: &Desk| {
+            let base = based(solid("blue", [0, 0, 200]));
+            start_stack(&desk.engine, KEYBOARD, layout(), &out, base);
+        };
+        start(&desk);
+        frames_since(&out);
+        let device = at_the_device(&out);
+        desk.next();
+        let shown = |desk: &Desk| desk.engine.overlays().pressed_late(KEYBOARD, 0x11);
+        assert!(!shown(&desk));
+        drop(device);
+        // The next frame has it, held on its way after others went through.
+        wait_for("not composed", || desk.overlays()[0].drawn());
+        wait_for("not shown", || shown(&desk));
+        assert!(hears.try_recv().is_ok(), "the scheduler hears of it");
+
+        desk.engine.set_to_keyboard(KEYBOARD, false);
+        wait_for("still shown", || !shown(&desk));
+        assert!(desk.overlays()[0].drawn(), "composed all the same");
+        desk.engine.set_to_keyboard(KEYBOARD, true);
+        wait_for("not shown again", || shown(&desk));
+
+        out.failing.store(true, Ordering::Relaxed);
+        wait_for("shown by a write that failed", || !shown(&desk));
+        desk.engine.stop(KEYBOARD);
+        out.failing.store(false, Ordering::Relaxed);
+        out.closed.store(false, Ordering::Relaxed);
+
+        start(&desk);
+        wait_for("not shown after a failure", || shown(&desk));
+        desk.engine.stop(KEYBOARD);
+        assert!(!shown(&desk), "by a loop that ended");
+    }
+
+    /// The loop's own frames: a write held on its way shows nothing yet.
+    #[test]
+    fn a_layer_on_its_way_is_not_shown() {
+        let engine = Engine::default();
+        let out = Arc::new(Output::default());
+        start_stack(
+            &engine,
+            FIRST,
+            layout(),
+            &out,
+            based(effect("clocks", CLOCKS)),
+        );
+        frames_since(&out);
+        let red = covering("red", solid("red", [200, 0, 0]), mask_group("wasd"));
+        let gate = at_the_device(&out);
+        want(&engine, FIRST, &[&red]);
+        let written = out.written.load(Ordering::Relaxed);
+        drop(gate);
+        // That one is from before the layer: the next one has it.
+        wait_for("no frame went", || {
+            out.written.load(Ordering::Relaxed) > written
+        });
+        let gate = out.gate.lock().unwrap();
+        wait_for("not composed", || red.drawn());
+        assert!(!engine.overlays().pressed_late(FIRST, 0x11));
+        drop(gate);
+        wait_for("not shown", || engine.overlays().pressed_late(FIRST, 0x11));
+        assert!(!engine.overlays().pressed_late(FIRST, 0x01));
+        engine.stop(FIRST);
     }
 
     /// A rule whose effect does not load costs a whole device nothing: its
@@ -9637,7 +9907,7 @@ mod signal_tests {
                 presses: "",
                 clock_ms: 0.0,
                 bound: "",
-                signals: r#"{"tests":"running","build":"failed","deploy":"ok","cpu":1}"#,
+                signals: r#"{"tests":"running","build":"failed","deploy":"ok","cpu":1,"zed":"Waiting"}"#,
                 audio: "",
                 system: "",
             },
@@ -9654,7 +9924,8 @@ mod signal_tests {
             tests[0] > 200 && tests[2] == 0,
             "tests running: amber, {tests:?}"
         );
-        assert_eq!(at(&frame, row[4]), [0, 0, 0], "no fifth signal");
+        assert_eq!(at(&frame, row[4]), [40, 120, 255], "zed waits: blue");
+        assert_eq!(at(&frame, row[5]), [0, 0, 0], "no sixth signal");
 
         // With a prefix, only the names starting with it take a key.
         let frame = render_with(
@@ -9676,6 +9947,32 @@ mod signal_tests {
         assert_eq!(at(&frame, row[0]), [235, 24, 24], "ci.build failed: red");
         assert_eq!(at(&frame, row[1]), [32, 200, 64], "ci.tests ok: green");
         assert_eq!(at(&frame, row[2]), [0, 0, 0], "build is not under ci.");
+
+        // Blue does not pulse, unlike amber: at the bottom of the beat.
+        for (params, blue) in [
+            ("{}", [40, 120, 255]),
+            (r#"{"waits":{"r":1,"g":2,"b":3}}"#, [1, 2, 3]),
+        ] {
+            let frame = render_with(
+                &ctx,
+                0.75,
+                0,
+                &FrameInputs {
+                    params,
+                    presses: "",
+                    clock_ms: 0.0,
+                    bound: "",
+                    signals: r#"{"a":" waiting ","b":"awaiting","c":"running"}"#,
+                    audio: "",
+                    system: "",
+                },
+                layout.led_count(),
+            )
+            .expect("render");
+            assert_eq!(at(&frame, row[0]), blue);
+            assert_eq!(at(&frame, row[1]), [150, 150, 165], "another word: gray");
+            assert_eq!(at(&frame, row[2]), [26, 15, 0], "amber is low");
+        }
     }
 
     /// A frame of a shipped effect with this analysis of the sound playing.

@@ -21,6 +21,12 @@ None of it is sent anywhere. There is no account to create, no identifier
 assigned, and no telemetry: the application does not count launches, does not
 report which effects run, and sends nothing it reads about the computer.
 
+**A scene you export is a file for you to give.** It is written in your Downloads
+folder, and Candeo sends it nowhere. It holds the scene's name, the model of the
+device it was saved on, and its effects by name with their settings: the texts
+you typed in them and the names of the signals they follow included. No serial
+number, no path, no computer or user name is added.
+
 **A keyboard's serial number is never written down.** The settings and the log
 identify a unit by a fingerprint derived from it, so two keyboards of the same
 model can be told apart, in the settings or in a bug report, without the serial
@@ -29,8 +35,21 @@ replaced by its fingerprint the next time Candeo saves them.
 
 **Key presses are not read**, except by an effect that declares it reacts to
 typing — and then only as key positions and times, in memory, for the effect
-being drawn. Nothing is written to the log or to disk, and nothing leaves the
-computer.
+being drawn — and while a rule set to last *until one of its keys is pressed*
+is showing: each press is then compared with the keys the rule lights, and not
+kept. What stays in memory meanwhile is which keys are held down, so that a held
+key counts once, and, for each keyboard typed on, its model and the number
+Windows gives it until it is unplugged, since only a press on the rule's models
+of keyboard counts. Nothing is written to the log or to disk, and nothing leaves
+the computer.
+
+**Which application is in front is not read**, except while a rule that waits for
+one is switched on and automations are not paused — and then only its program's
+file name, `Code.exe`, every second or so, compared in memory with the one the rule
+names. Window titles are never read. The programs that have a window open are
+listed only when you open the choice of an application in a rule. The name you
+choose is kept in the settings; none is written to the log, the copied diagnostic
+or the Activity tab, given to an AI assistant, or sent anywhere.
 
 **The sound the computer plays is not captured**, except while an effect that
 reacts to sound runs, a setting follows the sound, or Settings › Sound shows its

@@ -852,7 +852,7 @@ export interface Rule {
   /** Off until someone switches it on. */
   enabled: boolean
   devices: DeviceRef[]
-  when: CronTrigger | IdleTrigger | SignalTrigger
+  when: CronTrigger | IdleTrigger | SignalTrigger | AppTrigger
   show?: RuleShow | null
   layer?: RuleLayer | null
   /** Named `for` in the file, as the sentence reads: show Clock *for* 10 seconds. */
@@ -893,6 +893,17 @@ export interface SignalTrigger {
   hold?: boolean
 }
 
+/**
+ * Under way while a window of the program `name` is in front, once it has been
+ * read there for a second and until another, or none, has: one to two seconds
+ * after each change (#476). The rule's `for` only applies to Try.
+ */
+export interface AppTrigger {
+  kind: 'app'
+  /** The program's file name, `Code.exe`, whatever its case. */
+  name: string
+}
+
 /** The effect a rule shows, with its own settings rather than the device's. */
 export interface RuleShow {
   effect: string
@@ -922,6 +933,11 @@ export interface RuleMask {
 
 export interface RuleDuration {
   seconds: number
+  /**
+   * The layer stays until one of the keys it lights is pressed: `seconds` is then
+   * what *Try* lasts, and the rule where no key can be read.
+   */
+  untilPressed?: boolean
 }
 
 /**
@@ -1105,6 +1121,21 @@ export function tryRule(id: string): Promise<void> {
 /** Whether this system says how long the computer has been idle (#179, #183). */
 export function idleAvailable(): Promise<boolean> {
   return invoke('idle_available')
+}
+
+/** Whether this system says which application is in front (#476). */
+export function frontAvailable(): Promise<boolean> {
+  return invoke('front_available')
+}
+
+/** The programs that have a window open now, by file name, Candeo left out. */
+export function openApplications(): Promise<string[]> {
+  return invoke('open_applications')
+}
+
+/** Whether this system reads key presses, for a rule that lasts until one. */
+export function keysAvailable(): Promise<boolean> {
+  return invoke('keys_available')
 }
 
 /** A device's state, and whom it belongs to. */
@@ -1398,6 +1429,7 @@ export type ActivityChange =
   | { kind: 'effect' | 'stopped' | 'deleted' | 'layerAdded' | 'layerChanged' | 'layerRemoved'; effect: string }
   /** Back to what the device had before a rule; `null` for its regions, or its layers alone. */
   | { kind: 'back'; effect: string | null }
+  | { kind: 'scene'; name: string }
   | { kind: 'brightness'; level: number }
   | { kind: 'output'; on: boolean }
   | { kind: 'layersReordered' | 'split' | 'whole' | 'controlled' | 'released' }

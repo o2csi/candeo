@@ -28,7 +28,7 @@ use crate::runtime::composition::{
 };
 use crate::runtime::dimming::Dimming;
 use crate::runtime::{Bindings, PartError};
-use crate::storage::{EffectEntry, EffectKey, Manifest, Settings};
+use crate::storage::{EffectEntry, EffectKey, Manifest, Settings, Store};
 use crate::{AppState, CmdResult, DeviceRef, Scope};
 
 /// Longest name of a saved layer or mask, in characters: an effect's and a
@@ -285,7 +285,7 @@ fn mask_failure(error: MaskError) -> Failure {
     }
 }
 
-fn too_many() -> Failure {
+pub(crate) fn too_many() -> Failure {
     Failure::new("layerTooMany").with("max", MAX_EFFECTS)
 }
 
@@ -301,7 +301,7 @@ pub(crate) fn refusal_failure(refusal: Refusal) -> Failure {
 
 impl MaskRecord {
     /// Names nothing: the whole target.
-    fn is_whole(&self) -> bool {
+    pub(crate) fn is_whole(&self) -> bool {
         self.engine().is_whole() && self.saved.is_none() && self.unknown.is_empty()
     }
 
@@ -376,7 +376,7 @@ impl SavedMaskRecord {
 
     /// Its own fields as they mean something on `model`: all of them on its
     /// own model, or with no model given; its group and keys on another.
-    fn mask_for(&self, model: Option<(u16, u16)>) -> MaskRecord {
+    pub(crate) fn mask_for(&self, model: Option<(u16, u16)>) -> MaskRecord {
         let mut mask = self.mask.clone();
         let here = model.is_none_or(|m| (self.vid, self.pid) == (Some(m.0), Some(m.1)));
         if !here {
@@ -474,7 +474,7 @@ impl LayerSpec {
 
     /// As a saved layer keeps it: every value, as a preset does, so that a
     /// later default does not change it; no other field at its default.
-    fn saved(mut self) -> Self {
+    pub(crate) fn saved(mut self) -> Self {
         let look = self.look();
         self.set_look(look);
         self.mask = self.mask.filter(|m| !m.is_whole());
@@ -610,14 +610,14 @@ pub(crate) fn planned(
 
 // ---------------------------------------------------------------- names and ids
 
-enum NameProblem {
+pub(crate) enum NameProblem {
     Empty,
     TooLong,
 }
 
 /// A name as kept: trimmed, at least one character, at most
 /// [`MAX_NAME_LEN`]. Any text otherwise: no file is named after it.
-fn trimmed_name(typed: &str) -> Result<String, NameProblem> {
+pub(crate) fn trimmed_name(typed: &str) -> Result<String, NameProblem> {
     let name = typed.trim();
     if name.is_empty() {
         return Err(NameProblem::Empty);
@@ -643,13 +643,13 @@ fn mask_name(typed: &str) -> CmdResult<String> {
 }
 
 /// Two names differing by case alone would be one choice in a list.
-fn same_name(a: &str, b: &str) -> bool {
+pub(crate) fn same_name(a: &str, b: &str) -> bool {
     a.to_lowercase() == b.to_lowercase()
 }
 
 /// The first of `prefix1`, `prefix2`… that `taken` does not hold: short, as
 /// commands and agents name layers and masks by it.
-fn fresh_id(prefix: &str, taken: &BTreeSet<&str>) -> String {
+pub(crate) fn fresh_id(prefix: &str, taken: &BTreeSet<&str>) -> String {
     (1..)
         .map(|n| format!("{prefix}{n}"))
         .find(|id| !taken.contains(id.as_str()))
@@ -684,6 +684,33 @@ impl Settings {
             self.layers.len() - 1
         });
         &mut self.layers[i].stack
+    }
+
+    /// Replaces a target's whole stack, and returns the record it had.
+    pub(crate) fn replace_stack(
+        &mut self,
+        device: DeviceRef,
+        region: Option<&str>,
+        stack: Vec<LayerRecord>,
+    ) -> Option<StackRecord> {
+        let at = |s: &StackRecord| {
+            (s.vid, s.pid) == (device.vid, device.pid) && s.region.as_deref() == region
+        };
+        let before = self.layers.iter().find(|s| at(s)).cloned();
+        *self.stack_mut(device, region) = stack;
+        self.drop_empty_stacks();
+        before
+    }
+
+    /// Gives a target back the record [`Self::replace_stack`] took from it.
+    pub(crate) fn restore_stack(
+        &mut self,
+        device: DeviceRef,
+        region: Option<&str>,
+        record: Option<StackRecord>,
+    ) {
+        self.replace_stack(device, region, Vec::new());
+        self.layers.extend(record);
     }
 
     /// Same economy as the rest of the file: no entry without a layer.
@@ -1140,20 +1167,25 @@ fn mask_of(device: &Layout, target: Option<&Region>, positions: &[u16]) -> MaskR
 
 /// A command's target: the device, its layout, and the region named, checked
 /// as every command's is (`crate::part_of`).
-struct Aim {
-    device: DeviceRef,
-    layout: &'static Layout,
-    target: Option<&'static Region>,
+#[derive(Clone, Copy)]
+pub(crate) struct Aim {
+    pub device: DeviceRef,
+    pub layout: &'static Layout,
+    pub target: Option<&'static Region>,
 }
 
 impl Aim {
-    fn of(app: &AppHandle, device: DeviceRef, region: Option<&str>) -> CmdResult<Self> {
+    pub(crate) fn of(app: &AppHandle, device: DeviceRef, region: Option<&str>) -> CmdResult<Self> {
         Self::on(app, device, region, false)
     }
 
     /// A target nothing is written to: the whole of a split device is one too,
     /// which a rule draws over (`docs/design/composition.md` §3.6).
-    fn looked_at(app: &AppHandle, device: DeviceRef, region: Option<&str>) -> CmdResult<Self> {
+    pub(crate) fn looked_at(
+        app: &AppHandle,
+        device: DeviceRef,
+        region: Option<&str>,
+    ) -> CmdResult<Self> {
         Self::on(app, device, region, true)
     }
 
@@ -1174,7 +1206,7 @@ impl Aim {
         })
     }
 
-    fn region(&self) -> Option<&'static str> {
+    pub(crate) fn region(&self) -> Option<&'static str> {
         self.target.map(|r| r.id)
     }
 }
@@ -1193,9 +1225,9 @@ fn running(app: &AppHandle, aim: &Aim) -> Option<Vec<String>> {
 }
 
 /// `planned` with its effect's code, ready to start as layer `id`.
-fn layer_start(app: &AppHandle, id: &str, planned: Planned) -> CmdResult<LayerStart> {
+fn layer_start(store: &Store, id: &str, planned: Planned) -> CmdResult<LayerStart> {
     let start = crate::runtime::effect_start(
-        app,
+        store,
         &planned.effect,
         &serde_json::Value::Object(planned.params),
         planned.bindings,
@@ -1205,6 +1237,7 @@ fn layer_start(app: &AppHandle, id: &str, planned: Planned) -> CmdResult<LayerSt
         start,
         mask: planned.mask,
         look: planned.look,
+        unreadable: None,
     })
 }
 
@@ -1216,15 +1249,16 @@ pub(crate) fn rule_layer_start(
     layer: &RuleLayer,
     device: &'static Layout,
 ) -> CmdResult<LayerStart> {
-    let effect = crate::storage::store(app)?.effect(&EffectKey::parse(&layer.effect)?)?;
+    let store = crate::storage::store(app)?;
+    let effect = store.effect(&EffectKey::parse(&layer.effect)?)?;
     let planned = check_layer(&layer.into(), &[effect], &[], device, None)?;
-    layer_start(app, rule, planned)
+    layer_start(&store, rule, planned)
 }
 
 /// Starts `planned` as layer `id` of the running target, in place of its
 /// namesake or on top. One that does not load leaves the stack as it was.
 fn start_live(app: &AppHandle, aim: &Aim, id: &str, planned: Planned) -> CmdResult<()> {
-    let layer = layer_start(app, id, planned)?;
+    let layer = layer_start(&crate::storage::store(app)?, id, planned)?;
     let effect = layer.start.effect_id.clone();
     match app
         .state::<AppState>()
@@ -1266,7 +1300,7 @@ fn order_live(app: &AppHandle, aim: &Aim, settings: &Settings) {
 /// [`planned`] lets run, its effect loaded. Each one left out is said in the
 /// log and stays in the file.
 pub(crate) fn starts(
-    app: &AppHandle,
+    store: &Store,
     settings: &Settings,
     device: &'static Layout,
     target: Option<&'static Region>,
@@ -1276,7 +1310,7 @@ pub(crate) fn starts(
     if settings.stack_of(at, region).is_empty() {
         return Vec::new();
     }
-    let library = match crate::storage::store(app).and_then(|s| s.list_effects()) {
+    let library = match store.list_effects() {
         Ok(library) => library,
         Err(e) => {
             tracing::warn!(device = %at, region, "layers not started: {e}");
@@ -1286,7 +1320,7 @@ pub(crate) fn starts(
     planned(settings, &library, device, target)
         .into_iter()
         .filter_map(|(id, planned)| {
-            let started = planned.and_then(|p| layer_start(app, &id, p));
+            let started = planned.and_then(|p| layer_start(store, &id, p));
             match started {
                 Ok(layer) => Some(layer),
                 // Its row says *nothing to light here*: no incident.
@@ -1745,13 +1779,13 @@ pub fn start_preview_stack(
             Scope::Region(region) => (crate::find_layout(d)?, Some(region)),
         },
     };
+    let store = crate::storage::store(&app)?;
     let base = base
         .map(|b| {
             let bindings = crate::runtime::checked_bindings(b.bindings)?;
-            crate::runtime::effect_start(&app, &b.effect, &b.params, bindings)
+            crate::runtime::effect_start(&store, &b.effect, &b.params, bindings)
         })
         .transpose()?;
-    let store = crate::storage::store(&app)?;
     let settings = store.read_settings()?;
     let library = if layers.is_empty() {
         Vec::new()
@@ -1770,7 +1804,7 @@ pub fn start_preview_stack(
         let planned = check_layer(&layer.spec, &library, &settings.saved_masks, layout, target);
         let Ok(planned) = planned else { continue };
         let start = crate::runtime::effect_start(
-            &app,
+            &store,
             &planned.effect,
             &serde_json::Value::Object(planned.params),
             planned.bindings,
@@ -1780,6 +1814,7 @@ pub fn start_preview_stack(
             start,
             mask: planned.mask,
             look: planned.look,
+            unreadable: None,
         });
     }
     let effect = base.as_ref().map(|b| b.effect_id.clone());

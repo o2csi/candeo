@@ -271,6 +271,17 @@ fn an_import_the_engine_cannot_resolve_is_located() {
     assert_eq!((line, column), (2, 10));
     assert!(message.contains("export type"), "{message}");
 
+    let source_phase = lines(&[
+        "import source api from '@candeo/effects-api'",
+        "export default api.defineEffect({ render() {} })",
+    ]);
+    let (line, column, message) = first(&source_phase);
+    assert_eq!((line, column), (1, 15));
+    assert!(
+        message.contains("import source is not supported"),
+        "{message}"
+    );
+
     let dynamic = lines(&[
         "import { defineEffect } from '@candeo/effects-api'",
         "const fs = await import('node:fs')",

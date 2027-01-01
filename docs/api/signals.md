@@ -115,7 +115,11 @@ device, show an effect —
 - **while it holds**, for a state: the device shows the effect from the moment
   the value arrives until it changes, expires or is erased;
 - **for a few seconds**, for an event: a flash at each receipt, so a doorbell rung
-  again flashes again.
+  again flashes again;
+- **until one of its keys is pressed**, for something to acknowledge: the keys stay
+  lit after the value changed or expired, and go out when you press one of them. For
+  a rule that keeps your lighting underneath, on Windows. Each press is compared
+  with those keys and not kept.
 
 **Send a test signal**, in Settings, tries a rule before any sender exists; the
 list above it shows what arrived, and when each value expires.
@@ -150,7 +154,9 @@ An effect declaring `inputs: ['signals']` receives every value held, by name, in
 senders using those exact names; binding a setting, above, works with any effect.
 
 *Status row*, shipped with Candeo, is one: a key of the top row per signal, by
-name, only those starting with its *prefix* setting when it has one. Another, to copy into your effects folder as `Meters.ts` — each number
+name, only those starting with its *prefix* setting when it has one. It reads
+`ok`, `running`, `waiting` or `failed` and words like them as green, amber, blue
+and red, and a number as a level. Another, to copy into your effects folder as `Meters.ts` — each number
 received drawn as a bar, one row per signal:
 
 ```ts

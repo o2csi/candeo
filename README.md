@@ -51,7 +51,8 @@ Brazilian Portuguese, simplified Chinese or Japanese. *Settings* changes it.
 Waves, rain, a starry night, a clock, scrolling text, ripples from the keys you
 press, fireworks on the beat. Each effect is drawn on a picture of your
 keyboard as you change its settings, and the settings you like are kept as
-presets. Your keyboard's own built-in effects are there too.
+presets. A whole lighting, layers included, is kept as a scene, and shared as a
+file. Your keyboard's own built-in effects are there too.
 
 ### Laptops, not only keyboards
 
@@ -88,9 +89,11 @@ plays, never the microphone, and records nothing.
 
 <img src="packaging/store/screenshots/en-us/05-automations.png" width="850" alt="The Automations view with its rules.">
 
-- **Rules** run an effect at a time of day, on a schedule, or when the computer
-  has been idle: the time on the hour, the keyboard dark at night. The Activity
-  tab says which one lit the keyboard, and when.
+- **Rules** run an effect at a time of day, on a schedule, when the computer
+  has been idle, or while an application is in front (Windows): the time on the
+  hour, the keyboard dark at night, a lighting for your editor. One can light
+  a few keys until you press one of them. The Activity tab says which one lit the
+  keyboard, and when.
   [Rules](https://o2csi.github.io/candeo/automations.html)
 - **Signals** let a script, a build or Home Assistant set a named value that a
   rule waits for: the keyboard red when a build fails.
@@ -192,7 +195,8 @@ when:
 
 Both listeners are off until you turn them on. A keyboard's serial number is
 never written down, key presses and sound are read only by an effect that
-reacts to them, in memory. The whole policy is in [`PRIVACY.md`](PRIVACY.md).
+reacts to them, in memory, and key presses by a rule waiting for one of its
+keys, which keeps none. The whole policy is in [`PRIVACY.md`](PRIVACY.md).
 
 ## Building
 

@@ -201,7 +201,7 @@ jobs:
       # Official binaries published by RustSec, checksum verified: a few
       # seconds, where letting `cargo install cargo-audit` compile the tool
       # cost six of the job's 6 min 08.
-      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+      - uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2.91.2
         with: { tool: cargo-audit }
       # A direct call rather than `rustsec/audit-check@v2.0.0`: the wrapper runs
       # on a deprecated Node.js 20, which GitHub already forces onto Node 24
@@ -218,8 +218,8 @@ jobs:
       # in the job's output.
       #
       # What does not change: the same binary — the action only called it —,
-      # the same `.cargo/audit.toml`, which carries the RUSTSEC-2024-0429
-      # exception, the same advisory database downloaded again on every run,
+      # the same `.cargo/audit.toml`, which carries the justified
+      # exceptions, the same advisory database downloaded again on every run,
       # and the "unmaintained" warnings (six to date) stay non-blocking.
       #
       # What tightens, deliberately: the action passed `ignoreReturnCode` and

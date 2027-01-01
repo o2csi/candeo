@@ -24,6 +24,16 @@ const api = vi.hoisted(() => ({
 }))
 vi.mock('../api/candeo', () => api)
 
+const sceneApi = vi.hoisted(() => ({
+  listScenes: vi.fn(),
+  sceneContent: vi.fn(),
+  saveScene: vi.fn(),
+  updateScene: vi.fn(),
+  applyScene: vi.fn(),
+  undoScene: vi.fn(),
+}))
+vi.mock('../api/scenes', () => sceneApi)
+
 const keyboard = { vid: 1, pid: 2 }
 const other = { vid: 1, pid: 3 }
 
@@ -52,8 +62,12 @@ function settings(part: Partial<Settings> = {}): Settings {
 /** A promise settled from outside, to hold a call in flight. */
 function deferred<T>() {
   let resolve!: (value: T) => void
-  const promise = new Promise<T>((r) => (resolve = r))
-  return { promise, resolve }
+  let reject!: (reason: Error) => void
+  const promise = new Promise<T>((yes, no) => {
+    resolve = yes
+    reject = no
+  })
+  return { promise, resolve, reject }
 }
 
 /** The module keeps its state between calls: each test starts from a fresh one. */
@@ -69,6 +83,7 @@ beforeEach(() => {
   vi.resetModules()
   vi.useFakeTimers()
   stubWindow()
+  for (const fn of Object.values(sceneApi)) fn.mockReset()
   for (const fn of Object.values(api)) if (typeof fn === 'function') fn.mockReset()
   api.rememberEffectParams.mockResolvedValue(undefined)
   api.setEffectParams.mockResolvedValue(undefined)
@@ -908,5 +923,178 @@ describe('sendLive', () => {
 
     await vi.advanceTimersByTimeAsync(40)
     expect(send.mock.calls).toEqual([[{ opacity: 10 }], [{ opacity: 30 }]])
+  })
+})
+
+describe('scenes', () => {
+  const calm = { name: 'Calm', effect: 'Wave', layers: 0 }
+
+  /** Everything that reads or replaces the lighting kept for a device. */
+  const commands = ['save', 'update', 'apply'] as const
+
+  async function ready() {
+    sceneApi.saveScene.mockResolvedValue({ scenes: [calm], leftOut: [] })
+    sceneApi.updateScene.mockResolvedValue({ scenes: [calm], leftOut: [] })
+    sceneApi.applyScene.mockResolvedValue({ application: 1, name: 'Calm', device: keyboard })
+    const s = await fresh()
+    const { writing } = await import('./useSettings')
+    const run = {
+      save: () => s.saveScene('Calm', keyboard),
+      update: () => s.updateScene('Calm', keyboard),
+      apply: () => s.applyScene('Calm', keyboard),
+    }
+    const called = { save: sceneApi.saveScene, update: sceneApi.updateScene, apply: sceneApi.applyScene }
+    return { s, writing, run, called }
+  }
+
+  const tick = () => vi.advanceTimersByTimeAsync(0)
+
+  it.each(commands)('%s waits for a value of the base to be written', async (command) => {
+    const { s, run, called } = await ready()
+    const write = deferred<void>()
+    api.rememberEffectParams.mockReturnValue(write.promise)
+    s.adjust(keyboard, 'Wave', specs, 'speed', 1.5, false)
+
+    const done = run[command]()
+    await tick()
+    // Without waiting for the slider to rest.
+    expect(api.rememberEffectParams.mock.calls).toEqual([[keyboard, 'Wave', { speed: 1.5 }]])
+    expect(called[command]).not.toHaveBeenCalled()
+    write.resolve()
+    await done
+    expect(called[command]).toHaveBeenCalledExactlyOnceWith('Calm', keyboard)
+  })
+
+  it.each(commands)('%s waits for a binding of the base', async (command) => {
+    const { s, run, called } = await ready()
+    const write = deferred<void>()
+    api.rememberEffectBindings.mockReturnValue(write.promise)
+    s.bind(keyboard, 'Wave', specs, 'color', 'signal:x', false)
+
+    const done = run[command]()
+    await tick()
+    expect(called[command]).not.toHaveBeenCalled()
+    write.resolve()
+    await done
+    expect(called[command]).toHaveBeenCalledTimes(1)
+  })
+
+  // A layer's values, its bindings and its look: the view hands each to `writing`.
+  it.each(commands)('%s waits for a layer, on any region of the device alone', async (command) => {
+    const { writing, run, called } = await ready()
+    const write = deferred<void>()
+    void writing({ ...keyboard, region: 'lid' }, write.promise)
+    void writing(other, new Promise(() => {}))
+    writing(other, Promise.reject(new Error('elsewhere'))).catch(() => {})
+
+    const done = run[command]()
+    await tick()
+    expect(called[command]).not.toHaveBeenCalled()
+    write.resolve()
+    await done
+    expect(called[command]).toHaveBeenCalledTimes(1)
+  })
+
+  it.each(commands)('%s gives up when a write failed', async (command) => {
+    const { s, run, called } = await ready()
+    api.rememberEffectParams.mockRejectedValue(new Error('disk full'))
+    s.adjust(keyboard, 'Wave', specs, 'speed', 1.5, false)
+    await expect(run[command]()).rejects.toThrow('disk full')
+    expect(called[command]).not.toHaveBeenCalled()
+  })
+
+  it.each(commands)('%s gives up when a layer could not be written', async (command) => {
+    const { writing, run, called } = await ready()
+    const write = deferred<void>()
+    writing(keyboard, write.promise).catch(() => {})
+    const done = run[command]()
+    write.reject(new Error('disk full'))
+    await expect(done).rejects.toThrow('disk full')
+    expect(called[command]).not.toHaveBeenCalled()
+  })
+
+  it('gives up only once nothing is on its way any more', async () => {
+    const { s, writing, run } = await ready()
+    const sent = deferred<void>()
+    api.setEffectBindings.mockReturnValue(sent.promise)
+    s.bind(keyboard, 'Wave', specs, 'color', 'signal:x', true)
+    writing(keyboard, Promise.reject(new Error('disk full'))).catch(() => {})
+    const over = vi.fn()
+    const done = run.apply().catch(over)
+    await tick()
+    expect(over).not.toHaveBeenCalled()
+    sent.resolve()
+    await done
+    expect(over).toHaveBeenCalledWith(new Error('disk full'))
+  })
+
+  it('waits for a binding on its way to the engine, and lets no tab be opened meanwhile', async () => {
+    const { s, run, called } = await ready()
+    const { replacing } = await import('./useSettings')
+    const sent = deferred<void>()
+    api.setEffectBindings.mockReturnValue(sent.promise)
+    s.bind(keyboard, 'Wave', specs, 'color', 'signal:x', true)
+    const done = run.apply()
+    await tick()
+    expect(called.apply).not.toHaveBeenCalled()
+    expect(replacing.value).toBe(true)
+    sent.resolve()
+    await done
+    expect(called.apply).toHaveBeenCalledTimes(1)
+    expect(replacing.value).toBe(false)
+
+    sceneApi.applyScene.mockRejectedValue(new Error('no'))
+    await expect(run.apply()).rejects.toThrow('no')
+    expect(replacing.value).toBe(false)
+  })
+
+  it('writes what was moved on another region before applying', async () => {
+    const { s } = await ready()
+    const lid = { ...keyboard, region: 'lid' }
+    const order: string[] = []
+    api.rememberEffectParams.mockImplementation(async (t: { region: string }, _: string, p: { speed: number }) => void order.push(`${t.region} ${p.speed}`))
+    sceneApi.applyScene.mockImplementation(async () => void order.push('apply'))
+    s.adjust({ ...keyboard, region: 'base' }, 'Wave', specs, 'speed', 1.5, false)
+    await s.applyScene('Calm', lid)
+    expect(order).toEqual(['base 1.5', 'apply'])
+  })
+
+  it('sends nothing to the engine after applying', async () => {
+    const { s } = await ready()
+    const order: unknown[] = []
+    api.setEffectParams.mockImplementation(async (_: unknown, p: { speed: number }) => void order.push(p.speed))
+    sceneApi.applyScene.mockImplementation(async () => void order.push('apply'))
+    s.adjust(keyboard, 'Wave', specs, 'speed', 1.2, true)
+    s.adjust(keyboard, 'Wave', specs, 'speed', 1.5, true)
+    await s.applyScene('Calm', keyboard)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(order).toEqual([1.2, 1.5, 'apply'])
+    expect(api.rememberEffectParams).toHaveBeenCalledTimes(1)
+  })
+
+  it('applies to the target of the click', async () => {
+    const { s } = await ready()
+    const write = deferred<void>()
+    api.rememberEffectParams.mockReturnValue(write.promise)
+    s.adjust(keyboard, 'Wave', specs, 'speed', 1.5, false)
+    const selected = { ...keyboard, region: 'lid' }
+    const done = s.applyScene('Calm', selected)
+    Object.assign(selected, other, { region: 'base' })
+    write.resolve()
+    await done
+    expect(sceneApi.applyScene).toHaveBeenCalledWith('Calm', { ...keyboard, region: 'lid' })
+  })
+
+  it('keeps the list a command answered with over an older read', async () => {
+    const { s } = await ready()
+    const read = deferred<unknown[]>()
+    sceneApi.listScenes.mockReturnValue(read.promise)
+    const loading = s.loadScenes()
+    await s.saveScene('Calm', keyboard)
+    read.resolve([])
+    await loading
+    expect(s.scenes.value).toEqual([calm])
+    s.dropAll()
+    expect(s.scenes.value).toEqual([])
   })
 })

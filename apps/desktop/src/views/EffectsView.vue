@@ -78,6 +78,12 @@ const shut = { devices: ref(false), effects: ref(false) }
  * base's is the panel as it was, a layer's adds *Mask and blend* and *Save the
  * layer…*. A layer's look and settings change live on the device and are
  * saved at once, as an applied effect's are (#218).
+ *
+ * ## Scenes: the whole lighting, picked like an effect
+ *
+ * *Your scenes* stands above the effects while the base is selected
+ * (`docs/design/scenes.md`). A picked scene takes the preview and the card
+ * until it is applied, or something else is picked.
  */
 
 import { computed, nextTick, onBeforeUnmount, onMounted, watch } from 'vue'
@@ -151,6 +157,21 @@ import {
   type PreviewBase,
   type SavedLayerRecord,
 } from '../api/layers'
+import {
+  deleteScene,
+  exportScene,
+  importScene,
+  renameScene,
+  restoreScene,
+  sceneUndo,
+  reviewSceneFile,
+  startPreviewScene,
+  type SceneContent,
+  type SceneLayer,
+  type ScenePreview,
+  type SceneReview,
+  type SceneUndo,
+} from '../api/scenes'
 import { deviceOf, regionOf, targetFor, targetKey, type Target } from '../api/target'
 import type {
   DeviceInfo,
@@ -169,6 +190,7 @@ import LayerStack from '../components/LayerStack.vue'
 import SaveDialog from '../components/SaveDialog.vue'
 import RuleLines from '../components/RuleLines.vue'
 import SavedLayers from '../components/SavedLayers.vue'
+import SceneCard from '../components/SceneCard.vue'
 import { declaredBindings, readsSignal, readsSound, readsSystem, rebound } from '../composables/bindings'
 import DeviceStatusDot from '../components/DeviceStatusDot.vue'
 import EffectSwatch from '../components/EffectSwatch.vue'
@@ -222,6 +244,7 @@ import {
   type MaskAction,
   type MaskContext,
   type MaskPick,
+  type MenuItem,
   type SavedItem,
   type SavedLayerView,
   type Selection,
@@ -240,6 +263,20 @@ import { isSplit, regionStatus } from '../composables/regions'
 import { applies, wants, type Offers } from '../composables/applies'
 import { useBoards } from '../composables/boards'
 import { offeredAsLayer, valveGames } from '../composables/games'
+import {
+  canApplyScene,
+  canSaveScene,
+  pickedScene,
+  proposedScene,
+  reviewItems,
+  sceneItems,
+  sceneRows,
+  showsScenes,
+  undoFor,
+  drawsNothing,
+  sceneImports,
+  type ScenePick,
+} from '../composables/scenes'
 import { overlaySentence, ruleLines, type RuleLine } from '../composables/ruleLines'
 import { isLook } from '../keyboard/illustration'
 import {
@@ -249,7 +286,7 @@ import {
   useEffects,
   type HardwareEffect,
 } from '../composables/useEffects'
-import { apart, merge, sendLive, useSettings } from '../composables/useSettings'
+import { apart, merge, replacing, sendLive, useSettings, writing } from '../composables/useSettings'
 import {
   DRAWN_KEYBOARD,
   drawnEffect,
@@ -266,7 +303,7 @@ import { refreshLibrary, relistLibrary } from '../editor/library'
 import { joinNames, t } from '../i18n'
 import { localized } from '../i18n/text'
 import { painted, toggled } from '../keyboard/keySelection'
-import { useSimulatorFeed, type PreviewedStack } from '../keyboard/simulatorFeed'
+import { useSimulatorFeed, type PreviewedScene, type PreviewedStack } from '../keyboard/simulatorFeed'
 
 /** Engine polling period, in milliseconds. */
 const STATUS_PERIOD = 1000
@@ -327,6 +364,14 @@ const {
   installSavedLayers,
   savedMasks,
   installSavedMasks,
+  scenes,
+  installScenes,
+  loadScenes,
+  sceneContent,
+  saveScene,
+  updateScene,
+  applyScene,
+  undoScene,
   flush: flushParams,
   error: paramsError,
   dismissError: dismissParamsError,
@@ -468,6 +513,14 @@ const layer = computed(() => selectedLayer(selection.value, stack.value))
 
 /** A saved layer picked in *Your layers*, previewed whole in the selected row's place (§5.3). */
 const savedPicked = ref<string | null>(null)
+/** The scene picked in the gallery: previewed whole in the base's place. */
+const scenePick = ref<ScenePick | null>(null)
+const scenePicked = computed(() => pickedScene(scenePick.value, targetId.value, selection.value))
+/** What it is on the selected target, once its preview has answered. */
+const sceneAnswer = ref<ScenePreview | null>(null)
+const sceneShown = computed(() =>
+  sceneAnswer.value?.name === scenePicked.value ? sceneAnswer.value : null,
+)
 const savedPick = computed<SavedLayerRecord | null>(() =>
   savedPicked.value === null
     ? null
@@ -799,6 +852,7 @@ async function followDevice(): Promise<void> {
 watch(targetId, () => {
   // What the previous target's row previewed is not this one's.
   leaveRow()
+  sceneLeft.value = null
   pending.value = { look: {} }
   if (loaded.value) void followDevice()
 })
@@ -1022,6 +1076,12 @@ function previewRuns(id: string | null): boolean {
 const previewError = computed<string | null>(() => {
   const p = report.value.preview
   if (!p) return null
+  if (scenePicked.value !== null) {
+    // Why it cannot run there is said in its card.
+    const scene = sceneShown.value
+    const failed = scene && !scene.refused && !p.running && p.effectId === scene.effect
+    return failed ? p.error : null
+  }
   const wanted = stackPreview.value
   if (wanted) {
     // The row being edited first: it is the one being looked at.
@@ -1037,6 +1097,8 @@ const previewError = computed<string | null>(() => {
 async function refreshStatus(): Promise<void> {
   try {
     report.value = await engineStatus()
+    // Rust alone knows when the lighting changed: asked only while one is offered.
+    if (sceneOffer.value) await readSceneUndo()
   } catch (e) {
     problem.value = e
   }
@@ -1431,6 +1493,30 @@ const phaseAfter = computed<Phase | null>(() =>
     : (phases.value[phases.value.indexOf(phaseOf(welcome.value)) + 1] ?? null),
 )
 
+/** Counts the previews asked for: an answer to an earlier one is dropped. */
+let scenesAsked = 0
+
+const scenePreviewed = computed<PreviewedScene | null>(() => {
+  const name = scenePicked.value
+  const where = target.value
+  if (name === null || !where) return null
+  return {
+    key: name,
+    start: async () => {
+      const mine = ++scenesAsked
+      try {
+        const answer = await startPreviewScene(name, where)
+        // Its layers' errors come with the status: the one held is of the
+        // preview before, whose layers may bear the same ids.
+        await refreshStatus()
+        if (mine === scenesAsked) sceneAnswer.value = answer
+      } catch (e) {
+        if (mine === scenesAsked) throw e
+      }
+    },
+  }
+})
+
 const { frame, restartPreview } = useSimulatorFeed({
   layout: () => (guidePreview.value && welcome.value ? fallback.value : board.value),
   // The guide's drawing is a keyboard of its own, whatever device is selected.
@@ -1451,6 +1537,9 @@ const { frame, restartPreview } = useSimulatorFeed({
   // A stack wins over the single effect: the target's layers around the row
   // being edited.
   previewedStack: () => stackPreview.value,
+  // A picked scene over both: Rust composes it.
+  previewedScene: () => (welcome.value ? null : scenePreviewed.value),
+  dark: () => !welcome.value && drawsNothing(sceneShown.value),
   // What it *is* drawn as, which is a different promise: a legend of what the
   // effect was seen doing, not the device's frames. The note below says so.
   illustrated: () => {
@@ -1735,6 +1824,8 @@ async function readLibrary(list = refreshLibrary): Promise<void> {
   if (mine !== reading) return
   library.value = entries
   missingBuiltinNames.value = missing
+  // A picked scene may hold any effect that changed.
+  if (scenePicked.value !== null) restartPreview()
 }
 
 /**
@@ -2059,7 +2150,7 @@ function setLayerSettings(values: EffectParams, bindings: Bindings, commit: bool
     if (previewRuns(l.id)) {
       sendLive(`preview-layer:${l.id}`, (v) => setPreviewLayerParams(l.id, v), values)
     }
-    if (commit) void rememberLayerParams(where, l.id, values).catch(fail)
+    if (commit) void writing(where, rememberLayerParams(where, l.id, values)).catch(fail)
     return
   }
   draft.value = { key: draftKey.value, values, bindings }
@@ -2079,7 +2170,7 @@ function setLayerBindingsHere(bindings: Bindings): void {
       where,
       stack.value.map((x) => (x.id === l.id ? withSettings(x, apart(specs.value, paramValues.value), bindings) : x)),
     )
-    void setLayerBindings(where, l.id, bindings).catch(fail)
+    void writing(where, setLayerBindings(where, l.id, bindings)).catch(fail)
     if (previewRuns(l.id)) void setPreviewLayerBindings(l.id, bindings).catch(fail)
     return
   }
@@ -2100,7 +2191,9 @@ function onParamCommit(): void {
   if (!where || !c) return
   if (selection.value.kind !== 'base') {
     const l = layer.value
-    if (ownLayer.value && l) void rememberLayerParams(where, l.id, paramValues.value).catch(fail)
+    if (ownLayer.value && l) {
+      void writing(where, rememberLayerParams(where, l.id, paramValues.value)).catch(fail)
+    }
     return
   }
   settle(where, c.id)
@@ -2379,10 +2472,12 @@ const waiting = computed(() => firmwareRuns.value && stack.value.length > 0)
 /** Drops what belonged to the row left: a saved layer previewed, *Only this layer*, a selection, a draft. */
 function leaveRow(): void {
   savedPicked.value = null
+  scenePick.value = null
   solo.value = false
   selecting.value = null
   draft.value = null
-  dialog.value = null
+  // A file's review is about no row.
+  if (dialog.value?.kind !== 'importScene') dialog.value = null
   maskDeleted.value = null
 }
 
@@ -2399,6 +2494,7 @@ function selectRow(next: Selection): void {
 function pickEffect(id: string): void {
   chosenEffect.value = id
   savedPicked.value = null
+  scenePick.value = null
 }
 
 /** A saved layer picked: previewed whole, effect, settings, mask and look (§5.3). */
@@ -2412,6 +2508,7 @@ function pickSaved(name: string): void {
 /** Back to what the row runs: its effect, its look. */
 function cancelPreview(): void {
   savedPicked.value = null
+  scenePick.value = null
   draft.value = null
   void followDevice()
 }
@@ -2458,7 +2555,9 @@ function originText(c: Choice): string {
 
 /** The one state the preview's header says (§3). */
 const stateLine = computed(() =>
-  previewState(Boolean(selectedEffect.value?.hardware), showsDevice.value),
+  scenePicked.value !== null
+    ? 'preview'
+    : previewState(Boolean(selectedEffect.value?.hardware), showsDevice.value),
 )
 
 /** The selected layer's lights, outlined in dashes over the frame (§4.3). */
@@ -2503,7 +2602,7 @@ function changeLook(patch: Look, commit: boolean): void {
   if (!solo.value && previewRuns(l.id)) {
     sendLive(`preview-look:${l.id}`, (v) => setPreviewLook(l.id, v), look)
   }
-  if (commit) void rememberLayerLook(where, l.id, look).catch(fail)
+  if (commit) void writing(where, rememberLayerLook(where, l.id, look)).catch(fail)
 }
 
 function onBlend(blend: Blend): void {
@@ -2525,8 +2624,9 @@ function onFollows(follows: Dimming | null, commit: boolean): void {
  */
 async function layerCommand(command: () => Promise<unknown>): Promise<boolean> {
   problem.value = null
+  const where = target.value
   try {
-    await command()
+    await (where ? writing(where, command()) : command())
     return true
   } catch (e) {
     problem.value = e
@@ -2881,6 +2981,239 @@ async function undoDeleteSaved(): Promise<void> {
   }
 }
 
+// ---------------------------------------------------------------- scenes
+
+/** One just deleted, at its place, until the next change to the scenes. */
+const sceneDeleted = ref<{ deletion: number; at: number; name: string } | null>(null)
+
+const showScenes = computed(() =>
+  showsScenes(selection.value, target.value),
+)
+
+const sceneViews = computed(() =>
+  scenes.value.map((s) => {
+    const effect = effectName(s.effect) ?? nameOfKey(s.effect)
+    return {
+      name: s.name,
+      line: withLayers(effect, s.layers),
+      effect,
+      swatch: swatchOf(s.effect),
+      pressed: scenePicked.value === s.name,
+    }
+  }),
+)
+
+/** *Update* takes the lighting kept for the target: its effect must be there. */
+const sceneMenu = computed<MenuItem[]>(() => [
+  ...(library.value.some((e) => e.id === lastAppliedOn(target.value)) ? [{ id: 'update', label: t('scenes.update') }] : []),
+  { id: 'rename', label: t('layers.saved.rename') },
+  { id: 'export', label: t('scenes.export') },
+  { id: 'delete', label: t('layers.saved.delete'), danger: true },
+])
+
+const layerMenu = computed<MenuItem[]>(() => [
+  { id: 'rename', label: t('layers.saved.rename') },
+  { id: 'delete', label: t('layers.saved.delete'), danger: true },
+])
+
+function onSavedLayerAct(name: string, action: string): void {
+  if (action === 'rename') dialog.value = { kind: 'renameLayer', name }
+  else void deleteSaved(name)
+}
+
+function onSceneAct(name: string, action: string): void {
+  if (action === 'update') void askScene(name)
+  else if (action === 'rename') dialog.value = { kind: 'renameScene', name }
+  else if (action === 'export') void giveScene(name)
+  else void removeScene(name)
+}
+
+function pickScene(name: string): void {
+  // The one shown already: its preview runs, and would not start again.
+  if (targetId.value === null || scenePicked.value === name) return
+  leaveRow()
+  sceneAnswer.value = null
+  scenePick.value = { name, target: targetId.value }
+}
+
+const sceneEffect = computed(() =>
+  choices.value.find((c) => c.id === sceneShown.value?.effect),
+)
+const sceneLayers = computed(() =>
+  sceneShown.value
+    ? sceneRows(sceneShown.value, report.value.preview?.layers ?? [], (id) => effectName(id) ?? nameOfKey(id))
+    : [],
+)
+
+/** *Save the scene…*: the base's card shows what is applied (§3). */
+const canSaveSceneHere = computed(() =>
+  canSaveScene({
+    selection: selection.value,
+    picked: scenePicked.value,
+    hardware: Boolean(selectedEffect.value?.hardware),
+    applied: applied.value,
+  }),
+)
+
+/** Opens the dialog on what a scene would hold now: a new one, or `update`. */
+async function askScene(update: string | null): Promise<void> {
+  const where = target.value
+  if (!where || working.value) return
+  problem.value = null
+  working.value = true
+  try {
+    const content = await sceneContent(where)
+    dialog.value = { kind: 'scene', where, content, update }
+  } catch (e) {
+    problem.value = e
+  } finally {
+    working.value = false
+  }
+}
+
+/** The layers a scene was just saved without, until closed. */
+const sceneLeft = ref<{ name: string; layers: readonly SceneLayer[] } | null>(null)
+
+/** A scene changed under its name: its preview is no longer it. */
+function sceneChanged(): void {
+  sceneDeleted.value = null
+  if (scenePicked.value !== null) restartPreview()
+}
+
+async function removeScene(name: string): Promise<void> {
+  const at = scenes.value.findIndex((s) => s.name === name)
+  problem.value = null
+  try {
+    const gone = await deleteScene(name)
+    installScenes(gone.scenes)
+    sceneDeleted.value = { deletion: gone.deletion, at, name }
+    if (scenePicked.value === name) cancelPreview()
+    announce(t('scenes.deleted', { name }))
+  } catch (e) {
+    problem.value = e
+  }
+}
+
+async function undoRemoveScene(): Promise<void> {
+  const gone = sceneDeleted.value
+  if (!gone) return
+  sceneDeleted.value = null
+  problem.value = null
+  try {
+    installScenes(await restoreScene(gone.deletion))
+    announce(t('scenes.restored'))
+  } catch (e) {
+    problem.value = e
+  }
+}
+
+/** A scene's file written, or a scene taken in from one, until closed. */
+const sceneFileSaid = ref<string | null>(null)
+
+async function giveScene(name: string): Promise<void> {
+  problem.value = null
+  sceneFileSaid.value = null
+  try {
+    sceneFileSaid.value = t('scenes.exported', { name, file: await exportScene(name) })
+  } catch (e) {
+    problem.value = e
+  }
+}
+
+const sceneFileInput = ref<HTMLInputElement | null>(null)
+
+const imports = sceneImports({
+  review: reviewSceneFile,
+  add: importScene,
+  clear: () => {
+    problem.value = null
+    sceneFileSaid.value = null
+    if (dialog.value?.kind === 'importScene') dialog.value = null
+  },
+  // Never in place of a dialog opened meanwhile.
+  show: (file) => {
+    if (dialog.value === null) dialog.value = { kind: 'importScene', ...file }
+  },
+  refuse: (e) => {
+    problem.value = e
+  },
+  added: (list, notice) => {
+    installScenes(list)
+    sceneDeleted.value = null
+    sceneFileSaid.value = notice
+  },
+  hasTarget: () => targetId.value !== null,
+  preview: (name) => {
+    if (selection.value.kind !== 'base') selectRow(BASE)
+    pickScene(name)
+  },
+})
+
+function chooseSceneFile(e: Event): void {
+  const input = e.target as HTMLInputElement
+  const file = input.files?.[0]
+  // Emptied, so that the same file can be chosen again.
+  input.value = ''
+  if (file) void imports.choose(file)
+}
+
+/** The last scene applied, on any target, while Rust can give back what it replaced. */
+const sceneOffer = ref<SceneUndo | null>(null)
+const sceneOffered = computed(() => undoFor(sceneOffer.value, target.value))
+const undoButton = ref<HTMLButtonElement | null>(null)
+
+async function readSceneUndo(): Promise<void> {
+  const before = sceneOffer.value
+  const now = await sceneUndo()
+  // An application answered meanwhile is newer than this read.
+  if (sceneOffer.value === before) sceneOffer.value = now
+}
+
+/** Replaces the lighting whole, a scene or its *Undo*, and reads everything back. */
+async function replaceLighting(command: () => Promise<void>): Promise<void> {
+  if (working.value) return
+  problem.value = null
+  working.value = true
+  try {
+    await command()
+  } catch (e) {
+    problem.value = e
+  } finally {
+    await reloadSettings()
+    await refreshStatus()
+    working.value = false
+  }
+}
+
+async function applyPicked(): Promise<void> {
+  const where = target.value
+  const name = scenePicked.value
+  if (!where || name === null) return
+  await replaceLighting(async () => {
+    sceneOffer.value = await applyScene(name, where)
+    removed.value = null
+    scenePick.value = null
+    announce(t('scenes.applied', { name }))
+  })
+  if (scenePicked.value !== null) return
+  void followDevice()
+  // *Apply* is disabled now: the focus goes to what can be done next.
+  await nextTick()
+  undoButton.value?.focus()
+}
+
+async function undoApplied(): Promise<void> {
+  const offer = sceneOffered.value
+  if (!offer) return
+  await replaceLighting(async () => {
+    await undoScene(offer)
+    sceneOffer.value = null
+    removed.value = null
+    announce(t('scenes.undone'))
+  })
+  if (scenePicked.value === null) void followDevice()
+}
+
 /** A saved mask just deleted, under the `select`, until the next change (§5.4). */
 const maskDeleted = ref<{ deleted: DeletedMask; name: string; count: number } | null>(null)
 const maskDeletedView = computed(() =>
@@ -2952,11 +3285,16 @@ type Dialog =
   | { kind: 'mask' }
   | { kind: 'renameMask'; id: string }
   | { kind: 'renameLayer'; name: string }
+  | { kind: 'scene'; where: Target; content: SceneContent; update: string | null }
+  | { kind: 'renameScene'; name: string }
+  | { kind: 'importScene'; text: string; review: SceneReview }
 const dialog = ref<Dialog | null>(null)
 
 interface DialogContent {
   title: string
   name: string
+  /** The name stays: an update. */
+  fixed?: boolean
   items: SavedItem[]
   note?: string
   confirm: string
@@ -3014,6 +3352,63 @@ const dialogContent = computed<DialogContent | null>(() => {
       taken: (name) => nameTaken(name, maskNames, current),
       submit: async (name) => {
         installSavedMasks(await renameMask(d.id, name))
+        announce(t('layers.announce.renamed', { name }))
+      },
+    }
+  }
+  if (d.kind === 'scene') {
+    const { where, content, update } = d
+    const named = (id: string) => effectName(id) ?? nameOfKey(id)
+    return {
+      title: update === null ? t('scenes.saveTitle') : t('scenes.updateTitle', { name: update }),
+      name: update ?? proposedScene(named(content.effect), scenes.value),
+      fixed: update !== null,
+      items: sceneItems(content, named),
+      note: update === null ? t('scenes.saveNote') : t('scenes.updateNote'),
+      confirm: update === null ? t('layers.save.save') : t('scenes.updateConfirm'),
+      taken: (name) =>
+        update === null &&
+        nameTaken(
+          name,
+          scenes.value.map((s) => s.name),
+        ),
+      submit: async (name) => {
+        const left = await (update === null ? saveScene(name, where) : updateScene(name, where))
+        sceneLeft.value = left.length > 0 ? { name, layers: left } : null
+        sceneChanged()
+        announce(update === null ? t('scenes.saved', { name }) : t('scenes.updated', { name }))
+      },
+    }
+  }
+  if (d.kind === 'importScene') {
+    return {
+      title: t('scenes.importTitle'),
+      name: d.review.name,
+      fixed: true,
+      items: reviewItems(d.review, (id) => effectName(id) ?? nameOfKey(id)),
+      note: t('scenes.importNote'),
+      confirm: t('scenes.importConfirm'),
+      taken: () => false,
+      submit: () => imports.add(d.text),
+    }
+  }
+  if (d.kind === 'renameScene') {
+    return {
+      title: t('scenes.renameTitle', { name: d.name }),
+      name: d.name,
+      items: [],
+      confirm: t('layers.save.rename'),
+      taken: (name) =>
+        nameTaken(
+          name,
+          scenes.value.map((s) => s.name),
+          d.name,
+        ),
+      submit: async (name) => {
+        installScenes(await renameScene(d.name, name))
+        sceneDeleted.value = null
+        const pick = scenePick.value
+        if (pick?.name === d.name) scenePick.value = { ...pick, name }
         announce(t('layers.announce.renamed', { name }))
       },
     }
@@ -3131,6 +3526,8 @@ onMounted(async () => {
       .then(() => {
         // Same effect, new code: nothing the preview watches has changed.
         if (before !== undefined && versionOf() !== before) restartPreview()
+        // Their effect may have another name.
+        return loadScenes()
       })
       .catch((e: unknown) => (listError.value = e))
   })
@@ -3143,7 +3540,11 @@ onMounted(async () => {
   // Before anything else: Apply and the preview start from the remembered
   // values, and reading them afterwards would leave a window where the effect
   // would start on its defaults.
-  await Promise.all([loadSettings(), readRules()])
+  await Promise.all([
+    loadSettings(),
+    readRules(),
+    Promise.all([loadScenes(), readSceneUndo()]).catch((e: unknown) => (problem.value = e)),
+  ])
 
   await refresh()
 
@@ -3203,7 +3604,7 @@ onBeforeUnmount(() => {
     @leave="leaveWelcome"
   />
   <!-- Until the devices are read, which of the two screens to show is not known. -->
-  <section v-else-if="devices.length > 0 || loaded" class="studio" :class="{ 'shut-1': shutDevices, 'shut-2': shutEffects }">
+  <section v-else-if="devices.length > 0 || loaded" class="studio" :class="{ 'shut-1': shutDevices, 'shut-2': shutEffects }" :inert="replacing || undefined">
     <!-- --------------------------------------------------------- devices -->
     <section class="col devices" data-tour="controlled" :class="{ shut: shutDevices }" :aria-label="t('effects.columns.devices')">
       <!--
@@ -3514,14 +3915,33 @@ onBeforeUnmount(() => {
         <!-- Above the effects, for a layer's row and the new layer's (§5.3). -->
         <SavedLayers
           v-if="showSavedLayers"
+          :title="t('layers.saved.title')"
           :layout="board"
           :items="savedViews"
+          :actions="(name) => t('layers.saved.actions', { name })"
+          :menu="layerMenu"
+          :gone="(name) => t('layers.saved.deleted', { name })"
           :deleted="savedDeletedView"
           @pick="pickSaved"
-          @rename="(name) => (dialog = { kind: 'renameLayer', name })"
-          @delete="deleteSaved"
+          @act="onSavedLayerAct"
           @undo="undoDeleteSaved"
         />
+        <SavedLayers
+          v-if="showScenes"
+          :title="t('scenes.title')"
+          :action="t('scenes.import')"
+          :layout="board"
+          :items="sceneViews"
+          :actions="(name) => t('scenes.actions', { name })"
+          :menu="sceneMenu"
+          :gone="(name) => t('scenes.deleted', { name })"
+          :deleted="sceneDeleted"
+          @pick="pickScene"
+          @act="onSceneAct"
+          @undo="undoRemoveScene"
+          @action="sceneFileInput?.click()"
+        />
+        <input ref="sceneFileInput" type="file" accept=".json" hidden @change="chooseSceneFile" />
         <template v-for="g in grouped" :key="g.nature">
           <!--
             The title attribute names the button once the column is collapsed
@@ -3574,7 +3994,7 @@ onBeforeUnmount(() => {
               class="entry"
               type="button"
               :data-effect="c.id"
-              :aria-pressed="savedPicked === null && selectedEffect?.id === c.id"
+              :aria-pressed="savedPicked === null && scenePicked === null && selectedEffect?.id === c.id"
               :aria-label="entryLabel(c)"
               :title="c.name"
               @click="pickEffect(c.id)"
@@ -3742,6 +4162,21 @@ onBeforeUnmount(() => {
       <FailureNote v-if="paramsError" class="failure" @close="dismissParamsError">
         {{ paramsError }}
       </FailureNote>
+      <FailureNote v-if="sceneLeft" class="notice warn" @close="sceneLeft = null">
+        {{ t('scenes.savedWithout', { name: sceneLeft.name }) }}
+        <span v-for="(l, i) in sceneLeft.layers" :key="i" class="left-out">
+          {{ effectName(l.effect) ?? nameOfKey(l.effect) }} — {{ message(l.reason) }}
+        </span>
+      </FailureNote>
+      <FailureNote v-if="sceneFileSaid" class="notice" @close="sceneFileSaid = null">
+        {{ sceneFileSaid }}
+      </FailureNote>
+      <p v-if="sceneOffered" class="notice scene-applied">
+        {{ t('scenes.applied', { name: sceneOffered.name }) }}
+        <button ref="undoButton" class="link" type="button" :disabled="working" @click="undoApplied">
+          {{ t('layers.saved.undo') }}
+        </button>
+      </p>
       <!-- The effect that raised keeps raising: nothing here can close this one. -->
       <FailureNote v-if="effectError" class="failure" :closable="false">
         {{ t('effects.effectError', { error: effectError }) }}
@@ -3854,15 +4289,26 @@ onBeforeUnmount(() => {
         The card of the selected row (§3). Inert while keys are chosen: the
         selection ends by its own bar, *Done* or *Cancel*.
       -->
+      <SceneCard
+        v-if="scenePicked !== null"
+        :name="scenePicked"
+        :swatch="swatchOf(sceneShown?.effect ?? null)"
+        :shown="sceneShown"
+        :effect="sceneShown ? (effectName(sceneShown.effect) ?? nameOfKey(sceneShown.effect)) : ''"
+        :specs="sceneEffect?.params ?? {}"
+        :rows="sceneLayers"
+        :signals="held"
+        :receiving="receiving"
+      />
       <DetailCard
-        v-if="selectedEffect || selection.kind !== 'base'"
+        v-else-if="selectedEffect || selection.kind !== 'base'"
         :inert="selecting !== null || undefined"
         :kicker="cardKickerText"
         :title="cardTitle"
         :swatch="selectedEffect ? selectedEffect.swatch : null"
         :hint="selection.kind === 'new' && !selectedEffect ? t('layers.card.chooseHint') : undefined"
-        :saveable="canSaveLayer"
-        @save="dialog = { kind: 'layer' }"
+        :save="canSaveLayer ? t('layers.card.saveLayer') : canSaveSceneHere ? t('scenes.save') : undefined"
+        @save="canSaveLayer ? (dialog = { kind: 'layer' }) : askScene(null)"
       >
         <template #actions>
           <!--
@@ -4095,7 +4541,20 @@ onBeforeUnmount(() => {
         The button that sends, labelled by its outcome, and *Cancel preview*
         while there is one: nothing else (§3, P0 4).
       -->
-      <footer v-if="selectedEffect || selection.kind !== 'base'" class="actions" :inert="selecting !== null || undefined">
+      <footer v-if="scenePicked !== null" class="actions">
+        <button
+          type="button"
+          class="solid"
+          :disabled="working || !selectedDevice || !canApplyScene(scenePicked, sceneShown)"
+          @click="applyPicked"
+        >
+          {{ t('effects.apply') }}
+        </button>
+        <button type="button" class="ghost" @click="cancelPreview">
+          {{ t('layers.apply.cancelPreview') }}
+        </button>
+      </footer>
+      <footer v-else-if="selectedEffect || selection.kind !== 'base'" class="actions" :inert="selecting !== null || undefined">
         <button type="button" class="solid" :disabled="!canSend" @click="send">
           {{ sendLabel }}
         </button>
@@ -4109,6 +4568,7 @@ onBeforeUnmount(() => {
         open
         :title="dialogContent.title"
         :name="dialogContent.name"
+        :fixed="dialogContent.fixed"
         :items="dialogContent.items"
         :layout="board"
         :note="dialogContent.note"
@@ -4967,6 +5427,17 @@ onBeforeUnmount(() => {
 
 /* A gap between what was asked and what is happening. Color does not carry it
    alone: the text says it too. */
+.scene-applied {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gap-2);
+  align-items: center;
+}
+
+.left-out {
+  display: block;
+}
+
 .notice.warn {
   background: color-mix(in srgb, var(--warn) 12%, var(--raised));
   border-color: var(--warn);

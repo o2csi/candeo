@@ -101,7 +101,7 @@ Each cell is detailed, with its source, in the section named on the left.
 | Game data (§5.5) | implemented (2 games) | not found | partial (paid) | partial (plugins) | not found | not found | not found |
 | Schedules (§6.1) | implemented | partial (plugin) | not found | partial | planned | not found | not found |
 | Idle, lock, sleep (§6.1) | partial (idle, Windows) | partial (sleep) | not found | partial (Windows) | planned | implemented | not found |
-| Application triggers (§6.1) | planned | not found | partial (macros) | implemented, Windows | implemented | not found | partial |
+| Application triggers (§6.1) | implemented, Windows | not found | partial (macros) | implemented, Windows | implemented | not found | partial |
 | Precedence and restoration (§6.2) | implemented | not found | not found | partial | implemented | partial | implemented |
 | Local API for other software (§6.3) | implemented (values only) | implemented, no auth | partial (Pro) | implemented, no auth | partial (internal) | implemented | partial (apps) |
 | Home Assistant (§6.3) | partial (signals) | implemented (HA's) | partial (third-party) | not found | not found | not tested | not found |
@@ -190,7 +190,7 @@ Each cell is detailed, with its source, in the section named on the left.
 
 | Product | Status | What, and on what condition | Sources |
 |---|---|---|---|
-| **Candeo** | partial | The applied effect, its settings and what its brightness follows are kept per device model and resumed when the device opens. No named configurations per device. Writing to the device's memory: not found in the definition schema or the design notes. | [docs][c-inputs] (§4, step 1), [code][c-schema] |
+| **Candeo** | partial | The applied effect, its settings and what its brightness follows are kept per device model and resumed when the device opens. On `main`, after 0.26.0: a device's whole lighting kept as a named scene, offered on every device, exported and imported as a file. Writing to the device's memory: not found in the definition schema or the design notes. | [docs][c-inputs] (§4, step 1), [design note](../design/scenes.md), [code][c-schema] |
 | **OpenRGB** | implemented | Profiles (JSON since 1.0; `.orp` files migrated) hold the devices and plugin state the profile editor selects. *Save To Device* writes a mode to the device's flash where the controller allows it, also over the SDK (`SAVEMODE`); the device list's *Save* column says where. | [code][o-profiles], [code][o-proto], [docs][o-devices] |
 | **SignalRGB** | partial | Per-device brightness, plugin settings, colour tuning (Pro), plugin rollback. Saving lighting to the device's memory depends on each plugin; no general feature was found. | [docs][s-brightness], [notes][s-changelog] |
 | **Artemis** | not found | A device's position, rotation, scale, colour calibration and layout persist, but named configurations of one device were not found (surface and profile models, wiki). A profile whose layers cover one device is the nearest. | [code][a-device] |
@@ -290,7 +290,7 @@ Each cell is detailed, with its source, in the section named on the left.
 
 | Product | Schedules | Idle, lock, sleep | Applications | Sources |
 |---|---|---|---|---|
-| **Candeo** | **implemented**: cron rules on the local clock, each with a duration. | **partial**: idle on Windows; Linux waits ([#183]); lock and sleep not found. | **planned**: an `app` trigger is listed as later; no issue. | [code][c-resolver], [docs][c-inputs] (§3) |
+| **Candeo** | **implemented**: cron rules on the local clock, each with a duration. | **partial**: idle on Windows; Linux waits ([#183]); lock and sleep not found. | **implemented**: rules while a program is in front, on Windows ([#476]); not in a release yet (2026-12-29). | [code][c-resolver], [docs][c-inputs] (§3) |
 | **OpenRGB** | **partial (plugin)**: the Scheduler plugin's cron, whose only action in the code is loading a profile (its readme also names turning off). | **partial**: profiles on suspend and resume, in core. Idle and lock: not found. | **not found** | [code][o-scheduler], [code][o-suspend], [code][o-profiles] |
 | **SignalRGB** | **not found**: playlists switch effects on a timer. | **not found** | **partial**: macros, *Application Started* then *Activate Effect*; two macros free, unlimited with Pro. | [docs][s-macros], [docs][s-pricing] |
 | **Artemis** | **partial**: time is a condition input; no scheduler. | **partial**: idle time, power and session events as conditions, on Windows. | **implemented**: process and focused-window conditions, on Windows. | [code][a-profileservice], [docs][a-conditions] |
@@ -500,9 +500,8 @@ Observations drawn from the tables, each with the issue it concerns.
   gives way to foreground apps. Windows documents no arbitration for an app
   writing LampArray over raw HID, the path #330 plans.
 - **Inputs and triggers.** Others have what Candeo's column lacks: screen
-  capture (SignalRGB, Hypercolor; OpenRGB and Artemis by plugin), application
-  triggers (Artemis, KeyGlow, SignalRGB's macros), lock and sleep (Hypercolor;
-  OpenRGB's suspend profiles), and on Linux, sound (Hypercolor, OpenRGB's
+  capture (SignalRGB, Hypercolor; OpenRGB and Artemis by plugin), lock and
+  sleep (Hypercolor; OpenRGB's suspend profiles), and on Linux, sound (Hypercolor, OpenRGB's
   plugin) and key presses (Hypercolor, Artemis). Candeo's idle trigger on Linux
   is [#183].
 - **Verification.** OpenRGB rates each device's Save, Direct and Effects
@@ -548,6 +547,7 @@ One product at a time, in a docs-only pull request:
 <!-- Issues -->
 
 [#183]: https://github.com/o2csi/candeo/issues/183
+[#476]: https://github.com/o2csi/candeo/issues/476
 [#230]: https://github.com/o2csi/candeo/issues/230
 [#330]: https://github.com/o2csi/candeo/issues/330
 [#359]: https://github.com/o2csi/candeo/issues/359

@@ -107,8 +107,8 @@ something, all those that write but `rename_preset`.
 | `get_effect` | `id` | one effect and its TypeScript source |
 | `get_effects_api` | | the installed API's declaration and the guide to writing an effect, as embedded resources, with `apiVersion` and Candeo's version |
 | `list_presets` | `effect?` | presets: effect, name, values, bindings |
-| `list_automations` | | the rules in priority order, a rule that does not read with its error, the devices each interrupts now, and whether automations are paused |
-| `check_automation` | `rule` | whether the rule would be accepted, its next three starts for a cron rule, in local time, and the devices it names that Candeo does not know; nothing is saved |
+| `list_automations` | | the rules in priority order, without the name of the application one waits for; a rule that does not read with its error; the devices each interrupts now, and whether automations are paused |
+| `check_automation` | `rule`, with the name of the application it waits for if it does | whether the rule would be accepted, its next three starts for a cron rule, in local time, and the devices it names that Candeo does not know; nothing is saved |
 | `list_signals` | | whether signals are received, and each signal held, by name, with the milliseconds it has left |
 
 ### Writing an effect

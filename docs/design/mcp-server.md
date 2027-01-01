@@ -640,8 +640,8 @@ All are read-only and idempotent.
 | `get_effect` | `id` | the entry and its `source` | `read_effect_source` |
 | `get_effects_api` | | the API's declaration and the guide (§6) as embedded resources, with `apiVersion` and Candeo's version | for assistants whose model cannot read resources itself |
 | `list_presets` | `effect?` | presets: effect, name, values, bindings | `presets` in `settings.json` |
-| `list_automations` | | `paused`; the rules in priority order, in the shape of `Rule`, a rule that does not read given with its error; which apply now | `rules`, `engine_status` |
-| `check_automation` | `rule` | `ok`, `error`; for a cron rule, its next three starts in local time; the devices it names that Candeo does not know | the check of `set_rules`, without saving |
+| `list_automations` | | `paused`; the rules in priority order, in the shape of `Rule` but for the application one waits for: its `when` is its `kind` alone. A rule that does not read is given with its error and, under `when`, the fields of its kind only; of an `app` or unknown kind, the error repeats nothing; which apply now | `rules`, `engine_status` |
+| `check_automation` | `rule` | `ok`, `error`; for a cron rule, its next three starts in local time; the devices it names that Candeo does not know. A rule for an application needs its name; whether it is running is not said | the check of `set_rules`, without saving |
 | `list_signals` | | whether reception is on; each signal held, by name, with the time left (no value, §3.6) | `list_signals` |
 
 ### 4.3 Validating and previewing: no confirmation, no hardware

@@ -10,7 +10,8 @@
  * holds the rule at a time; the other is shown disabled. Or when is "after 10 min
  * idle" (#179), which lasts until someone is back: no days, no duration. Or when
  * is a signal equal to a value (#108), shown while it holds or flashed for a
- * duration at each receipt.
+ * duration at each receipt. Or when an application is in front (#476), for as
+ * long as it stays there.
  *
  * Rules are saved as soon as a gesture ends: there is no Save button to forget,
  * and the scheduler, in Rust, sees the change within a second, window closed or
@@ -25,7 +26,9 @@ import {
   getLayout,
   getSettings,
   getSignalsApi,
+  frontAvailable,
   idleAvailable,
+  keysAvailable,
   listDevices,
   listEffects,
   listSignals,
@@ -65,12 +68,16 @@ import {
   expression,
   flashedFor,
   holds,
+  lastingUntilPressed,
   moved,
+  offersPress,
   readSimple,
   ruleEffect,
   switchedOn,
+  untilPressed,
   whileItHolds,
   withRuleEffect,
+  withTrigger,
   writeSimple,
   type Days,
   type Frequency,
@@ -97,6 +104,10 @@ const problem = ref<string | null>(null)
 const loaded = ref(false)
 /** Whether this system says how long the computer has been idle. */
 const idleHere = ref(false)
+/** Whether this system says which application is in front. */
+const frontHere = ref(false)
+/** Whether this system reads key presses. */
+const keysHere = ref(false)
 /** The signals held now: their names are suggested to a signal rule. */
 const held = ref<HeldSignal[]>([])
 /**
@@ -130,17 +141,21 @@ async function loadSignals(): Promise<void> {
 
 async function load(): Promise<void> {
   try {
-    const [settings, effects, found, idle] = await Promise.all([
+    const [settings, effects, found, idle, keys, front] = await Promise.all([
       getSettings(),
       listEffects(),
       listDevices(),
       idleAvailable(),
+      keysAvailable(),
+      frontAvailable(),
     ])
     rules.value = settings.rules
     paused.value = settings.preferences.automationsPaused ?? false
     library.value = effects
     devices.value = found.filter((d) => d.state === 'adopted')
     idleHere.value = idle
+    keysHere.value = keys
+    frontHere.value = front
     // A layout that cannot be read is not a failure here: the whole catalogue is
     // then offered, as it was before a device said what it runs.
     for (const d of devices.value) {
@@ -271,24 +286,30 @@ function advanced(rule: Rule): boolean {
 
 function chooseFrequency(index: number, rule: Rule, frequency: Frequency): void {
   const expr = writeSimple({ frequency, days: simple(rule).days })
-  update(index, (r) => ({ ...r, when: { kind: 'cron', expr } }))
+  update(index, (r) => withTrigger(r, { kind: 'cron', expr }))
 }
 
 function chooseIdle(index: number, rule: Rule, minutes: number): void {
   // Back to a time later, the rule opens in the chips, not in an old advanced field.
   delete advancedChosen[rule.id]
-  update(index, (r) => ({ ...r, when: { kind: 'idle', minutes } }))
+  update(index, (r) => withTrigger(r, { kind: 'idle', minutes }))
 }
 
 function chooseSignal(index: number, rule: Rule, trigger: SignalTrigger): void {
   // Back to a time later, the rule opens in the chips, not in an old advanced field.
   delete advancedChosen[rule.id]
-  update(index, (r) => ({ ...r, when: trigger }))
+  update(index, (r) => withTrigger(r, trigger))
+}
+
+function chooseApp(index: number, rule: Rule, name: string): void {
+  // Back to a time later, the rule opens in the chips, not in an old advanced field.
+  delete advancedChosen[rule.id]
+  update(index, (r) => withTrigger(r, { kind: 'app', name }))
 }
 
 function chooseDays(index: number, rule: Rule, days: Days): void {
   const expr = writeSimple({ frequency: simple(rule).frequency, days })
-  update(index, (r) => ({ ...r, when: { kind: 'cron', expr } }))
+  update(index, (r) => withTrigger(r, { kind: 'cron', expr }))
 }
 
 /**
@@ -301,13 +322,13 @@ function chooseAdvanced(index: number, rule: Rule, event: Event): void {
   advancedChosen[rule.id] = on
   if (!on && readSimple(expression(rule) ?? '') === null) {
     const expr = writeSimple(simple(rule))
-    update(index, (r) => ({ ...r, when: { kind: 'cron', expr } }))
+    update(index, (r) => withTrigger(r, { kind: 'cron', expr }))
   }
 }
 
 function typeExpression(index: number, event: Event): void {
   const expr = (event.target as HTMLInputElement).value.trim()
-  update(index, (r) => ({ ...r, when: { kind: 'cron', expr } }))
+  update(index, (r) => withTrigger(r, { kind: 'cron', expr }))
 }
 
 // ---------------------------------------------------------------- what and where
@@ -383,6 +404,11 @@ function bindings(rule: Rule): Bindings {
  */
 function onCard(rule: Rule): boolean {
   return valveGames.value && setOnItsCard(rules.value, rule)
+}
+
+/** Whether a rule may last until a press here. */
+function pressOffered(rule: Rule): boolean {
+  return keysHere.value && offersPress(rule, boardsOf(rule.devices))
 }
 
 function devicesText(rule: Rule): string {
@@ -463,7 +489,10 @@ function onDrop(to: number): void {
                 :signals="held"
                 @change="(f) => chooseFrequency(index, raw, f)"
                 @idle="(m) => chooseIdle(index, raw, m)"
+                :app="raw.when.kind === 'app' ? raw.when.name : null"
+                :app-available="frontHere"
                 @signal="(s) => chooseSignal(index, raw, s)"
+                @app="(name) => chooseApp(index, raw, name)"
               />
               <DaysChip
                 v-if="raw.when.kind === 'cron'"
@@ -521,26 +550,33 @@ function onDrop(to: number): void {
             </template>
 
             <template v-if="raw.when.kind === 'cron'">
-              <span class="word">{{ t('automations.for') }}</span>
+              <span v-if="!untilPressed(raw)" class="word">{{ t('automations.for') }}</span>
               <DurationChip
                 :seconds="raw.for?.seconds ?? 10"
                 :presets="FOR_PRESETS"
                 :label="t('automations.for')"
+                :pressable="pressOffered(raw)"
+                :pressing="untilPressed(raw)"
                 @change="(s) => update(index, (r) => ({ ...r, for: { seconds: s } }))"
+                @press="update(index, lastingUntilPressed)"
               />
             </template>
             <template v-else-if="raw.when.kind === 'signal'">
-              <span v-if="!holds(raw.when)" class="word">{{ t('automations.for') }}</span>
+              <span v-if="!holds(raw.when) && !untilPressed(raw)" class="word">{{ t('automations.for') }}</span>
               <DurationChip
                 :seconds="raw.for?.seconds ?? 10"
                 :presets="FOR_PRESETS"
                 :label="t('automations.for')"
                 holdable
                 :holding="holds(raw.when)"
+                :pressable="pressOffered(raw)"
+                :pressing="untilPressed(raw)"
                 @change="(s) => update(index, (r) => flashedFor(r, s))"
                 @hold="update(index, whileItHolds)"
+                @press="update(index, lastingUntilPressed)"
               />
             </template>
+            <span v-else-if="raw.when.kind === 'app'" class="word">{{ t('automations.whileInFront') }}</span>
             <span v-else class="word">{{ t('automations.untilBack') }}</span>
             </div>
 
@@ -620,6 +656,9 @@ function onDrop(to: number): void {
           </p>
           <p v-if="raw.when.kind === 'idle' && !idleHere" class="warn">
             {{ t('automations.idleRuleUnavailable') }}
+          </p>
+          <p v-if="raw.when.kind === 'app' && !frontHere" class="warn">
+            {{ t('automations.appRuleUnavailable') }}
           </p>
           <p
             v-if="!receiving && ruleReadsSignal(raw, manifest(raw)?.readsSignals, bindings(raw))"

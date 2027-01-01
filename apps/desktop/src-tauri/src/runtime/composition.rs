@@ -268,6 +268,9 @@ pub struct LayerStart {
     pub start: EffectStart,
     pub mask: Mask,
     pub look: Look,
+    /// Why its code could not be read: the layer then takes its place with this
+    /// error, as one that does not load, and `start` holds no code.
+    pub unreadable: Option<String>,
 }
 
 /// What runs on one target (§3.2): its base, the applied effect, and its
@@ -785,6 +788,7 @@ mod tests {
             start: effect(),
             mask: Mask::default(),
             look: Look::default(),
+            unreadable: None,
         }
     }
 

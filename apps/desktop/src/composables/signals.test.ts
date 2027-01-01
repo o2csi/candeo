@@ -2,9 +2,12 @@ import { describe, expect, it } from 'vitest'
 
 import {
   alive,
+  heldNames,
   interfaceRows,
   signalText,
   signalsAddress,
+  step,
+  suggestedNames,
   ticking,
   timeLeft,
   validPort,
@@ -88,6 +91,34 @@ describe('alive', () => {
       { name: 'volume', value: 0.4, received: NOW, expires: NOW + 60_000 },
     ]
     expect(alive(held, NOW).map((s) => s.name)).toEqual(['build', 'volume'])
+  })
+})
+
+describe('suggestedNames', () => {
+  const names = [{ name: 'Build.main', value: 'failed' }, { name: 'doorbell' }, { name: 'rebuild' }]
+
+  it('offers every name when nothing is typed', () => {
+    expect(suggestedNames(names, ' ')).toEqual(names)
+  })
+
+  it('keeps the names that hold what was typed, wherever and in any case', () => {
+    expect(suggestedNames(names, 'bUILd').map((s) => s.name)).toEqual(['Build.main', 'rebuild'])
+    expect(suggestedNames(names, 'essai')).toEqual([])
+  })
+
+  it('shows what each signal held is worth, as a rule compares it', () => {
+    const held = [{ name: 'door', value: true, received: NOW, expires: null }]
+    expect(heldNames(held)).toEqual([{ name: 'door', value: 'true' }])
+  })
+})
+
+describe('step', () => {
+  it('enters the list by the end the arrow comes from, and goes round', () => {
+    expect(step(-1, 3, 'ArrowDown')).toBe(0)
+    expect(step(-1, 3, 'ArrowUp')).toBe(2)
+    expect(step(2, 3, 'ArrowDown')).toBe(0)
+    expect(step(0, 3, 'ArrowUp')).toBe(2)
+    expect(step(2, 3, 'ArrowUp')).toBe(1)
   })
 })
 

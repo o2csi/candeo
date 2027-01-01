@@ -119,6 +119,9 @@ windows-sys = { version = "0.101", features = [
   "Win32_Devices_HumanInterfaceDevice",
   "Win32_Foundation",
   "Win32_Globalization",
+  # The windows the system hides, out of the applications offered
+  # (`src/front.rs`).
+  "Win32_Graphics_Dwm",
   # The icon in this executable's resources (`src/taskbar.rs`).
   "Win32_System_LibraryLoader",
   # The Windows build in the copied diagnostic (`src/journal.rs`), and the
@@ -183,7 +186,7 @@ libc = "0.2"
 tempfile = "3"
 # The published schema of a rule is checked against rules (`resolver.rs`), with
 # the validator `candeo-device` reads definitions with.
-jsonschema = { version = "0.58.6", default-features = false }
+jsonschema = { version = "0.61.2", default-features = false }
 # The MCP server is tested through rmcp's own client, over an in-memory stream.
 rmcp = { version = "3.9", default-features = false, features = ["server", "base64", "client"] }
 tokio = { version = "1", features = ["io-std", "io-util", "macros", "net", "rt", "rt-multi-thread", "sync", "test-util", "time"] }

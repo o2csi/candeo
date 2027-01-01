@@ -1,24 +1,37 @@
 <script setup lang="ts">
 /**
  * *Your layers*, above the effects in the gallery while the target is a layer
- * or *Add a layer* (`docs/design/layers-ui.md` §5.3).
+ * or *Add a layer* (`docs/design/layers-ui.md` §5.3); *Your scenes* while it is
+ * the base (`docs/design/scenes.md`), without mask nor look.
  *
  * Each item: the effect's swatch framed in dashes — a layer, not an effect —
  * its name, then its effect, what its mask lights here, drawn, and its look. Picking one previews
  * it whole in the selected row's place; nothing is written until the sending
  * button puts a copy there. Its ⋯ menu, shown on hover and focus and always in
- * the DOM, renames or deletes it; a deletion leaves *Undo* in the item's place
+ * the DOM, renames or deletes it, or updates a scene; a deletion leaves *Undo* in the item's place
  * until the next change.
  */
 import type { KeyInfo, OutlinePart } from '../api/types'
-import type { SavedLayerView } from '../composables/layers'
+import type { MenuItem, SavedLayerView } from '../composables/layers'
 import { t } from '../i18n'
 import ActionsMenu from './ActionsMenu.vue'
 import EffectSwatch from './EffectSwatch.vue'
 import RegionGlyph from './RegionGlyph.vue'
 
+/** What an item shows; a scene has no mask nor look to draw. */
+type Item = Pick<SavedLayerView, 'name' | 'line' | 'effect' | 'swatch' | 'pressed'> &
+  Partial<Pick<SavedLayerView, 'look' | 'lit'>>
+
 const props = defineProps<{
-  items: readonly SavedLayerView[]
+  title: string
+  /** A button beside the title. */
+  action?: string
+  items: readonly Item[]
+  /** The ⋯ menu's name for an item. */
+  actions: (name: string) => string
+  menu: readonly MenuItem[]
+  /** What is said of the one just deleted. */
+  gone: (name: string) => string
   /** The selected target's layout, for the drawing of each mask. */
   layout: { keys: readonly KeyInfo[]; outline?: readonly OutlinePart[] } | null
   /** The one just deleted, at its place in the list, until the next change. */
@@ -27,30 +40,28 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   pick: [name: string]
-  rename: [name: string]
-  delete: [name: string]
+  act: [name: string, action: string]
   undo: []
+  action: []
 }>()
 
 /** The items with the deleted one's *Undo* where it stood. */
-function rows(): Array<SavedLayerView | { deleted: string }> {
-  const out: Array<SavedLayerView | { deleted: string }> = [...props.items]
+function rows(): Array<Item | { deleted: string }> {
+  const out: Array<Item | { deleted: string }> = [...props.items]
   if (props.deleted) out.splice(Math.min(props.deleted.at, out.length), 0, { deleted: props.deleted.name })
   return out
-}
-
-function onAction(name: string, id: string): void {
-  if (id === 'rename') emit('rename', name)
-  else if (id === 'delete') emit('delete', name)
 }
 </script>
 
 <template>
   <section class="saved" :aria-labelledby="'saved-layers-title'">
-    <p id="saved-layers-title" class="title">{{ t('layers.saved.title') }}</p>
-    <template v-for="(row, i) in rows()" :key="'deleted' in row ? `deleted-${i}` : row.name">
+    <div class="head">
+      <p id="saved-layers-title" class="title">{{ title }}</p>
+      <button v-if="action" type="button" class="action" @click="emit('action')">{{ action }}</button>
+    </div>
+    <template v-for="(row, i) in rows()" :key="'deleted' in row ? `deleted-${i}` : `item-${row.name}`">
       <div v-if="'deleted' in row" class="gone" role="status">
-        <span>{{ t('layers.saved.deleted', { name: row.deleted }) }}</span>
+        <span>{{ gone(row.deleted) }}</span>
         <button type="button" class="undo" @click="emit('undo')">{{ t('layers.saved.undo') }}</button>
       </div>
       <div v-else class="item" :class="{ selected: row.pressed }">
@@ -59,27 +70,27 @@ function onAction(name: string, id: string): void {
           class="pick"
           :aria-pressed="row.pressed"
           :aria-label="`${row.name}, ${row.line}`"
-          :title="`${row.effect} · ${row.look}`"
+          :title="row.look ? `${row.effect} · ${row.look}` : row.line"
           @click="emit('pick', row.name)"
         >
           <EffectSwatch class="mark" :colors="row.swatch" />
           <span class="text">
             <span class="name">{{ row.name }}</span>
             <span class="line">
-              {{ row.effect }}
-              <RegionGlyph size="line" :layout="layout" :positions="row.lit" />
-              {{ row.look }}
+              <template v-if="row.lit">
+                {{ row.effect }}
+                <RegionGlyph size="line" :layout="layout" :positions="row.lit" />
+                {{ row.look }}
+              </template>
+              <template v-else>{{ row.line }}</template>
             </span>
           </span>
         </button>
         <ActionsMenu
           class="item-menu"
-          :label="t('layers.saved.actions', { name: row.name })"
-          :items="[
-            { id: 'rename', label: t('layers.saved.rename') },
-            { id: 'delete', label: t('layers.saved.delete'), danger: true },
-          ]"
-          @pick="(id) => onAction(row.name, id)"
+          :label="actions(row.name)"
+          :items="menu"
+          @pick="(id) => emit('act', row.name, id)"
         />
       </div>
     </template>
@@ -94,8 +105,16 @@ function onAction(name: string, id: string): void {
   margin-bottom: var(--gap-3);
 }
 
-.title {
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gap-2);
   margin: 0 var(--gap-2) var(--gap-1);
+}
+
+.title {
+  margin: 0;
   color: var(--text-faint);
   font-size: 10px;
   letter-spacing: 0.08em;
@@ -186,6 +205,13 @@ function onAction(name: string, id: string): void {
   border-radius: var(--r-md);
   background: var(--raised-2);
   color: var(--text-muted);
+  font-size: 12px;
+}
+
+.action {
+  min-height: 24px;
+  padding: 2px 6px;
+  color: var(--accent);
   font-size: 12px;
 }
 
