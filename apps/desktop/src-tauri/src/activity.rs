@@ -104,6 +104,8 @@ pub enum Cause {
     /// A rule.
     Rule {
         part: Part,
+        /// Its id, which opens it in the window (#543).
+        rule: String,
         /// As someone wrote it; empty when they did not.
         name: String,
         /// The effect it shows, which names it then.
@@ -134,8 +136,11 @@ impl Cause {
     /// The same rule, once what it shows ends.
     pub fn over(&self) -> Self {
         match self {
-            Self::Rule { name, effect, .. } => Self::Rule {
+            Self::Rule {
+                rule, name, effect, ..
+            } => Self::Rule {
                 part: Part::Ended,
+                rule: rule.clone(),
                 name: name.clone(),
                 effect: effect.clone(),
                 signal: None,
@@ -391,6 +396,7 @@ mod tests {
     fn a_line_as_the_window_reads_it() {
         let rule = Cause::Rule {
             part: Part::Runs,
+            rule: "r1".into(),
             name: "Doorbell".into(),
             effect: "shipped:Flash".into(),
             signal: Some("door".into()),
@@ -405,6 +411,7 @@ mod tests {
                 "cause": {
                     "kind": "rule",
                     "part": "runs",
+                    "rule": "r1",
                     "name": "Doorbell",
                     "effect": "shipped:Flash",
                     "signal": "door",

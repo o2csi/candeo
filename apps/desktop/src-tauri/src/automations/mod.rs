@@ -752,6 +752,7 @@ fn cause_of(rules: &[Rule], id: &str, effect: &str, tried: bool) -> Cause {
         });
     Cause::Rule {
         part: if tried { Part::Tried } else { Part::Runs },
+        rule: id.to_owned(),
         name: name_of(rules, id),
         effect: effect.to_owned(),
         signal,
@@ -2737,6 +2738,7 @@ pub(crate) mod tests {
         desk.tick();
         let ended = Cause::Rule {
             part: Part::Ended,
+            rule: "a".into(),
             name: "a".into(),
             effect: "paints".into(),
             signal: None,
@@ -2804,13 +2806,15 @@ pub(crate) mod tests {
     /// something to draw over, and told again when it goes.
     #[test]
     fn a_rules_layer_is_told_as_it_comes_and_goes() {
-        let mut desk = Desk::new(vec![drawing("a")]);
+        let named = serde_json::json!({ "name": "Doorbell", "layer": { "effect": "paints" } });
+        let mut desk = Desk::new(vec![held("a", named)]);
         assert_eq!(told(&mut desk), []);
         assert_eq!(told(&mut desk), [], "waiting");
         desk.overlays()[0].draw();
         let rule = |part, signal: Option<&str>| Cause::Rule {
             part,
-            name: "a".into(),
+            rule: "a".into(),
+            name: "Doorbell".into(),
             effect: "paints".into(),
             signal: signal.map(Into::into),
         };
@@ -2861,6 +2865,7 @@ pub(crate) mod tests {
         desk.tick();
         let ended = Cause::Rule {
             part: Part::Ended,
+            rule: "a".into(),
             name: "a".into(),
             effect: "other".into(),
             signal: None,

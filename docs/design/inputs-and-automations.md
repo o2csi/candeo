@@ -664,6 +664,8 @@ engine:
   Candeo starting the applied effect again when a device opens (`src/activity.rs`).
   - **A tab of its own, not a list under the rules.** Most lines are what someone
     did, or Candeo at launch, and no rule's; and under the rules, the list was out of sight.
+  - **A rule's line opens it** in *Automations* (#543), by its id: several rules
+    may share a name, or the effect that names them. Deleted since, it is text.
   - **The last hundred, in memory.** It answers "what just happened"; a history on
     disk would say when someone is at the computer, which nobody asked to keep.
     The copied diagnostic does not include it: it has the log, which already says

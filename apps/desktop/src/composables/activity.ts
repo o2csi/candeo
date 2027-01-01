@@ -7,6 +7,7 @@
 
 import { BRIGHTNESS_DEFAULT, type ActivityCause, type ActivityChange } from '../api/candeo'
 import { t } from '../i18n'
+import { editable } from './rules'
 import { apartName, showsSomething } from './shownNames'
 
 /** What changed. `effectName` names an effect from its key. */
@@ -58,6 +59,16 @@ export function causeText(cause: ActivityCause, effectName: (key: string) => str
         : t('activity.bySignal', { rule, signal: cause.signal })
     }
   }
+}
+
+/**
+ * The rule a line opens in *Automations* (#543): the one that made the change,
+ * by its id, since two may share a name or an effect. `null` for another cause,
+ * and for a rule deleted since.
+ */
+export function ruleToOpen(cause: ActivityCause, rules: readonly unknown[]): string | null {
+  if (cause.kind !== 'rule') return null
+  return rules.some((rule) => editable(rule) && rule.id === cause.rule) ? cause.rule : null
 }
 
 /** The time of a change, with its day when it is not today's: Candeo runs for days. */

@@ -1453,10 +1453,18 @@ export type ActivityChange =
 export type ActivityCause =
   | { kind: 'window' | 'tray' | 'resumed' }
   /**
-   * `name` is empty when nobody named the rule: the effect it shows names it.
+   * `rule` is the rule's id, and `name` is empty when nobody named it: the
+   * effect it shows does.
    * `ended` says what it showed is over, whatever ended the rule.
    */
-  | { kind: 'rule'; part: 'runs' | 'tried' | 'ended'; name: string; effect: string; signal?: string }
+  | {
+      kind: 'rule'
+      part: 'runs' | 'tried' | 'ended'
+      rule: string
+      name: string
+      effect: string
+      signal?: string
+    }
   /** `name` is the one it gave, empty for none. */
   | { kind: 'assistant'; name: string }
 
