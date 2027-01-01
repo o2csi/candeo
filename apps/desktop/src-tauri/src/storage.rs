@@ -3963,6 +3963,8 @@ pub fn reset_settings(app: AppHandle, state: State<'_, AppState>) -> CmdResult<(
     crate::signals::reconcile(&app);
     // MCP off again: the pipe closes, and every assistant is dropped.
     crate::mcp::reconcile(&app);
+    // New versions are looked for again, and the window shows it.
+    crate::update::changed(&app);
     Ok(())
 }
 

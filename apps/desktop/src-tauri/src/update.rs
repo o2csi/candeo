@@ -260,14 +260,15 @@ impl Updates {
         };
         world.changed();
 
-        let Some(version) = tell else { return };
-        // Asked by hand, the answer is already under someone's eyes: told too.
-        if !hand {
-            if let Err(e) = world.announce(&version) {
-                // Not told: the next check tries again.
-                tracing::warn!("new version not announced: {e}");
-                return;
-            }
+        // Asked by hand, the answer shows in the window. It does not count as told:
+        // the window may have been closed meanwhile.
+        let Some(version) = tell.filter(|_| !hand) else {
+            return;
+        };
+        if let Err(e) = world.announce(&version) {
+            // Not told: the next check tries again.
+            tracing::warn!("new version not announced: {e}");
+            return;
         }
         let mut inner = self.lock();
         inner.told.push(version);
@@ -314,8 +315,13 @@ impl World for AppHandle {
     }
 
     fn changed(&self) {
-        let _ = self.emit(CHANGED, ());
+        changed(self);
     }
+}
+
+/// Tells the window to read [`get_update_check`] again.
+pub(crate) fn changed(app: &AppHandle) {
+    let _ = app.emit(CHANGED, ());
 }
 
 /// The versions told, one a line.
@@ -374,10 +380,12 @@ pub fn get_update_check(app: AppHandle, updates: State<'_, Updates>) -> CmdResul
 }
 
 /// Asks now, whatever the setting says: that is what the button is for.
-/// `async`, so that the wait is not the window's.
-#[tauri::command(async)]
-pub fn check_for_update(app: AppHandle) {
-    check(&app, true);
+/// Away from the runtime's own threads, which it would hold while it waits.
+#[tauri::command]
+pub async fn check_for_update(app: AppHandle) -> CmdResult<()> {
+    tauri::async_runtime::spawn_blocking(move || check(&app, true))
+        .await
+        .map_err(|e| Failure::unexpected(format!("the check stopped: {e}")))
 }
 
 /// Turns the check on or off. Read, changed and written here, like the other
@@ -398,7 +406,7 @@ pub fn set_check_for_updates(
     if !on {
         updates.forget();
     }
-    app.changed();
+    changed(&app);
     Ok(())
 }
 
@@ -612,16 +620,16 @@ mod tests {
     }
 
     #[test]
-    fn what_someone_asked_for_is_not_announced() {
+    fn a_version_found_by_hand_is_announced_by_the_next_check_only() {
         let world = Fake::new(&["v0.5.0"]);
         world.enabled.set(false);
         let updates = Updates::default();
         by_hand(&updates, &world, 0);
         assert_eq!(state(&updates).1, Some(Outcome::Newer));
+        assert!(world.announced.borrow().is_empty());
         world.enabled.set(true);
         tick(&updates, &world, DAY);
-        assert_eq!(world.asked.get(), 2);
-        assert!(world.announced.borrow().is_empty());
+        assert_eq!(*world.announced.borrow(), ["0.5.0"]);
     }
 
     #[test]
@@ -678,9 +686,18 @@ mod tests {
     #[test]
     fn the_request_names_candeo_and_nothing_else() {
         let server = tiny_http::Server::http("127.0.0.1:0").expect("a port");
-        let address = format!("http://{}/releases", server.server_addr());
+        let address = format!("http://{}/releases?per_page=10", server.server_addr());
         let served = std::thread::spawn(move || {
-            let request = server.recv().expect("a request");
+            // Bounded: a request never sent fails this test, rather than hang it.
+            let next = || {
+                server
+                    .recv_timeout(Duration::from_secs(10))
+                    .expect("listening")
+                    .expect("a request")
+            };
+            let request = next();
+            assert_eq!(request.method(), &tiny_http::Method::Get);
+            assert_eq!(request.url(), "/releases?per_page=10");
             let mut sent: Vec<String> = request
                 .headers()
                 .iter()
@@ -693,14 +710,17 @@ mod tests {
                 })
                 .collect();
             sent.sort();
-            let body = r#"[{"tag_name":"v0.5.0","html_url":"https://example.invalid",
-                "draft":false,"prerelease":false,"body":"Notes",
-                "assets":[{"name":"Candeo_0.5.0_x64.msix","state":"uploaded","size":3}]}]"#;
+            // Longer than one read, what matters last.
+            let body = format!(
+                r#"[{{"tag_name":"v0.5.0","html_url":"https://example.invalid",
+                "draft":false,"prerelease":false,"body":"{}",
+                "assets":[{{"name":"Candeo_0.5.0_x64.msix","state":"uploaded","size":3}}]}}]"#,
+                "Notes. ".repeat(10_000)
+            );
             request
                 .respond(tiny_http::Response::from_string(body))
                 .expect("answered");
-            let refused = server.recv().expect("a second request");
-            refused
+            next()
                 .respond(tiny_http::Response::from_string("[]").with_status_code(403))
                 .expect("answered");
             sent

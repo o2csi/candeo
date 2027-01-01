@@ -9,9 +9,8 @@
 use tauri::AppHandle;
 use tauri_plugin_notification::NotificationExt;
 
-/// Shows a notification. `Ok` means the system took it, not that it was seen:
-/// outside the Store's package, the plugin shows it in the background and drops
-/// its failure.
+/// Shows a notification. `Ok` is not proof that it was: outside the Store's
+/// package, the plugin sends it in the background and drops a failure there.
 pub(crate) fn show(app: &AppHandle, title: &str, body: &str) -> Result<(), String> {
     #[cfg(windows)]
     if crate::msix::packaged() {

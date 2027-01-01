@@ -182,18 +182,18 @@ mod system {
 
 #[cfg(target_os = "linux")]
 mod system {
-    use soup3::prelude::*;
+    use soup::prelude::*;
 
     pub(super) fn get(address: &str, accept: &str) -> Result<(u32, Vec<u8>), String> {
-        let message = soup3::Message::new("GET", address).map_err(|e| e.to_string())?;
+        let message = soup::Message::new("GET", address).map_err(|e| e.to_string())?;
         let headers = message.request_headers().ok_or("no headers")?;
         headers.append("Accept", accept);
-        let session = soup3::Session::builder()
+        let session = soup::Session::builder()
             .user_agent(super::CLIENT)
             .timeout(u32::from(super::PATIENCE))
             .build();
         let body = session
-            .send_and_read(&message, None::<&soup3::gio::Cancellable>)
+            .send_and_read(&message, None::<&soup::gio::Cancellable>)
             .map_err(|e| e.to_string())?;
         Ok((message.status_code(), body.to_vec()))
     }
