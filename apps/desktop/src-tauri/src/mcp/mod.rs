@@ -1,25 +1,37 @@
 //! The MCP server (#359): assistants on this computer read Candeo's devices,
-//! layouts, effects, presets, rules and the installed effects API
-//! (`docs/design/mcp-server.md`, phase 1, #384). Nothing it offers changes
-//! anything yet.
+//! layouts, effects, presets, rules and the installed effects API, write
+//! effects, and, once the person agrees in the window, light their devices and
+//! replace or delete their effects and presets (`docs/design/mcp-server.md`,
+//! phases 1 to 3).
 //!
 //! - [`pipe`]: the local pipe only the signed-in user can open.
 //! - [`relay`]: `candeo --mcp`, the bridge an assistant starts.
-//! - [`server`]: the tools and resources, over rmcp; [`views`], what they
-//!   return; [`domain`], the reads on the main thread.
+//! - [`server`]: the tools, resources and prompt, over rmcp; [`views`], what
+//!   they return; [`domain`], the calls on the main thread.
+//! - [`changes`]: what needs the person's agreement, prepared then made;
+//!   [`request`], the one waiting for their answer.
+//! - [`authoring`]: checking and previewing an effect; [`sheet`], the picture.
 //! - This module ties them to the application: the pipe follows the setting,
 //!   off by default, and the connections are counted for Settings.
 //!
 //! # The log
 //!
-//! Connections and disconnections at `info`, reads at `debug`, each naming the
-//! connection by its number and the assistant by the name it gives: never the
-//! pipe's name or path, an argument, a source or a value.
+//! Connections, disconnections and every call that writes at `info`, reads,
+//! checks and previews at `debug`, each naming the connection by its number and
+//! the assistant by the name it gives. A call that writes also names the device
+//! and the effect Candeo recognised, and how it was allowed: never the pipe's
+//! name or path, a source, a value or a preset's title.
 
+pub(crate) mod authoring;
+#[cfg(test)]
+mod change_tests;
+pub(crate) mod changes;
 pub(crate) mod domain;
 pub(crate) mod pipe;
 pub mod relay;
+pub(crate) mod request;
 pub(crate) mod server;
+pub(crate) mod sheet;
 pub(crate) mod views;
 
 use std::collections::BTreeMap;
@@ -41,12 +53,32 @@ use server::{Host, Server, MAX_MESSAGE};
 /// names itself or leaves: Settings follows without polling.
 pub const CHANGED: &str = "candeo://mcp-changed";
 
+/// Emitted when an assistant changes what the gallery shows, with a
+/// [`LibraryChange`]: it follows without a refresh.
+pub const LIBRARY_CHANGED: &str = "candeo://library-changed";
+
+pub use request::REQUEST_CHANGED;
+
+/// What an assistant changed: `effects` or `presets`, to read again; `applied`,
+/// what a device runs and the settings kept for it; `deleted`, with the effect.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct LibraryChange<'a> {
+    pub part: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub effect: Option<&'a str>,
+}
+
 /// MCP as `settings.json` keeps it, absent until someone turns it on.
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 #[serde(default, rename_all = "camelCase")]
 pub struct McpConfig {
     /// Assistants may connect. Off by default (#359).
     pub enabled: bool,
+    /// Assistants apply and stop effects without anyone being asked; nothing
+    /// else they change goes unasked. Read at each call, so turning it off holds
+    /// from the next one on (`docs/design/mcp-server.md` §3.3).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub lighting_without_asking: bool,
     /// What this version does not know, written back unchanged (#373).
     #[serde(flatten)]
     pub unknown: serde_json::Map<String, serde_json::Value>,
@@ -117,6 +149,12 @@ impl Connections {
         self.changed();
     }
 
+    /// The name one connection's assistant gave; empty if none yet.
+    pub(crate) fn name_of(&self, id: u64) -> String {
+        let live = self.live.lock().unwrap();
+        live.get(&id).cloned().flatten().unwrap_or_default()
+    }
+
     /// The names of the assistants connected, in the order they came; empty for
     /// one that gave none yet.
     pub(crate) fn names(&self) -> Vec<String> {
@@ -149,6 +187,8 @@ pub enum Listening {
 #[derive(Default)]
 pub struct Mcp {
     connections: Arc<Connections>,
+    /// What an assistant asks the person, while nobody has answered.
+    asking: Arc<request::Asking>,
     /// What stops the listener and every connection, while it listens.
     running: Mutex<Option<CancellationToken>>,
     listening: Mutex<Listening>,
@@ -163,6 +203,10 @@ pub(crate) fn start(app: &AppHandle) {
     let _ = mcp.connections.changed.set(Box::new(move || {
         let _ = emitting.emit(CHANGED, ());
     }));
+    let emitting = app.clone();
+    mcp.asking.on_change(move || {
+        let _ = emitting.emit(REQUEST_CHANGED, ());
+    });
     reconcile(app);
 }
 
@@ -192,6 +236,7 @@ pub(crate) fn reconcile(app: &AppHandle) {
                         listener,
                         host,
                         Arc::clone(&mcp.connections),
+                        Arc::clone(&mcp.asking),
                         stop.clone(),
                     ));
                     *running = Some(stop);
@@ -229,6 +274,7 @@ async fn listen<H: Host>(
     mut listener: Listener,
     host: Arc<H>,
     connections: Arc<Connections>,
+    asking: Arc<request::Asking>,
     stop: CancellationToken,
 ) {
     let slots = Arc::new(tokio::sync::Semaphore::new(MAX_CONNECTIONS));
@@ -257,7 +303,12 @@ async fn listen<H: Host>(
             tracing::warn!("MCP pipe not prepared for the next assistant: {}", e.kind());
         }
         let id = connections.open();
-        let server = Server::new(Arc::clone(&host), Arc::clone(&connections), id);
+        let server = Server::new(
+            Arc::clone(&host),
+            Arc::clone(&connections),
+            id,
+            Arc::clone(&asking),
+        );
         let connections = Arc::clone(&connections);
         let stop = stop.child_token();
         tauri::async_runtime::spawn(async move {
@@ -291,6 +342,8 @@ pub(crate) async fn serve<H: Host>(
 #[serde(rename_all = "camelCase")]
 pub struct McpStatus {
     pub enabled: bool,
+    /// Assistants apply and stop effects without asking.
+    pub lighting_without_asking: bool,
     pub listening: Listening,
     /// The assistants connected, by the names they gave; empty for one that
     /// gave none yet.
@@ -300,13 +353,14 @@ pub struct McpStatus {
     pub command: Option<String>,
 }
 
-fn status(app: &AppHandle, enabled: bool) -> McpStatus {
+fn status(app: &AppHandle, config: &McpConfig) -> McpStatus {
     let (listening, assistants) = match app.try_state::<Mcp>() {
         Some(mcp) => (*mcp.listening.lock().unwrap(), mcp.connections.names()),
         None => (Listening::Off, Vec::new()),
     };
     McpStatus {
-        enabled,
+        enabled: config.enabled,
+        lighting_without_asking: config.lighting_without_asking,
         listening,
         assistants,
         command: command().map(|path| path.display().to_string()),
@@ -345,8 +399,8 @@ const ALIAS: &str = "candeo.exe";
 
 #[tauri::command]
 pub fn get_mcp(app: AppHandle) -> CmdResult<McpStatus> {
-    let enabled = crate::storage::store(&app)?.read_settings()?.mcp.enabled;
-    Ok(status(&app, enabled))
+    let settings = crate::storage::store(&app)?.read_settings()?;
+    Ok(status(&app, &settings.mcp))
 }
 
 /// Turns MCP on or off. Off is the revocation: the pipe closes, and every
@@ -361,7 +415,21 @@ pub fn set_mcp(app: AppHandle, enabled: bool) -> CmdResult<McpStatus> {
         tracing::info!(enabled, "MCP set");
     }
     reconcile(&app);
-    Ok(status(&app, enabled))
+    Ok(status(&app, &settings.mcp))
+}
+
+/// Whether an assistant may apply and stop effects without anyone being asked.
+/// It holds from the next change on, one being prepared included.
+#[tauri::command]
+pub fn set_mcp_lighting(app: AppHandle, without_asking: bool) -> CmdResult<McpStatus> {
+    let store = crate::storage::store(&app)?;
+    let mut settings = store.read_settings()?;
+    if settings.mcp.lighting_without_asking != without_asking {
+        settings.mcp.lighting_without_asking = without_asking;
+        store.write_settings(&settings)?;
+        tracing::info!(without_asking, "assistants' lighting set");
+    }
+    Ok(status(&app, &settings.mcp))
 }
 
 #[cfg(test)]
@@ -373,10 +441,12 @@ mod tests {
     #[test]
     fn the_event_has_the_same_name_on_both_sides() {
         let ts = include_str!("../../../src/api/candeo.ts");
-        assert!(
-            ts.contains(CHANGED),
-            "\"{CHANGED}\" not found in src/api/candeo.ts"
-        );
+        for event in [CHANGED, LIBRARY_CHANGED, REQUEST_CHANGED] {
+            assert!(
+                ts.contains(event),
+                "\"{event}\" not found in src/api/candeo.ts"
+            );
+        }
     }
 
     /// A settings file written before MCP existed reads as MCP off, and one
@@ -447,7 +517,52 @@ mod tests {
     struct Nothing;
 
     #[cfg(windows)]
-    impl server::Reads for Nothing {
+    impl changes::Candeo for Nothing {
+        fn store(&self) -> Result<crate::storage::Store, crate::failure::Failure> {
+            Err(crate::failure::Failure::unexpected("unused"))
+        }
+        fn opened(&self, _: crate::DeviceRef) -> Option<&'static candeo_device::Layout> {
+            None
+        }
+        fn engine(&self) -> Vec<crate::runtime::DeviceEngineStatus> {
+            Vec::new()
+        }
+        fn start(
+            &self,
+            _: crate::DeviceRef,
+            _: crate::Scope,
+            _: crate::runtime::EffectStart,
+        ) -> Result<(), crate::failure::Failure> {
+            unreachable!()
+        }
+        fn end_rules(&self, _: crate::DeviceRef) {}
+        fn go_dark(
+            &self,
+            _: crate::DeviceRef,
+            _: crate::Scope,
+            _: bool,
+        ) -> Result<(), crate::failure::Failure> {
+            unreachable!()
+        }
+        fn stop_everywhere(&self, _: &str) -> Vec<crate::DeviceRef> {
+            Vec::new()
+        }
+        fn reveal(&self) -> Result<(), crate::failure::Failure> {
+            unreachable!()
+        }
+        fn changed(&self, _: changes::Changed<'_>) {}
+        fn record(
+            &self,
+            _: crate::DeviceRef,
+            _: Option<&str>,
+            _: crate::activity::Change,
+            _: crate::activity::Cause,
+        ) {
+        }
+    }
+
+    #[cfg(windows)]
+    impl server::Domain for Nothing {
         fn devices(&self) -> Result<views::DevicesView, crate::failure::Failure> {
             Err(crate::failure::Failure::unexpected("unused"))
         }
@@ -478,15 +593,46 @@ mod tests {
         fn signals(&self) -> Result<views::SignalsView, crate::failure::Failure> {
             Err(crate::failure::Failure::unexpected("unused"))
         }
+        fn target(
+            &self,
+            _: crate::DeviceRef,
+            _: Option<&str>,
+        ) -> Result<&'static candeo_device::Layout, crate::failure::Failure> {
+            unreachable!()
+        }
+        fn save_effect(
+            &self,
+            _: &str,
+            _: &str,
+        ) -> Result<views::SavedEffectView, crate::failure::Failure> {
+            unreachable!()
+        }
+        fn save_preset(
+            &self,
+            _: &str,
+            _: &str,
+            _: &serde_json::Map<String, serde_json::Value>,
+            _: crate::runtime::Bindings,
+        ) -> Result<views::PresetsView, crate::failure::Failure> {
+            unreachable!()
+        }
+        fn rename_preset(
+            &self,
+            _: &str,
+            _: &str,
+            _: &str,
+        ) -> Result<views::PresetsView, crate::failure::Failure> {
+            unreachable!()
+        }
     }
 
     #[cfg(windows)]
     impl Host for Nothing {
-        type Reads = Nothing;
+        type Domain = Nothing;
         async fn with<T, F>(&self, read: F) -> Result<T, crate::failure::Failure>
         where
             T: Send + 'static,
-            F: FnOnce(&Self::Reads) -> Result<T, crate::failure::Failure> + Send + 'static,
+            F: FnOnce(&Self::Domain) -> Result<T, crate::failure::Failure> + Send + 'static,
         {
             read(self)
         }
@@ -511,6 +657,7 @@ mod tests {
             listener,
             Arc::new(Nothing),
             Arc::clone(&connections),
+            Arc::default(),
             stop.clone(),
         ));
         let mut client = pipe::connect_to(&name).unwrap();
@@ -551,6 +698,7 @@ mod tests {
             listener,
             Arc::new(Nothing),
             Arc::clone(&connections),
+            Arc::default(),
             stop.clone(),
         ));
         for lifecycle in [
@@ -568,7 +716,7 @@ mod tests {
                 .serve_with_lifecycle(pipe, lifecycle)
                 .await
                 .unwrap();
-            assert_eq!(client.list_all_tools().await.unwrap().len(), 9);
+            assert_eq!(client.list_all_tools().await.unwrap().len(), 18);
             assert_eq!(connections.names(), ["Pipe test"]);
             client.cancel().await.unwrap();
             for _ in 0..100 {

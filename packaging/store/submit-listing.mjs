@@ -1,15 +1,23 @@
-// Sends the listings and the screenshots of this folder to the Microsoft Store
-// between releases, without a package (store-listing.yml). v0.22.0 shipped with
-// a listing that did not name its features, and only Partner Center took
-// screenshots: this does both from the repository.
+// Sends the listings and the screenshots of this folder to the Microsoft Store.
 //
 //   node packaging/store/submit-listing.mjs <tag> [--dry-run]
+//   node packaging/store/submit-listing.mjs --release <version>
 //
 // Through Partner Center's submission API rather than `msstore`, which uploads
-// no image. A submission is created from the last published one, the listings
-// and the screenshots written into it, the images sent as one ZIP to the
-// submission's upload URL, then the submission is committed and followed until
-// certification starts. With --dry-run, everything but the commit, then the
+// no image and takes a submission as an argument: Windows limits a command line
+// to 32,767 characters, and seven languages hold more.
+//
+// `--release` writes the texts into the draft a release just made with its
+// package (release.yml), and leaves sending it to the release. A language the
+// Store does not list yet is left out: it needs screenshots.
+//
+// With a tag, the texts and the screenshots go between releases, without a
+// package (store-listing.yml): v0.22.0 shipped with a listing that did not name
+// its features. A language the Store does not list yet is added. A submission is
+// created from the last published one, the listings and the screenshots written
+// into it, the images sent as one ZIP to the submission's upload URL, then the
+// submission is committed and followed until Partner Center takes it: what
+// comes next, up to certification, is read there. With --dry-run, everything but the commit, then the
 // draft is deleted. A submission this script created and could not commit is
 // deleted too, so that none is left half done.
 //
@@ -19,7 +27,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { crc32 } from 'node:zlib'
 
-import { applyListings, languageOf, newsAdded, previousRelease, readListings, whatsNew } from './listing.mjs'
+import { NO_NEWS, applyListings, listingsOf, readListings } from './listing.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const SCREENSHOTS = join(HERE, 'screenshots')
@@ -47,6 +55,29 @@ export function readScreenshots(folder = SCREENSHOTS) {
       })
       .filter(([, files]) => files.length > 0),
   )
+}
+
+/**
+ * The submission with a listing for each locale of `locales` it lacks, copied
+ * from the English one for what is the same everywhere (site, support, licence).
+ * Its images, its *What's new* and what it says per platform are left out: they
+ * are another language's.
+ */
+export function addLocales(submission, locales) {
+  const updated = structuredClone(submission)
+  const byLanguage = updated[keyOf(updated, 'listings')] ?? {}
+  const english = byLanguage[keyOf(byLanguage, 'en-us')]
+  if (!english) throw new Error('the submission has no en-us listing to start a language from')
+  const added = locales.filter((locale) => !keyOf(byLanguage, locale))
+  for (const locale of added) {
+    const listing = structuredClone(english)
+    const base = listing[keyOf(listing, 'baseListing')]
+    base[keyOf(base, 'images') ?? 'images'] = []
+    base[keyOf(base, 'releaseNotes') ?? 'releaseNotes'] = ''
+    listing[keyOf(listing, 'platformOverrides') ?? 'platformOverrides'] = {}
+    byLanguage[locale] = listing
+  }
+  return { submission: updated, added }
 }
 
 /**
@@ -128,19 +159,6 @@ export function storedZip(files) {
   return Buffer.concat([...parts, centralBytes, end])
 }
 
-/** The listings with the What's new `tag` sent, as the release wrote them. */
-export function listingsAsReleased(tag) {
-  const listings = readListings()
-  const languages = listings.map(languageOf)
-  const since = previousRelease(tag.slice(1), tag)
-  const added = newsAdded(since, tag)
-  const fragments = Object.fromEntries(added.map((path) => [path, readFileSync(join(HERE, path), 'utf8')]))
-  const news = added.length > 0 ? whatsNew(fragments, languages, tag.slice(1)) : null
-  return listings.map((listing) =>
-    news ? { ...listing, fields: { ...listing.fields, releaseNotes: news[languageOf(listing)] } } : listing,
-  )
-}
-
 async function token({ TENANT_ID, CLIENT_ID, CLIENT_SECRET }) {
   const response = await fetch(`https://login.microsoftonline.com/${TENANT_ID}/oauth2/token`, {
     method: 'POST',
@@ -170,19 +188,87 @@ function client(bearer, product) {
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
+/**
+ * The last published submission with the texts and the screenshots of this
+ * folder. A language it lists keeps the *What's new* it has, which may have been
+ * written by hand; one it does not list is added when it has screenshots, with
+ * `notes`, by locale, for its *What's new*. Returns the ZIP's entries too, and
+ * what to say in the log.
+ */
+export function resend(published, listings, screenshots, notes) {
+  const wanted = listings.map(({ locale }) => locale).filter((locale) => screenshots[locale])
+  const locales = addLocales(published, wanted)
+  const texts = applyListings(
+    locales.submission,
+    listings.map((listing) =>
+      locales.added.includes(listing.locale)
+        ? { ...listing, fields: { ...listing.fields, releaseNotes: notes[listing.locale] ?? '' } }
+        : listing,
+    ),
+  )
+  const images = applyScreenshots(texts.submission, screenshots)
+  return {
+    submission: images.submission,
+    entries: images.entries,
+    log: [
+      ...locales.added.map((locale) => `language added: ${locale}`),
+      ...texts.skipped.map((line) => `listing skipped: ${line}`),
+      ...images.skipped.map((locale) => `screenshots skipped: ${locale} is not a language of the listing`),
+    ],
+  }
+}
+
+/**
+ * Each locale's *What's new* for `tag`: the lines added up to it, as they read
+ * now, a translation corrected since included. None at all as soon as one of
+ * the lines misses a language.
+ */
+function notesOf(tag) {
+  try {
+    const { listings } = listingsOf(tag.slice(1), tag)
+    return Object.fromEntries(listings.map(({ locale, fields }) => [locale, fields.releaseNotes]))
+  } catch (error) {
+    console.log(`no What's new for a language added: ${error.message}`)
+    return {}
+  }
+}
+
+/** Writes `version`'s texts into the draft its package was just uploaded to. */
+export async function writeRelease(api, version, { listings, news } = listingsOf(version)) {
+  if (!news) return NO_NEWS
+  const app = await api('GET')
+  const pending = app[keyOf(app, 'pendingApplicationSubmission')]
+  if (!pending) throw new Error('no submission is pending: the package was not uploaded')
+  const draft = await api('GET', `/submissions/${pending.id}`)
+  const { submission, skipped } = applyListings(draft, listings)
+  for (const line of skipped) console.log(`listing skipped: ${line}`)
+  await api('PUT', `/submissions/${pending.id}`, submission)
+  console.log(`listings written into submission ${pending.id}`)
+  return 0
+}
+
 async function main() {
-  const [tag, flag] = process.argv.slice(2)
-  if (!/^v\d+\.\d+\.\d+$/.test(tag ?? '') || (flag && flag !== '--dry-run')) {
-    console.error('usage: node packaging/store/submit-listing.mjs <vX.Y.Z> [--dry-run]')
+  const [first, second, ...others] = process.argv.slice(2)
+  const release = first === '--release'
+  const tag = release ? `v${second}` : first
+  if (!/^v\d+\.\d+\.\d+$/.test(tag ?? '') || (!release && second && second !== '--dry-run') || others.length > 0) {
+    console.error('usage: node packaging/store/submit-listing.mjs <vX.Y.Z> [--dry-run] | --release <X.Y.Z>')
     process.exit(2)
   }
-  const dryRun = flag === '--dry-run'
+  const dryRun = second === '--dry-run'
   const env = process.env
   for (const name of ['TENANT_ID', 'CLIENT_ID', 'CLIENT_SECRET', 'PRODUCT_ID']) {
     if (!env[name]) throw new Error(`${name} is not set`)
   }
 
-  const listings = listingsAsReleased(tag)
+  if (release) {
+    process.exitCode = await writeRelease(client(await token(env), env.PRODUCT_ID), second)
+    return
+  }
+
+  // Lines added up to the tag: those merged since then belong to the next release.
+  const notes = notesOf(tag)
+  const listings = readListings()
   const screenshots = readScreenshots()
   const api = client(await token(env), env.PRODUCT_ID)
 
@@ -199,15 +285,13 @@ async function main() {
   console.log(`submission ${id} created from the last published one`)
   let committed = false
   try {
-    const texts = applyListings(created, listings)
-    for (const line of texts.skipped) console.log(`listing skipped: ${line}`)
-    const images = applyScreenshots(texts.submission, screenshots)
-    for (const locale of images.skipped) console.log(`screenshots skipped: ${locale} is not a language of the listing`)
-    await api('PUT', `/submissions/${id}`, images.submission)
-    console.log(`listings written; ${images.entries.length} screenshots pending upload`)
+    const { submission, entries, log } = resend(created, listings, screenshots, notes)
+    for (const line of log) console.log(line)
+    await api('PUT', `/submissions/${id}`, submission)
+    console.log(`listings written; ${entries.length} screenshots pending upload`)
 
-    if (images.entries.length > 0) {
-      const zip = storedZip(images.entries.map(({ name, path }) => ({ name, data: readFileSync(path) })))
+    if (entries.length > 0) {
+      const zip = storedZip(entries.map(({ name, path }) => ({ name, data: readFileSync(path) })))
       const upload = await fetch(created.fileUploadUrl, {
         method: 'PUT',
         headers: { 'x-ms-blob-type': 'BlockBlob', 'Content-Type': 'application/zip' },
@@ -236,8 +320,8 @@ async function main() {
       await sleep(30_000)
       const status = await api('GET', `/submissions/${id}/status`)
       console.log(`status: ${status.status}`)
-      if (status.status === 'CommitFailed') {
-        throw new Error(`commit failed: ${JSON.stringify(status.statusDetails ?? {}).slice(0, 1500)}`)
+      if (/Failed$|^Canceled$/.test(status.status)) {
+        throw new Error(`${status.status}: ${JSON.stringify(status.statusDetails ?? {}).slice(0, 1500)}`)
       }
       if (status.status !== 'CommitStarted') return
     }
@@ -246,7 +330,11 @@ async function main() {
     if (!committed) {
       await api('DELETE', `/submissions/${id}`).then(
         () => console.log(`submission ${id} deleted`),
-        (error) => console.error(`submission ${id} could not be deleted: ${error.message}`),
+        (error) => {
+          // It would stop the next run: a green one must not hide it.
+          process.exitCode = 1
+          console.error(`submission ${id} could not be deleted, delete it in Partner Center: ${error.message}`)
+        },
       )
     }
   }

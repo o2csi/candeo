@@ -53,6 +53,7 @@ import {
   boundSystem,
   signalSource,
   soundSource,
+  SOUND_LABELS,
   SOUND_SOURCES,
   systemSource,
   SYSTEM_SOURCES,
@@ -64,10 +65,11 @@ import {
 } from '../composables/bindings'
 import { offered, offeredSources, SYSTEM_LABELS } from '../composables/systemSources'
 import { validSignalName } from '../composables/rules'
-import { signalText } from '../composables/signals'
+import { heldNames } from '../composables/signals'
 import { sameValue, textLimit } from '../composables/useSettings'
 import { t } from '../i18n'
 import { localized } from '../i18n/text'
+import SignalNameField from './SignalNameField.vue'
 
 const props = defineProps<{
   /** The parameters the effect declares. Empty is a normal case. */
@@ -203,16 +205,6 @@ function soundBy(id: string): SoundSource | null {
   const source = props.bindable ? props.bindings[id] : undefined
   return source === undefined ? null : boundSound(source)
 }
-
-/** Each source of the sound, as the list names it. */
-const SOUND_LABELS = {
-  volume: 'effects.params.sound.volume',
-  beat: 'effects.params.sound.beat',
-  bass: 'effects.params.sound.bass',
-  mids: 'effects.params.sound.mids',
-  highs: 'effects.params.sound.highs',
-  tone: 'effects.params.sound.tone',
-} as const satisfies Record<SoundSource, string>
 
 /** What of the computer a row follows, or `null` while it does not (§2.4). */
 function systemBy(id: string): SystemSource | null {
@@ -487,8 +479,8 @@ function toSignal(id: string): void {
 const NAME_PAUSE_MS = 700
 const pauses = new Map<string, ReturnType<typeof setTimeout>>()
 
-function onName(id: string, e: Event) {
-  drafts[id] = input(e).value
+function onName(id: string, name: string) {
+  drafts[id] = name
   clearTimeout(pauses.get(id))
   pauses.set(
     id,
@@ -579,6 +571,7 @@ function onReset() {
             <span
               v-if="bindable"
               class="source"
+              data-tour="follow"
               role="group"
               :aria-label="t('effects.params.source', { name: f.label })"
             >
@@ -732,19 +725,15 @@ function onReset() {
           </div>
 
           <div v-if="f.source === 'signal'" class="bind">
-            <input
+            <SignalNameField
               :id="`${uid}-${f.id}-signal`"
-              class="signal mono"
-              type="text"
-              spellcheck="false"
-              autocomplete="off"
-              :list="`${uid}-held`"
+              :names="heldNames(signals)"
               :placeholder="t('effects.params.signalName')"
-              :aria-label="t('effects.params.signalOf', { name: f.label })"
-              :aria-invalid="f.refused"
-              :value="f.name"
-              @input="onName(f.id, $event)"
-              @change="onNameEnd(f.id)"
+              :label="t('effects.params.signalOf', { name: f.label })"
+              :invalid="f.refused"
+              :model-value="f.name"
+              @update:model-value="onName(f.id, $event)"
+              @commit="onNameEnd(f.id)"
             />
             <p v-if="f.refused" class="reads bad" role="alert">
               {{ t('errors.signalNameInvalid', { name: f.name.trim() }) }}
@@ -754,11 +743,6 @@ function onReset() {
             <p v-else-if="f.reads" class="reads">{{ f.reads }}</p>
           </div>
         </div>
-
-        <!-- One list for every row: the signals held now, each with its value. -->
-        <datalist v-if="bindable" :id="`${uid}-held`">
-          <option v-for="s in signals" :key="s.name" :value="s.name" :label="signalText(s.value)" />
-        </datalist>
 
         <!--
           Inside the `fieldset`: restoring is a setting like any other, so it
@@ -948,20 +932,6 @@ label {
   display: flex;
   flex-direction: column;
   gap: var(--gap-1);
-}
-
-.signal {
-  width: 100%;
-  padding: 4px var(--gap-2);
-  background: var(--raised);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--r-sm);
-  color: var(--text);
-  font-size: 12px;
-}
-
-.signal[aria-invalid='true'] {
-  border-color: var(--bad);
 }
 
 /* A signal's value is what a sender wrote, up to 256 characters: it wraps. */

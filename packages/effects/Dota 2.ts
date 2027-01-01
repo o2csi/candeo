@@ -1,8 +1,8 @@
 import { BLACK, defineEffect, mix } from '@candeo/effects-api'
 
 // What Dota 2 says of your hero, once connected in the Games tab
-// (`docs/design/game-state-integration.md`): health on the number row, mana on
-// the function row, the day or the night under them, a stun flickering yellow,
+// (`docs/design/game-state-integration.md`): health on the number keys, mana on
+// the function keys, the day or the night under them, a stun flickering yellow,
 // smoke dimming everything, and the keyboard breathing red while you wait to
 // respawn. Before the game says anything, both bars glow faintly: waiting, not
 // broken.
@@ -20,19 +20,76 @@ export default defineEffect({
   description: {
     en: 'Your hero in Dota 2 — health, mana, day and night, stuns — once connected in Games',
     fr: 'Votre héros dans Dota 2 — vie, mana, jour et nuit, étourdissements — une fois connecté dans Jeux',
+    es: 'Tu héroe en Dota 2 (vida, maná, día y noche, aturdimientos), una vez conectado en Juegos',
+    de: 'Ihr Held in Dota 2 (Gesundheit, Mana, Tag und Nacht, Betäubungen), sobald unter Spiele verbunden',
+    pt: 'Seu herói no Dota 2 (vida, mana, dia e noite, atordoamentos), depois de conectado em Jogos',
+    zh: '显示《Dota 2》英雄的生命值、魔法值、昼夜和眩晕，需先在“游戏”中连接',
+    ja: 'Dota 2 のヒーローの体力、マナ、昼夜、スタンを表示（「ゲーム」で接続後）',
   },
   kinds: 'all',
   requires: ['matrix'],
   inputs: ['signals'],
   game: 'dota2',
   params: {
-    healthFull: { kind: 'color', label: { en: 'Full health', fr: 'Vie pleine' }, default: HEALTH_FULL },
-    healthLow: { kind: 'color', label: { en: 'Low health', fr: 'Vie basse' }, default: HEALTH_LOW },
-    mana: { kind: 'color', label: { en: 'Mana', fr: 'Mana' }, default: MANA },
-    day: { kind: 'color', label: { en: 'Day', fr: 'Jour' }, default: DAY },
-    night: { kind: 'color', label: { en: 'Night', fr: 'Nuit' }, default: NIGHT },
-    stun: { kind: 'color', label: { en: 'Stunned', fr: 'Étourdi' }, default: STUN },
-    dead: { kind: 'color', label: { en: 'Waiting to respawn', fr: 'En attente de réapparition' }, default: DEAD },
+    healthFull: {
+      kind: 'color',
+      label: {
+        en: 'Full health',
+        fr: 'Vie pleine',
+        es: 'Vida completa',
+        de: 'Volle Gesundheit',
+        pt: 'Vida cheia',
+        zh: '满生命值',
+        ja: '体力満タン',
+      },
+      default: HEALTH_FULL,
+    },
+    healthLow: {
+      kind: 'color',
+      label: {
+        en: 'Low health',
+        fr: 'Vie basse',
+        es: 'Vida baja',
+        de: 'Wenig Gesundheit',
+        pt: 'Vida baixa',
+        zh: '低生命值',
+        ja: '体力わずか',
+      },
+      default: HEALTH_LOW,
+    },
+    mana: {
+      kind: 'color',
+      label: { en: 'Mana', fr: 'Mana', es: 'Maná', de: 'Mana', pt: 'Mana', zh: '魔法值', ja: 'マナ' },
+      default: MANA,
+    },
+    day: {
+      kind: 'color',
+      label: { en: 'Day', fr: 'Jour', es: 'Día', de: 'Tag', pt: 'Dia', zh: '白天', ja: '昼' },
+      default: DAY,
+    },
+    night: {
+      kind: 'color',
+      label: { en: 'Night', fr: 'Nuit', es: 'Noche', de: 'Nacht', pt: 'Noite', zh: '夜晚', ja: '夜' },
+      default: NIGHT,
+    },
+    stun: {
+      kind: 'color',
+      label: { en: 'Stunned', fr: 'Étourdi', es: 'Aturdido', de: 'Betäubt', pt: 'Atordoado', zh: '眩晕', ja: 'スタン中' },
+      default: STUN,
+    },
+    dead: {
+      kind: 'color',
+      label: {
+        en: 'Waiting to respawn',
+        fr: 'En attente de réapparition',
+        es: 'Esperando reaparecer',
+        de: 'Wartet auf Wiederbelebung',
+        pt: 'Esperando renascer',
+        zh: '等待复活',
+        ja: '復活待ち',
+      },
+      default: DEAD,
+    },
   },
   render({ layout, signals, time, frame, params }) {
     if (layout.keys.length === 0) return
@@ -51,17 +108,31 @@ export default defineEffect({
     const low = params.healthLow ?? HEALTH_LOW
     const ground = daytime === 'day' ? (params.day ?? DAY) : daytime === 'night' ? (params.night ?? NIGHT) : BLACK
 
-    // The two top rows carry the bars: the function row, then the numbers.
-    const rows = [...new Set(layout.keys.map((key) => key.row))].sort((a, b) => a - b)
-    const bars = new Map()
-    bars.set(rows[0], { level: mana, colour: params.mana ?? MANA })
-    if (rows.length > 1) {
-      bars.set(rows[1], { level: health, colour: health === null ? full : mix(low, full, health) })
+    // The keys highest on the keyboard carry the bars: the function keys, then
+    // the numbers under them. By where they sit, not by how the board is wired:
+    // some keyboards put keys of one line on several wiring rows.
+    const lines = new Map()
+    let top = -Infinity
+    for (const key of [...layout.keys].sort((a, b) => (a.y ?? a.row) - (b.y ?? b.row))) {
+      const y = key.y ?? key.row
+      if (y - top >= (key.h ?? 1) / 2) {
+        top = y
+        lines.set(lines.size, [])
+      }
+      lines.get(lines.size - 1).push(key)
     }
-    const inRow = new Map()
-    for (const key of [...layout.keys].sort((a, b) => a.col - b.col)) {
-      inRow.set(key.row, [...(inRow.get(key.row) ?? []), key.index])
-    }
+    const bars = [
+      { level: mana, colour: params.mana ?? MANA },
+      { level: health, colour: health === null ? full : mix(low, full, health) },
+    ]
+    const lit = new Map()
+    bars.forEach((bar, i) => {
+      const keys = [...(lines.get(i) ?? [])].sort((a, b) => (a.x ?? a.col) - (b.x ?? b.col))
+      keys.forEach((key, at) => {
+        const on = bar.level !== null && (at + 1) / keys.length <= bar.level
+        lit.set(key.index, on ? bar.colour : mix(ground, bar.colour, 0.08))
+      })
+    })
 
     const breath = 0.2 + 0.5 * (0.5 + 0.5 * Math.sin(time * Math.PI))
     const flicker = 0.5 + 0.5 * Math.sin(time * Math.PI * 12)
@@ -70,13 +141,7 @@ export default defineEffect({
       if (dead) {
         colour = mix(BLACK, params.dead ?? DEAD, breath)
       } else {
-        const bar = bars.get(key.row)
-        if (bar) {
-          const row = inRow.get(key.row) ?? []
-          const at = (row.indexOf(key.index) + 1) / row.length
-          const lit = bar.level !== null && at <= bar.level
-          colour = lit ? bar.colour : mix(ground, bar.colour, 0.08)
-        }
+        colour = lit.get(key.index) ?? ground
         if (stunned) colour = mix(colour, params.stun ?? STUN, 0.3 + 0.4 * flicker)
       }
       if (smoked) colour = mix(colour, SMOKE, 0.5)

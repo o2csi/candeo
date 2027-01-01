@@ -1,4 +1,4 @@
-// TypeScript 5.9.3 (Monaco 0.57.0), transpileModule for ES2020, before #381. Source SHA-256: 571a408c99478ec8af79561ec57ef065af745088b6de91055adc957060d180a6
+// TypeScript 6.0.3, transpileModule for ES2020, which gives the output of 5.9.3 (Monaco 0.57.0) byte for byte on the sources of before #381. Source SHA-256: 1d83e968a69d0d9b09c1504d9a39069cc453a8b3f5545f14bd248926367afd4d
 // Noise map — two colors drifting over the keyboard like slow clouds.
 //
 // Value noise in three dimensions: two for the keyboard, one for time. Moving
@@ -39,14 +39,73 @@ export default defineEffect({
     description: {
         en: 'Two colors drifting over the keyboard like slow clouds',
         fr: 'Deux couleurs qui dérivent sur le clavier comme des nuages lents',
+        es: 'Dos colores que se deslizan por el teclado como nubes lentas',
+        de: 'Zwei Farben, die wie langsame Wolken über die Tastatur ziehen',
+        pt: 'Duas cores que deslizam pelo teclado como nuvens lentas',
+        zh: '两种颜色如缓慢的云朵飘过键盘',
+        ja: '2 色がゆっくりした雲のようにキーボードを漂う',
     },
     kinds: 'all',
     requires: ['geometry'],
     params: {
-        from: { kind: 'color', label: { en: 'First color', fr: 'Première couleur' }, default: DEFAULT_FROM },
-        to: { kind: 'color', label: { en: 'Second color', fr: 'Seconde couleur' }, default: DEFAULT_TO },
-        speed: { kind: 'number', label: { en: 'Speed', fr: 'Vitesse' }, min: 0, max: 3, step: 0.1, default: 0.6 },
-        scale: { kind: 'number', label: { en: 'Patch size (keys)', fr: 'Taille des nappes (touches)' }, min: 1, max: 12, step: 0.5, default: 4 },
+        from: {
+            kind: 'color',
+            label: {
+                en: 'First color',
+                fr: 'Première couleur',
+                es: 'Primer color',
+                de: 'Erste Farbe',
+                pt: 'Primeira cor',
+                zh: '第一种颜色',
+                ja: '1 番目の色',
+            },
+            default: DEFAULT_FROM,
+        },
+        to: {
+            kind: 'color',
+            label: {
+                en: 'Second color',
+                fr: 'Seconde couleur',
+                es: 'Segundo color',
+                de: 'Zweite Farbe',
+                pt: 'Segunda cor',
+                zh: '第二种颜色',
+                ja: '2 番目の色',
+            },
+            default: DEFAULT_TO,
+        },
+        speed: {
+            kind: 'number',
+            label: {
+                en: 'Speed',
+                fr: 'Vitesse',
+                es: 'Velocidad',
+                de: 'Geschwindigkeit',
+                pt: 'Velocidade',
+                zh: '速度',
+                ja: '速さ',
+            },
+            min: 0,
+            max: 3,
+            step: 0.1,
+            default: 0.6,
+        },
+        scale: {
+            kind: 'number',
+            label: {
+                en: 'Patch size (keys)',
+                fr: 'Taille des nappes (touches)',
+                es: 'Tamaño de las manchas (teclas)',
+                de: 'Größe der Flecken (Tasten)',
+                pt: 'Tamanho das manchas (teclas)',
+                zh: '色块大小（按键）',
+                ja: 'まだらの大きさ（キー）',
+            },
+            min: 1,
+            max: 12,
+            step: 0.5,
+            default: 4,
+        },
     },
     render({ layout, time, frame, params }) {
         const from = params.from ?? DEFAULT_FROM;

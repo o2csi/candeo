@@ -69,6 +69,12 @@
  * (`docs/design/presets.md`): read with the rest, changed through their own
  * commands, which answer with the effect's list. Picking one writes the
  * target's settings as {@link forget} does, with the preset's values.
+ *
+ * ## Scenes
+ *
+ * A device's whole lighting, under a name (`docs/design/scenes.md`). Rust reads
+ * and replaces it in the file: what was moved just before on that device is
+ * written first ({@link settled}), and a write that fails stops there.
  */
 
 import { computed, readonly, ref } from 'vue'
@@ -76,10 +82,14 @@ import type { ParamSpec, ParamValue, Rgb } from '@candeo/effects-api'
 
 import * as api from '../api/candeo'
 import type { Bindings, Dimming, EffectParams, PresetRecord, Settings } from '../api/candeo'
+import type { LayerRecord, SavedLayerRecord, SavedMaskRecord, StackRecord } from '../api/layers'
 import { message } from '../api/journal'
-import { targetKey, type Target } from '../api/target'
+import * as sceneApi from '../api/scenes'
+import type { ListedScene, SavedScene, SceneContent, SceneUndo } from '../api/scenes'
+import { deviceOf, regionOf, targetFor, targetKey, type Target } from '../api/target'
 import type { DeviceRef } from '../api/types'
 import { declaredBindings, rebound } from './bindings'
+import { stackIn, withStack } from './layers'
 
 /**
  * Maximum pace of live sends, in milliseconds.
@@ -168,6 +178,32 @@ const presets = ref<Record<string, PresetRecord[]>>({})
  * command has just replaced.
  */
 let presetChanges = 0
+
+/**
+ * Each target's layers, bottom to top, as the file keeps them
+ * (`docs/design/composition.md` §3.11). The layer commands answer with no
+ * stack: the window installs what it asked for at once, and reads the file
+ * back once the command has answered.
+ */
+const stacks = ref<StackRecord[]>([])
+
+/** Named layers and named masks, in their order (`docs/design/layers-ui.md` §5.5). */
+const savedLayers = ref<SavedLayerRecord[]>([])
+const savedMasks = ref<SavedMaskRecord[]>([])
+
+/**
+ * Stacks and lists installed by the window since a read left: that read is
+ * older than them, and must not put back what they replaced — a slider's
+ * opacity moving back under the hand that holds it.
+ */
+let layerChanges = 0
+let savedChanges = 0
+
+/** The scenes that can be offered, in the order they were saved. */
+const scenes = ref<ListedScene[]>([])
+
+/** Lists installed from a scene command's answer: see {@link presetChanges}. */
+let sceneChanges = 0
 
 /** What prevented reading, adjusting or remembering. Already readable. */
 const error = ref<string | null>(null)
@@ -259,8 +295,11 @@ export function merge(specs: Record<string, ParamSpec>, kept: EffectParams): Eff
   return out
 }
 
-/** What departs from the manifest, and nothing else — it is what goes to disk. */
-function apart(specs: Record<string, ParamSpec>, values: EffectParams): EffectParams {
+/**
+ * What departs from the manifest, and nothing else — it is what goes to disk. A
+ * layer's `values` keep the same (`composition.md` §3.11).
+ */
+export function apart(specs: Record<string, ParamSpec>, values: EffectParams): EffectParams {
   const out: EffectParams = {}
   for (const [id, spec] of Object.entries(specs)) {
     const v = values[id]
@@ -283,8 +322,11 @@ function apart(specs: Record<string, ParamSpec>, values: EffectParams): EffectPa
  * always goes out again, once the current send has come back.
  */
 interface Sender {
-  /** Last requested state, not yet sent. `null` if everything is up to date. */
-  pending: EffectParams | null
+  /**
+   * Last requested state, not yet sent. `null` if everything is up to date.
+   * An effect's settings, or a layer's look: both go at the same pace.
+   */
+  pending: object | null
   /** A send is in flight: on its return, we go again if `pending` moved. */
   inFlight: boolean
   /** Time of the last departure, to keep the pace. */
@@ -292,7 +334,9 @@ interface Sender {
   /** Pace wait timer, `0` if there is none. */
   timer: number
   /** Where these values go. See {@link hot}. */
-  send: (params: EffectParams) => Promise<void>
+  send: (value: object) => Promise<void>
+  /** The current send, once it has come back; it never rejects. */
+  sent: Promise<void>
 }
 
 /**
@@ -315,17 +359,29 @@ const PREVIEW = 'preview'
  * have put back into this module the confusion the engine has just taken out of
  * it.
  */
-function hot(k: string, send: Sender['send'], params: EffectParams): void {
+function hot<T extends object>(k: string, send: (value: T) => Promise<void>, params: T): void {
+  // One table for every kind of value: a key names one loop part and one kind.
+  const sendAny = send as (value: object) => Promise<void>
   let s = senders.get(k)
   if (!s) {
-    s = { pending: null, inFlight: false, last: 0, timer: 0, send }
+    s = { pending: null, inFlight: false, last: 0, timer: 0, send: sendAny, sent: Promise.resolve() }
     senders.set(k, s)
   }
   // The preview changes loop on every selection: the send must follow the
   // latest, not the one that lived when the sender was created.
-  s.send = send
+  s.send = sendAny
   s.pending = params
   pump(s)
+}
+
+/**
+ * Sends a value to a loop at the pace settings go, for what is not an effect's
+ * settings on a device: a layer's settings and look while a slider moves
+ * (`docs/design/layers-ui.md` §4.4). `k` names the loop part and the kind of
+ * value, apart from the keys used here: `layer:…`, `look:…`.
+ */
+export function sendLive<T extends object>(k: string, send: (value: T) => Promise<void>, value: T): void {
+  hot(k, send, value)
 }
 
 function pump(s: Sender): void {
@@ -347,7 +403,7 @@ function pump(s: Sender): void {
   s.inFlight = true
   s.last = Date.now()
 
-  void s
+  s.sent = s
     .send(params)
     .catch((e: unknown) => {
       error.value = message(e)
@@ -358,7 +414,69 @@ function pump(s: Sender): void {
     })
 }
 
+/** Sends what waits for a loop now, whatever the pace, until nothing is left on its way. */
+async function sendRest(s: Sender): Promise<void> {
+  while (s.pending !== null || s.inFlight) {
+    window.clearTimeout(s.timer)
+    s.timer = 0
+    s.last = 0
+    pump(s)
+    await s.sent
+  }
+}
+
 // ------------------------------------------------------------ disk writes
+
+/**
+ * Writes of what a scene holds that Rust has not confirmed, per device: the
+ * settings of its effects, its layers.
+ */
+const unconfirmed = new Map<string, Set<Promise<unknown>>>()
+
+/**
+ * Follows a command that writes a device's lighting until it answers, for
+ * {@link settled}. Answers what it was given.
+ */
+export function writing<T>(target: Target, command: Promise<T>): Promise<T> {
+  const k = modelKey(target)
+  const ours = unconfirmed.get(k) ?? new Set()
+  unconfirmed.set(k, ours.add(command))
+  const over = () => ours.delete(command)
+  command.then(over, over)
+  return command
+}
+
+/**
+ * A scene, or its *Undo*, is replacing a lighting: from the click to the answer
+ * no tab may change it, nor another be opened to.
+ */
+export const replacing = ref(false)
+
+/** Whether a table's key, `vid:pid`, `@region`, `#layer` or `/effect` after it, is this device's. */
+const isOf = (device: DeviceRef, k: string) => k.split(/[@#/]/, 1)[0] === modelKey(device)
+
+/**
+ * Waits until everything moved on a device, on any of its regions, is written
+ * and sent. Rejects when a write failed: the file is then not what the window
+ * shows.
+ */
+async function settled(device: DeviceRef): Promise<void> {
+  for (const [k, w] of [...writes]) {
+    if (!isOf(device, k)) continue
+    window.clearTimeout(w.timer)
+    w.run()
+  }
+  // Sent rather than dropped: the lighting stays if what follows is refused.
+  const live = [...senders].filter(([k]) => isOf(device, k.replace(/^(layer|look):/, '')))
+  // All of them, a failure among them included: none may land once the caller
+  // has given up and the lighting can be changed again.
+  const answers = await Promise.allSettled([
+    ...(unconfirmed.get(modelKey(device)) ?? []),
+    ...live.map(([, s]) => sendRest(s)),
+  ])
+  const failed = answers.find((a) => a.status === 'rejected')
+  if (failed) throw failed.reason
+}
 
 /** A deferred write, and the means to trigger it right away. */
 interface Write {
@@ -430,8 +548,7 @@ function persist(device: Target, effect: string, values: EffectParams): void {
     writes.delete(k)
     written.set(k, Date.now())
     takeOff(k)
-    api
-      .rememberEffectParams(device, effect, values)
+    writing(device, api.rememberEffectParams(device, effect, values))
       .catch((e: unknown) => {
         error.value = message(e)
       })
@@ -450,8 +567,7 @@ function persist(device: Target, effect: string, values: EffectParams): void {
 function rememberBindings(device: Target, effect: string, bindings: Bindings): void {
   const k = key(device, effect)
   takeOff(k, bindingsInflight)
-  api
-    .rememberEffectBindings(device, effect, bindings)
+  writing(device, api.rememberEffectBindings(device, effect, bindings))
     .catch((e: unknown) => {
       error.value = message(e)
     })
@@ -590,6 +706,8 @@ function presetsByEffect(records: readonly PresetRecord[]): Record<string, Prese
 function read(): Promise<void> {
   const mine = ++generation
   const changes = presetChanges
+  const layersSince = layerChanges
+  const savedSince = savedChanges
 
   const run = api
     .getSettings()
@@ -600,6 +718,11 @@ function read(): Promise<void> {
 
       // A preset command answered meanwhile: its list is newer than this read.
       if (changes === presetChanges) presets.value = presetsByEffect(s.presets ?? [])
+      if (layersSince === layerChanges) stacks.value = s.layers ?? []
+      if (savedSince === savedChanges) {
+        savedLayers.value = s.savedLayers ?? []
+        savedMasks.value = s.savedMasks ?? []
+      }
 
       const disk = onDisk(s)
       const values = disk.values
@@ -826,7 +949,7 @@ export function useSettings() {
     const next = declaredBindings(specs, rebound(bindingsFor(device, effect, specs), id, source))
     bound.value = { ...bound.value, [key(device, effect)]: next }
     if (applied) {
-      void api.setEffectBindings(device, next).catch((e: unknown) => {
+      void writing(device, api.setEffectBindings(device, next)).catch((e: unknown) => {
         error.value = message(e)
       })
     }
@@ -981,7 +1104,7 @@ export function useSettings() {
     // which may be running something else.
     if (applied) {
       hot(targetKey(device), (p) => api.setEffectParams(device, p), complete)
-      void api.setEffectBindings(device, next).catch((e: unknown) => {
+      void writing(device, api.setEffectBindings(device, next)).catch((e: unknown) => {
         error.value = message(e)
       })
     }
@@ -1090,6 +1213,98 @@ export function useSettings() {
     dimming.value = {}
     presetChanges++
     presets.value = {}
+    layerChanges++
+    stacks.value = []
+    savedChanges++
+    savedLayers.value = []
+    savedMasks.value = []
+    installScenes([])
+  }
+
+  /** A target's layers, bottom to top; empty when it has none. */
+  function stackOf(target: Target | null): LayerRecord[] {
+    return target ? stackIn(stacks.value, target) : []
+  }
+
+  /**
+   * Installs a target's stack as a command has just made it: the window shows
+   * it at once, before the file is read back.
+   */
+  function installStack(target: Target, layers: readonly LayerRecord[]): void {
+    layerChanges++
+    stacks.value = withStack(stacks.value, target, layers)
+  }
+
+  /** Installs the saved layers a command answered with. */
+  function installSavedLayers(list: SavedLayerRecord[]): void {
+    savedChanges++
+    savedLayers.value = list
+  }
+
+  /** Installs the saved masks a command answered with, or one it added. */
+  function installSavedMasks(list: SavedMaskRecord[]): void {
+    savedChanges++
+    savedMasks.value = list
+  }
+
+  /** Installs the scenes a command answered with. */
+  function installScenes(list: ListedScene[]): void {
+    sceneChanges++
+    scenes.value = list
+  }
+
+  async function loadScenes(): Promise<void> {
+    const since = sceneChanges
+    const list = await sceneApi.listScenes()
+    if (since === sceneChanges) scenes.value = list
+  }
+
+  /**
+   * Runs a scene command on the target as it is now, once what was moved on its
+   * device is written.
+   */
+  async function onceSettled<T>(target: Target, command: (at: Target) => Promise<T>): Promise<T> {
+    const at = targetFor(deviceOf(target), regionOf(target))
+    await settled(at)
+    return command(at)
+  }
+
+  /** What a scene saved now from a target would hold. */
+  function sceneContent(target: Target): Promise<SceneContent> {
+    return onceSettled(target, sceneApi.sceneContent)
+  }
+
+  /** Saves a target's lighting as a scene; answers the layers it was saved without. */
+  async function saveScene(name: string, target: Target): Promise<SavedScene['leftOut']> {
+    const saved = await onceSettled(target, (at) => sceneApi.saveScene(name, at))
+    installScenes(saved.scenes)
+    return saved.leftOut
+  }
+
+  async function updateScene(name: string, target: Target): Promise<SavedScene['leftOut']> {
+    const saved = await onceSettled(target, (at) => sceneApi.updateScene(name, at))
+    installScenes(saved.scenes)
+    return saved.leftOut
+  }
+
+  /** Holds {@link replacing} while a command replaces a device's lighting whole. */
+  async function whole<T>(command: Promise<T>): Promise<T> {
+    replacing.value = true
+    try {
+      return await command
+    } finally {
+      replacing.value = false
+    }
+  }
+
+  /** Puts a scene on a target; answers the *Undo* to offer. */
+  function applyScene(name: string, target: Target): Promise<SceneUndo> {
+    return whole(onceSettled(target, (at) => sceneApi.applyScene(name, at)))
+  }
+
+  /** Gives back what a scene replaced. */
+  function undoScene(offer: SceneUndo): Promise<void> {
+    return whole(onceSettled(offer.device, () => sceneApi.undoScene(offer.application)))
   }
 
   /**
@@ -1140,6 +1355,22 @@ export function useSettings() {
     setBrightness,
     dimmingOf,
     setDimming,
+    // Read only through these: the window changes them by the install functions.
+    stacks: computed(() => stacks.value),
+    stackOf,
+    installStack,
+    savedLayers: computed(() => savedLayers.value),
+    installSavedLayers,
+    savedMasks: computed(() => savedMasks.value),
+    installSavedMasks,
+    scenes: computed(() => scenes.value),
+    installScenes,
+    loadScenes,
+    sceneContent,
+    saveScene,
+    updateScene,
+    applyScene,
+    undoScene,
     flush: flushAll,
     error: readonly(error),
     dismissError,

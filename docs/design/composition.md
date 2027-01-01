@@ -13,8 +13,9 @@ have, and the first version.
 
 Status: decided on 2026-11-06. The maintainer took every recommendation of the
 study; §6 lists the decisions, and §5.1 the three pull requests that build the
-first version, in their order. The first, the engine, is built (§7); layers in
-the settings and the window, and overlay rules, are not.
+first version, in their order. All three are built: the engine (§7), layers in the
+settings and the window, and overlay rules (§3.6). So is the *Gauge* effect
+(§4, idea 5).
 
 ## 1. Terms
 
@@ -34,7 +35,7 @@ first four exist today.
 | **Overlay** | a layer a rule adds while it is under way, instead of interrupting the device | §3.6 |
 | **Saved layer** | a named layer, put back as a copy on any target | `savedLayers`, step 2 ([`layers-ui.md`](layers-ui.md) §5) |
 | **Saved mask** | named keys or lights, linked to the layers drawn through it | `savedMasks`, step 2 ([`layers-ui.md`](layers-ui.md) §5) |
-| **Saved stack** | a named stack, picked again later, as a preset is | after the first version: §4, idea 9 |
+| **Scene** | a named base and its stack, put back later on any target | `scenes` ([`scenes.md`](scenes.md)) |
 | **Saved setup** | effects assigned to several devices at once | [#367](https://github.com/o2csi/candeo/issues/367) |
 | **Spatial scene** | devices placed on one canvas, one animation sampled across them | not planned (#360) |
 
@@ -257,8 +258,8 @@ layer changes nothing.
 
 ### 3.6 Rules: interrupt, or add a layer
 
-Today a rule replaces the whole device. An **overlay rule** adds a layer on top
-of what runs, for as long as it is under way, and takes it away after:
+A rule with `show` replaces the whole device. An **overlay rule** adds a layer on
+top of what runs, for as long as it is under way, and takes it away after:
 
 > **While** `build` **is** `failed` · **on** *DeathStalker V2 Pro* · **over**
 > *Escape* · **show** *Breathing*, red
@@ -280,17 +281,66 @@ of what runs, for as long as it is under way, and takes it away after:
   under way on the device, overlays included; *Pause automations*. Applying
   another effect by hand changes the base and **leaves overlays**: they hide
   nothing the gesture chose.
-- **Where it shows.** The device's card and the tray name it as they name an
-  interruption: *Build failed — over Escape*, with *Resume*.
+- **Until one of its keys is pressed.** With `for: { seconds, untilPressed: true }`,
+  the layer stays past its seconds, with no announced end, until a key it lights
+  is pressed on a keyboard of the model it is shown on: it then goes from every
+  device of the rule. It is for a rule with a layer, on a schedule or on a signal
+  that does not hold; anywhere else the rule is invalid.
+  - **A press counts where the layer is shown**, one second after it appears, so
+    that a key already on its way does not end what nobody has seen. Any other key,
+    another keyboard, or a layer hidden at that moment changes nothing. The press
+    still reaches the program in front.
+  - **Hidden, it waits**, and shows once it can. Another occurrence does not
+    restart it; one that comes after the press lights it again.
+  - **What ends it otherwise**: *Resume* on that device, *Pause automations*, the
+    rule switched off, deleted or given another trigger, and quitting Candeo. The
+    value changing, expiring or being erased does not.
+  - **Without a key to press** — a system where keys are not read, a mask on no
+    key of its keyboards — it lasts its `seconds`, which are also what *Try* lasts.
+  - Each press is compared with those keys and not kept: see
+    [`key-input.md`](key-input.md) §3.
+- **Where it shows.** The device's card and the tray name it, *Build failed adds a
+  layer*, or say it waits for one of Candeo's effects. One *Resume* ends everything
+  rules do there: in the tray, and in *Effects* for the selected device. Above the selected device's own layers, *Effects* lists
+  each rule that draws over it, switched on or being tried: its name, a drawing of its keys, whether
+  it draws now. Such a line only opens the tab where the rule is set, Games or Automations: it is no
+  row of the stack, whose order and limit do not count it.
+- **One question on screen**, the same in Automations and on a game's card
+  (`PlacePicker.vue`): *keep my lighting underneath* writes `layer`, *replace my
+  lighting* writes `show`. Where it draws is chosen on drawings, one per keyboard of
+  the rule from that keyboard's own layout, never described: the whole keyboard,
+  blended *screen*; the function and number keys together, or any key
+  group, blended *cover*. A choice needing key groups is offered when every keyboard
+  of the rule has them; the one a rule has stays listed, and the keyboards where it
+  lights nothing are named. The blend and the opacity are set with it. A mask no
+  screen writes reads *as set by hand* and is kept until another is chosen. A
+  firmware effect only replaces.
 - **On a split device**, overlays are drawn over the composed device frame; their
-  mask may name a region or keys anywhere. Most of what rules aimed at a region
-  ([`regions.md`](regions.md) §10) were for comes this way, as overlays.
-- **Games.** The *while playing* rule of a game's card can be an overlay: the
-  Counter-Strike 2 effect on the function and number rows, over the person's
-  own effect. The card offers both: *the whole keyboard*, as today, or *the two
-  top rows, over my effect*.
+  mask names a key group and keys, which mean the same on every device a rule
+  names; a region, a light's address or a saved mask belongs to one device, and
+  is refused.
+- **What it costs what runs.** The device's loop reads the overlays wanted at each
+  frame and loads those it lacks before it; no base and no layer restarts. An overlay keeps no
+  loop alive: with nothing left under it, it waits. When a loop is stopped, its
+  last frame holds none.
+- **What ended is not drawn late.** *Resume*, an effect deleted and a device closed
+  each end a device's overlays at once, and a list the scheduler made from what it
+  read before is refused (`runtime/overlays.rs`).
+- **A renamed effect** goes on in its overlay, loaded again included, after a wait
+  over a firmware effect for instance: the rule follows the new name.
+- **Games.** The *while playing* rule made on connecting a game is an overlay on the
+  function and number keys, where the games' effects draw their bars, when every
+  keyboard it goes to has both groups, and replaces the lighting otherwise. A rule
+  made before is left as it is. A game's effect is not offered as a layer: it would
+  show out of a match too. One already in a stack keeps its place, which no other
+  layer crosses, and can be removed. While Candeo receives games, the rule is
+  set on the game's card alone: its effect, devices, place, blend, opacity and settings.
+  Automations keeps its order, trigger and name, and opens Games; it sets the whole
+  rule once games are off.
 
-**In the file, an overlay rule carries `layer` instead of `show`:**
+**In the file, an overlay rule carries `layer` instead of `show`**, never both. Its
+`mask`, `blend` and `opacity` are a layer's (§3.1), with nothing its opacity
+follows; a field not known there is refused:
 
 ```json
 {
@@ -379,7 +429,8 @@ blending is three orders of magnitude below it.
   its row says why, the rest goes on, as a region's part does.
 - **Rules**: the resolver answers, per device, the interruption to run *and* the
   overlays to draw, both from the same pure function and the same tests. The
-  scheduler adds and removes overlay parts with the same requests.
+  overlays are a list per device, which its loop reads: nothing starts them, so
+  nothing has to give back what they covered.
 - **No second renderer**: no compositing in Vue, no shader, no HTML (#360).
 
 ### 3.9 Preview and applied output
@@ -490,8 +541,8 @@ overlay), with the blend and opacity under it.
   §2).
 - **`stack`** bottom to top, the base excluded. `id` is short, unique within the
   stack, and what commands and MCP name a layer by. `values` keeps what departs
-  from the declared values, as `effectParams` does; a saved stack keeps every
-  value, as a preset does (§4, idea 9).
+  from the declared values, as `effectParams` does; a scene keeps every
+  value, as a preset does ([`scenes.md`](scenes.md)).
 - **Same economy as the rest of the file**: no entry without a layer, no field at
   its default — the first layer above is drawn with *screen* at 100 %.
 - **Checked when read and when saved**, each refusal one sentence: an effect the
@@ -547,7 +598,7 @@ builds anyway; **M**, a pull request of its own with a design paragraph;
 | 6 | **Opacity that follows** the sound, the computer or a signal, per layer | Artemis's data bindings, through node scripts | a spectrum that appears only while music plays; a heat layer that rises with the load | the brightness follow, per layer | **S** |
 | 7 | **Time-based layers**: an overlay on a schedule, a warm *multiply* layer through the evening | Artemis's time conditions and keyframes | lighting that changes with the day without a rule taking the keyboard | a cron overlay already is one (**S**); a ramp over the hours — 20:00 to 22:00 — is a new follow source, the time of day (**M**). Sunset needs a location (`inputs-and-automations.md` §2.1) | **S**/**M** |
 | 8 | **A preview with simulated inputs**: the stack as it will look when `build` is `failed`, when the CPU is hot, when music plays | not found | an overlay can be judged before its sender exists; the agent of §3.12 shows its proposal the same way | the preview loop takes overridden values for its parts; a few controls under the preview | **M** |
-| 9 | **Saved stacks**, picked like presets, exported as a file | KeyGlow's profiles, Artemis's zips, Hypercolor's backups | a look made once, carried to another device, shared | a `stacks` list as `presets` is, every value kept; export and import as a file with its own version, never code, effects named by key and missing ones reported | **S** save, **M** files |
+| 9 | **Saved stacks**, picked like presets, exported as a file | KeyGlow's profiles, Artemis's zips, Hypercolor's backups | a look made once, carried to another device, shared | shipped as scenes, base included ([`scenes.md`](scenes.md)); exported and imported as a file with its own version, never code, effects named by key and missing ones reported | **S** save, **M** files |
 | 10 | **Composed by an agent**, as data (§3.12) | Hypercolor's MCP activates scenes; SignalRGB's is undocumented | *show my CI on Escape over Aurora* without a line of TypeScript, previewed before anything lights | the MCP server of #359; this schema and its validation | **S** on top of #359 |
 | 11 | **The shortcuts of the application in front**: holding Ctrl lights C, V, X, Z, S in Word, other keys in Blender | KeyGlow lights shortcuts while a modifier is held; Artemis can condition a layer on the focused window | learning an application's keys; striking on a keyboard that can light each key | an `app` trigger, planned and not built; the modifiers held, which capture tracks but does not report (`key-input.md` §6); shortcut maps as data, per application — bundled for a few, written by the person, or by an agent. The foreground process name is read locally and never logged | **L** |
 
@@ -578,9 +629,10 @@ and the data an agent assembles. 11 is striking too, and the most expensive.
    follows. Whole devices and regions alike.
 3. **Overlay rules**: `layer` in rules, the resolver's overlays, the *over* chip
    in *Automations*, the device's card and the tray; *Resume* and *Pause* as in
-   §3.6. The Counter-Strike 2 card offering *the two top rows, over my effect*.
+   §3.6. The games' cards offering to keep one's lighting underneath.
 
-Shipped with it, at almost no cost: a *Gauge* effect (idea 5). Each step users
+Beside it, at almost no cost: a *Gauge* effect (idea 5), built in
+`packages/effects/Gauge.ts`. Each step users
 can see adds its Store *What's new* line, and layers go into the Store listings,
 the README and the site before the release that ships them (AGENTS.md).
 
@@ -594,7 +646,8 @@ step 2 ([`layers-ui.md`](layers-ui.md) §5).
 
 1. **Press to acknowledge** (idea 2), on top of overlay rules.
 2. **Fades for overlays** (idea 3, the **S** half), then the base's cross-fade.
-3. **Saved stacks** (idea 9), then their files.
+3. **Saved stacks** (idea 9): shipped as scenes, with their files
+   ([`scenes.md`](scenes.md)).
 4. **Simulated inputs in the preview** (idea 8), which the MCP tools reuse.
 5. **MCP composition tools** (idea 10), with #359.
 6. **Effects returning transparency**, if an effect needs it.

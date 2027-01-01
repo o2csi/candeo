@@ -8,8 +8,9 @@ name: store-listing
 # packaging/store/submit-listing.mjs does it through Partner Center's API: a
 # submission created from the last published one, the texts and screenshots
 # written into it, committed for certification. What's new stays the one the
-# release sent. A dry run does everything but the commit, then deletes its
-# draft. docs/releasing.md says when to use it.
+# Store shows; a language added gets the release's, if
+# written. A dry run does everything but the commit, then deletes its draft.
+# docs/releasing.md says when to use it.
 run-name: store-listing ${{ inputs.tag }}${{ inputs.dry_run && ' (dry run)' || '' }}
 
 on:
@@ -28,10 +29,13 @@ permissions: {}
 concurrency:
   group: candeo-store
   cancel-in-progress: false
+  queue: max
 
 jobs:
   listing:
     if: vars.STORE_PRODUCT_ID != ''
+    # A dry run signs in with the same credentials: it waits for approval too.
+    environment: microsoft-store
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -41,7 +45,7 @@ jobs:
           # The listings as main has them; the tags, for What's new.
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: 24 }
       - name: Send the listings and screenshots
         env:
@@ -61,5 +65,5 @@ jobs:
             node packaging/store/submit-listing.mjs "$TAG" --dry-run
           else
             node packaging/store/submit-listing.mjs "$TAG"
-            echo "The listings and screenshots of main were submitted to the Store, What's new as $TAG sent it." >> "$GITHUB_STEP_SUMMARY"
+            echo "The listings and screenshots of $GITHUB_REF_NAME were submitted to the Store. What's new stays as the Store shows it; a language added has the one of $TAG, if written in it." >> "$GITHUB_STEP_SUMMARY"
           fi

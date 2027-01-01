@@ -1,9 +1,12 @@
 version: 2
 
+# A version waits 14 days before it is proposed: one published by mistake, or by
+# someone else, is usually withdrawn by then. Security updates do not wait.
 updates:
   - package-ecosystem: cargo
     directory: /
     schedule: { interval: weekly }
+    cooldown: { default-days: 14 }
     open-pull-requests-limit: 5
     groups:
       # The Tauri stack moves as one block: updating it piece by piece
@@ -14,6 +17,7 @@ updates:
   - package-ecosystem: npm
     directory: /
     schedule: { interval: weekly }
+    cooldown: { default-days: 14 }
     open-pull-requests-limit: 5
     groups:
       tauri:
@@ -31,3 +35,4 @@ updates:
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: weekly }
+    cooldown: { default-days: 14 }

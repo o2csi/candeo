@@ -1,12 +1,13 @@
 {
   "app": {
-    "title": "Candeo - {summary}",
+    "title": "Candeo {build} - {summary}",
     "tabs": {
       "effects": "Effects",
       "automations": "Automations",
       "devices": "Devices",
       "settings": "Settings",
-      "games": "Games"
+      "games": "Games",
+      "activity": "Activity"
     },
     "theme": {
       "label": "Theme",
@@ -14,8 +15,104 @@
       "light": "Light theme",
       "dark": "Dark theme"
     },
+    "listSeparator": ", ",
     "dismiss": "Close this message",
     "openWindowsSecurity": "Open Windows Security"
+  },
+  "welcome": {
+    "label": "Welcome",
+    "hello": {
+      "title": "Welcome to Candeo",
+      "lead": "The essentials in a minute: a first effect, then a layer over it."
+    },
+    "ready": {
+      "title": "Your device is ready | Your devices are ready",
+      "lead": "Candeo lights only what you control, and you can release it at any time."
+    },
+    "untried": {
+      "title": "Your device can be tried | Your devices can be tried",
+      "lead": "Candeo recognises it, but nobody has checked yet how it lights. | Candeo recognises them, but nobody has checked yet how they light."
+    },
+    "unsupported": {
+      "title": "Your device is not supported yet | Your devices are not supported yet",
+      "lead": "Candeo sees it, but does not know how to light it yet. | Candeo sees them, but does not know how to light them yet."
+    },
+    "none": {
+      "title": "Plug in your keyboard",
+      "lead": "It appears here as soon as Candeo recognises it."
+    },
+    "effect": {
+      "title": "Choose a first effect",
+      "lead": "It lights up at once, and you can try them all.",
+      "demo": "Click one to see it on the drawing."
+    },
+    "layer": {
+      "title": "Add a layer",
+      "lead": "A layer puts a second effect on part of the keyboard, and leaves the rest as it is. Try it on the movement keys.",
+      "add": "Add a layer on the movement keys",
+      "remove": "Remove the layer"
+    },
+    "controlDevice": "Control {name}",
+    "itsEffect": "Choose its effect",
+    "toDevices": "Try it in Devices",
+    "ask": "Ask for its support",
+    "supported": "See the supported devices",
+    "progress": "Step {n} of {total}",
+    "start": "Start",
+    "later": "Later",
+    "back": "Back",
+    "next": "Continue",
+    "done": "Finish",
+    "skip": "Skip the guide"
+  },
+  "tour": {
+    "offer": {
+      "title": "Take a tour of Candeo?",
+      "text": "{n} stops to see where everything is.",
+      "start": "Take the tour",
+      "later": "Later"
+    },
+    "effects": {
+      "title": "All your effects",
+      "text": "Click one to preview it, then Apply to send it to your device."
+    },
+    "layers": {
+      "title": "Your layers",
+      "text": "Add another effect here, on the keys you choose."
+    },
+    "follow": {
+      "title": "Settings that move",
+      "text": "A setting can follow the sound, or what your computer is doing."
+    },
+    "automations": {
+      "title": "At the right moment",
+      "text": "A rule shows an effect when you say so, then gives your lighting back."
+    },
+    "devices": {
+      "title": "Your devices",
+      "text": "Control or release a device whenever you like."
+    },
+    "games": {
+      "title": "Your games",
+      "text": "Connect a game: what happens in it can show on your keys."
+    },
+    "gamesOff": {
+      "title": "Do you play?",
+      "text": "Tick this to show the Games tab. A game connects there: what happens in it can then show on your keys."
+    },
+    "activity": {
+      "title": "What changed it?",
+      "text": "Your lighting changed by itself? The reason is here."
+    },
+    "help": {
+      "title": "Over to you",
+      "text": "The guide and the tour start again from here."
+    },
+    "progress": "{n} of {total}",
+    "quit": "Quit",
+    "back": "Back",
+    "next": "Next",
+    "done": "Finish"
   },
   "effects": {
     "columns": {
@@ -52,12 +149,6 @@
       "user": "yours",
       "game": "games"
     },
-    "natures": {
-      "hardware": "hardware",
-      "builtin": "built-in",
-      "user": "yours"
-    },
-    "modified": "{nature} · modified",
     "readsKeys": "reacts to key presses",
     "readsClock": "reads the clock",
     "readsSignals": "reads signals",
@@ -70,6 +161,8 @@
     "interruptedUntil": "{rule} — until {time}, then {applied}",
     "interruptedUntilAlone": "{rule} — until {time}",
     "interruptedOpen": "{rule} — until resumed",
+    "overlayDrawn": "{rule} adds a layer",
+    "overlayWaiting": "{rule} waits for one of Candeo’s effects",
     "resume": "Resume",
     "costs": {
       "host": "host loop · runs with the window closed",
@@ -94,14 +187,6 @@
     "restore": "Restore",
     "forgetSettings": "Forget its settings",
     "preview": {
-      "device": "Frames from the engine, exactly the ones sent to the device.",
-      "hardware": "Run by the firmware: the application does not receive its frames, there is nothing to animate here.",
-      "illustration": "Run by the firmware. This is the application's drawing of what it does, not the device's own frames.",
-      "noDevice": "Preview on the default layout: nothing is sent anywhere, and no device is controlled.",
-      "elsewhere": "Preview: nothing is sent to the device, where “{name}” keeps running.",
-      "apply": "Preview: nothing is sent to the device. “Apply” sends this one there.",
-      "stopped": "The preview stopped on an error.",
-      "starting": "Preparing the preview…",
       "defaultLayout": "Drawn from the default layout: no device open."
     },
     "frozen": "The preview is not running. The values below stay remembered, and “Apply” will start the effect with them.",
@@ -118,8 +203,6 @@
     "duplicate": "Duplicate",
     "restoreOriginal": "Restore original",
     "delete": "Delete",
-    "footerHardware": "run by the device · nothing to edit",
-    "footerPreview": "the preview runs as soon as an effect is selected · “Apply” sends to the device",
     "deleteTitle": "Delete “{name}”?",
     "deleteDetail": "The effect's file is deleted: this is hand-written code, and nothing reinstalls it. The settings kept for it are forgotten, and its loop stops on the devices where it runs. Other effects are not touched.",
     "deleteConfirm": "Delete permanently",
@@ -195,6 +278,235 @@
       "zones": "Preview of {layout}, region {region}: {n} lit zone of {total} | Preview of {layout}, region {region}: {n} lit zones of {total}"
     }
   },
+  "layers": {
+    "title": "Layers",
+    "stackOf": "Layers of {target}",
+    "add": "Add a layer",
+    "newChoose": "New layer · choose an effect",
+    "newOf": "New layer · {effect}",
+    "limit": "Eight effects at most, the base included",
+    "base": "base",
+    "baseHardware": "base · hardware effect",
+    "line": "{mask} · {blend} {opacity}",
+    "lookLine": "{blend} {opacity}",
+    "rowName": "{effect}, {line}, layer {n} of {total}",
+    "baseName": "{effect}, base",
+    "moveUp": "Move up",
+    "moveDown": "Move down",
+    "moveUpOf": "Move “{name}” up",
+    "moveDownOf": "Move “{name}” down",
+    "swap": "Swap with the base",
+    "swapOf": "Swap “{name}” with the base",
+    "swapUp": "Swap with the layer above",
+    "swapUpOf": "Swap “{name}” with the layer above",
+    "drag": "Drag to change the order",
+    "remove": "Remove",
+    "removeOf": "Remove “{name}”",
+    "removed": "Layer removed",
+    "undo": "Undo",
+    "failed": "Stopped on an error",
+    "nothingHere": "Nothing to light here",
+    "nothingHereCard": "This mask lights nothing on this device: choose another.",
+    "waiting": "A hardware effect runs: the layers wait for one of Candeo's effects.",
+    "withLayers": "{effect} + {n} layer | {effect} + {n} layers",
+    "state": {
+      "live": "Live on the device",
+      "preview": "Preview · nothing is sent",
+      "hardware": "Hardware effect · approximate preview"
+    },
+    "solo": "Only this layer",
+    "rules": {
+      "title": "Added by your rules",
+      "drawn": "showing now",
+      "waiting": "waits for one of Candeo’s effects",
+      "idle": "not now",
+      "openGames": "Open in Games",
+      "openAutomations": "Open in Automations"
+    },
+    "card": {
+      "base": "Base",
+      "baseHardware": "Base · hardware effect",
+      "layer": "Layer {n} of {total}",
+      "new": "New layer",
+      "newFrom": "New layer · from “{name}”",
+      "replacedBy": "Layer {n} of {total} · replaced by “{name}”",
+      "choose": "Choose an effect",
+      "chooseHint": "An effect or one of your layers, in the gallery.",
+      "saveLayer": "Save the layer…",
+      "duringMatch": "Show it during a match"
+    },
+    "look": {
+      "title": "Mask and blend",
+      "mask": "Mask",
+      "blend": "Blend",
+      "opacity": "Opacity",
+      "follows": "What the opacity follows",
+      "sound": "Sound the opacity follows",
+      "system": "System value the opacity follows",
+      "signal": "Signal the opacity follows"
+    },
+    "blends": {
+      "cover": "Cover",
+      "add": "Add",
+      "screen": "Screen",
+      "multiply": "Multiply"
+    },
+    "blendSentences": {
+      "cover": "Its colours replace what is under it.",
+      "add": "Adds its light to what is under it. Black changes nothing.",
+      "screen": "Brightens what is under it, softer than Add. Black changes nothing.",
+      "multiply": "Tints or darkens what is under it. White changes nothing."
+    },
+    "effect": {
+      "title": "Effect",
+      "builtin": "Built-in",
+      "user": "Yours",
+      "hardware": "Hardware",
+      "modified": "{origin} · modified"
+    },
+    "mask": {
+      "whole": "The whole device",
+      "wholeRegion": "The whole region",
+      "keys": "{name} · {n} key | {name} · {n} keys",
+      "zones": "{name} · {n} zone | {name} · {n} zones",
+      "chosenKeys": "Chosen keys · {n} key | Chosen keys · {n} keys",
+      "chosenZones": "Chosen zones · {n} zone | Chosen zones · {n} zones",
+      "chooseKeys": "Choose keys…",
+      "chooseZones": "Choose zones…",
+      "unknown": "Deleted mask",
+      "actions": "Actions of the mask “{name}”",
+      "actionsChosen": "Actions of the chosen keys",
+      "usedBy": "Used by {n} layer | Used by {n} layers",
+      "editKeys": "Edit keys…",
+      "editZones": "Edit zones…",
+      "rename": "Rename…",
+      "delete": "Delete",
+      "saveAs": "Save as mask…",
+      "deleted": "“{name}” deleted · {n} layer keeps its keys | “{name}” deleted · {n} layers keep its keys",
+      "undo": "Undo"
+    },
+    "groups": {
+      "escape": "Escape",
+      "wasd": "Movement keys",
+      "arrows": "Arrow keys",
+      "functionRow": "Function keys",
+      "numberRow": "Number keys",
+      "numpad": "Numeric keypad",
+      "modifiers": "Shift, Ctrl, Alt and Windows",
+      "navigation": "Navigation keys",
+      "space": "Space bar"
+    },
+    "select": {
+      "bar": "Choose keys",
+      "board": "Keys to light",
+      "hintKeys": "Click the keys to light:",
+      "hintZones": "Click the zones to light:",
+      "editing": "Edit “{name}”, used by {n} layer: | Edit “{name}”, used by {n} layers:",
+      "countKeys": "{n} key | {n} keys",
+      "countZones": "{n} zone | {n} zones",
+      "none": "Select none",
+      "cancel": "Cancel",
+      "done": "Done",
+      "update": "Update the mask",
+      "key": "Key {n}",
+      "zone": "Zone {n}"
+    },
+    "apply": {
+      "toLayer": "Apply to this layer",
+      "add": "Add the layer",
+      "cancelPreview": "Cancel preview"
+    },
+    "save": {
+      "layerTitle": "Save the layer",
+      "maskTitle": "Save as mask",
+      "renameLayerTitle": "Rename the layer “{name}”",
+      "renameMaskTitle": "Rename the mask “{name}”",
+      "name": "Name",
+      "whatIsSaved": "What is saved",
+      "effect": "Effect",
+      "effectValue": "{effect}, with its settings",
+      "mask": "Mask",
+      "linked": "Linked: it will follow the mask's changes.",
+      "blend": "Blend",
+      "opacity": "Opacity",
+      "opacityValue": "{opacity}%",
+      "opacityFollows": "{opacity}%, follows {source}",
+      "keys": "Keys",
+      "zones": "Zones",
+      "layerNote": "It will appear in the gallery, under Your layers.",
+      "maskNote": "It will appear among the masks, with its name, and this layer will use it.",
+      "renameMaskNote": "Used by {n} layer: it keeps the mask. | Used by {n} layers: they keep the mask.",
+      "cancel": "Cancel",
+      "save": "Save",
+      "rename": "Rename",
+      "taken": "This name is already taken.",
+      "sources": {
+        "sound": "the sound",
+        "system": "the computer",
+        "signal": "the signal “{name}”"
+      }
+    },
+    "saved": {
+      "title": "Your layers",
+      "line": "{effect} · {mask} · {blend} {opacity}",
+      "actions": "Actions of the layer “{name}”",
+      "rename": "Rename…",
+      "delete": "Delete",
+      "deleted": "“{name}” deleted",
+      "undo": "Undo"
+    },
+    "announce": {
+      "added": "Layer added on top",
+      "replaced": "Layer changed",
+      "moved": "Layer moved to position {n} of {total}",
+      "swapped": "“{name}” is now the base",
+      "swappedUp": "“{name}” is now a layer",
+      "removed": "Layer removed",
+      "restored": "Layer put back",
+      "layerSaved": "“{name}” saved in Your layers",
+      "maskSaved": "Mask “{name}” saved",
+      "maskUpdated": "Mask updated: {n} layer follows | Mask updated: {n} layers follow",
+      "maskDeleted": "Mask deleted",
+      "maskRestored": "Mask put back",
+      "renamed": "Renamed “{name}”",
+      "savedDeleted": "Saved layer deleted",
+      "savedRestored": "Saved layer put back"
+    }
+  },
+  "scenes": {
+    "title": "Your scenes",
+    "actions": "Actions of the scene “{name}”",
+    "update": "Update with the current lighting…",
+    "deleted": "“{name}” deleted",
+    "save": "Save the scene…",
+    "saveTitle": "Save the scene",
+    "saveNote": "It will appear in the gallery, under Your scenes.",
+    "updateTitle": "Update the scene “{name}”",
+    "updateNote": "What the scene held is replaced.",
+    "updateConfirm": "Update",
+    "renameTitle": "Rename the scene “{name}”",
+    "card": "Scene",
+    "layers": "Layers",
+    "layer": "Layer {n}",
+    "readOnly": "The settings saved in the scene.",
+    "missingKeys": "{n} of its keys is not on this device. | {n} of its keys are not on this device.",
+    "applied": "“{name}” applied",
+    "undone": "The lighting before is back",
+    "savedWithout": "“{name}” saved without:",
+    "saved": "“{name}” saved in Your scenes",
+    "updated": "“{name}” updated",
+    "restored": "Scene put back",
+    "export": "Export…",
+    "import": "Import…",
+    "importTitle": "Import a scene",
+    "importConfirm": "Import",
+    "importNote": "It will be added to Your scenes. Your lights change only when you apply it.",
+    "importNamed": "“{name}” is taken: it will be called “{free}”.",
+    "base": "Effect",
+    "yours": "{effect} (one of your effects)",
+    "exported": "“{name}” exported: {file} is in your Downloads folder.",
+    "imported": "“{name}” added to Your scenes"
+  },
   "editor": {
     "back": "Back",
     "name": "Effect name",
@@ -225,6 +537,11 @@
     "compileErrors": "{n} error in the effect — line {line}: {message} | {n} errors in the effect — line {line}: {message}",
     "savedButBroken": "The effect is saved, but it does not load",
     "saveTitle": "Put in shape and save (Ctrl+S)",
+    "fileChanged": "The file changed since you opened it.",
+    "fileGone": "The file is gone.",
+    "loadVersion": "Load the new version",
+    "replaceVersion": "Replace it with this text",
+    "createAgain": "Create the effect again",
     "shortcuts": {
       "title": "Keyboard shortcuts",
       "save": "Put in shape and save",
@@ -258,11 +575,12 @@
     "pauseAutomations": "Pause automations",
     "notOpenTitle": "{name} — not open",
     "notOpenReason": "Plugged in but not open — see the window",
-    "unpluggedTitle": "{name} — unplugged"
+    "unpluggedTitle": "{name} — unplugged",
+    "withLayers": "{effect} + {n} layer | {effect} + {n} layers"
   },
   "automations": {
     "title": "Automations",
-    "lead": "A rule interrupts the effect applied on a device for a while, then gives it back.",
+    "lead": "A rule shows an effect for a while, over your lighting or in its place, then gives it back.",
     "pause": "Pause automations",
     "noDevice": "No controlled device: control one in Devices, then choose it in a rule.",
     "dragHint": "Drag to change the order",
@@ -305,6 +623,14 @@
     "idleUnavailable": "Not available on this system.",
     "idleRuleUnavailable": "This system does not say when the computer is idle: this rule does nothing.",
     "untilBack": "until someone is back",
+    "app": "when {name} is in front",
+    "appField": "When an application is in front",
+    "appName": "Program",
+    "appUse": "Use",
+    "appInvalid": "This is not the name of a program's file, such as Code.exe.",
+    "appRuleUnavailable": "This system does not say which application is in front: this rule does nothing.",
+    "whileInFront": "as long as it stays there",
+    "untilPressed": "until one of its keys is pressed",
     "signal": "when “{name}” is “{value}”",
     "signalField": "When a signal",
     "signalName": "Name",
@@ -322,6 +648,101 @@
     "expressionHelp": "Five fields: minute hour day-of-month month day-of-week (0 is Sunday), or six with seconds first. * means any, */15 every 15, 1-5 a range, 1,3,5 a list.\nExamples: 0 * * * * every hour · 30 12 * * 1-5 at 12:30 on weekdays · 0 9-18 * * * every hour from 9 to 18 · */30 * * * * * every 30 seconds.",
     "signalSet": "when “{name}” is set",
     "signalAny": "any value"
+  },
+  "assistantRequest": {
+    "askedBy": "Asked by",
+    "anAssistant": "An assistant",
+    "final": "This cannot be undone.",
+    "refuse": "Refuse",
+    "always": "Do not ask again to apply or stop an effect",
+    "uses": "Where it is used",
+    "goes": "What is deleted with it",
+    "settings": "Settings",
+    "code": "New code",
+    "setting": "Setting",
+    "before": "Before",
+    "after": "After",
+    "follows": "follows {source}",
+    "signal": "the signal “{signal}”",
+    "preset": "Preset “{preset}”",
+    "rule": "Rule “{rule}”",
+    "unnamedRule": "A rule without a name",
+    "ruleEnds": "What a rule shows there ends: {rule}.",
+    "othersReturn": "The other regions go back to their own effects, those that can still start.",
+    "use": {
+      "applied": "Applied on {place}",
+      "layer": "In a layer on {place}",
+      "runs": "Running on {place}",
+      "ruleLayer": "Layer of the rule “{rule}”",
+      "unnamedRuleLayer": "Layer of a rule without a name"
+    },
+    "applyEffect": {
+      "title": "Apply an effect?",
+      "what": "“{effect}” starts on {place}.",
+      "replaces": "It replaces “{effect}”.",
+      "action": "Apply"
+    },
+    "stopEffect": {
+      "title": "Stop an effect?",
+      "what": "“{effect}” stops on {place}.",
+      "forgets": "“{effect}”, applied there, does not come back.",
+      "action": "Stop"
+    },
+    "replaceEffect": {
+      "title": "Replace an effect?",
+      "what": "The code of “{effect}” is replaced.",
+      "action": "Replace"
+    },
+    "deleteEffect": {
+      "title": "Delete an effect?",
+      "what": "“{effect}” is deleted.",
+      "rulesStay": "The rules that name it stay, and show nothing.",
+      "savedLayer": "Saved layer “{layer}”",
+      "keptSettings": "The settings kept for it",
+      "action": "Delete"
+    },
+    "replacePreset": {
+      "title": "Replace a preset?",
+      "what": "The preset “{preset}” of “{effect}” is replaced.",
+      "action": "Replace"
+    },
+    "deletePreset": {
+      "title": "Delete a preset?",
+      "what": "The preset “{preset}” of “{effect}” is deleted.",
+      "action": "Delete"
+    }
+  },
+  "activity": {
+    "title": "Activity",
+    "lead": "What changed your lighting, the newest first. Forgotten when Candeo quits.",
+    "empty": "Nothing has changed since Candeo started.",
+    "when": "When",
+    "device": "Device",
+    "change": "Change",
+    "cause": "By",
+    "stopped": "{effect} stopped",
+    "deleted": "{effect} deleted",
+    "back": "Back to {effect}",
+    "backToLighting": "Back to your lighting",
+    "scene": "Scene “{name}”",
+    "layerAdded": "Layer {effect} added",
+    "layerChanged": "Layer {effect} changed",
+    "layerRemoved": "Layer {effect} removed",
+    "layersReordered": "Layers reordered",
+    "brightness": "Brightness {n}%",
+    "split": "Split into regions",
+    "whole": "Whole again",
+    "outputOn": "Sent to the device",
+    "outputOff": "No longer sent to the device",
+    "controlled": "Controlled",
+    "released": "Released",
+    "byWindow": "You",
+    "byTray": "You, from the notification area",
+    "byResumed": "Candeo, resuming it",
+    "byRule": "Rule “{rule}”",
+    "byTry": "You, trying the rule “{rule}”",
+    "byEnd": "Rule “{rule}” ended",
+    "bySignal": "Rule “{rule}”, on signal “{signal}”"
   },
   "devices": {
     "title": "Devices",
@@ -426,12 +847,50 @@
     "presetNameTooLong": "A preset name is {max} characters at most.",
     "presetExists": "This effect already has a preset named “{name}”: choose another name.",
     "presetNotFound": "This effect has no preset named “{name}” any more.",
+    "sceneNameEmpty": "A scene needs a name.",
+    "sceneNameTooLong": "A scene name is {max} characters at most.",
+    "sceneExists": "A scene is already named “{name}”: choose another name.",
+    "sceneNotFound": "No scene is named “{name}” any more.",
+    "sceneNoBase": "No effect is applied here: apply one first.",
+    "sceneNotHere": "“{name}” cannot run on these lights.",
+    "sceneEffectMissing": "The effect “{name}” is no longer in the library.",
+    "sceneEffectNotReady": "The effect “{name}” is not ready: open the library, then try again.",
+    "sceneUndoOver": "The lighting changed since: there is nothing left to undo.",
+    "sceneRestoreOver": "The scenes changed since: this one can no longer be put back.",
+    "sceneFileInvalid": "This file is not a Candeo scene.",
+    "sceneFileNotRead": "This file could not be read: check that it is still there, then choose it again.",
+    "sceneFileNewer": "This scene was made by a newer Candeo: update Candeo, then try again.",
+    "sceneFileTooLarge": "A scene file is 1 MB at most.",
+    "sceneFileNotWritten": "The file could not be written in your Downloads folder: check that Candeo may write there, then try again.",
+    "sceneFileNoFolder": "No Downloads folder was found on this computer.",
+    "sceneFileUnknown": "“{name}” holds settings this version of Candeo does not know: update Candeo, then try again.",
+    "sceneEffectUnreadable": "The effect “{name}” cannot be read right now.",
+    "layerTooMany": "{max} effects at most run on one device or region, the base included: remove a layer first.",
+    "layerNotFound": "This layer is no longer there: choose another.",
+    "layerNotHere": "“{name}” cannot run on these lights: choose another effect or another mask.",
+    "layerBlendUnknown": "“{blend}” is not a blend: choose Cover, Add, Screen or Multiply.",
+    "layerOpacityInvalid": "An opacity of {opacity} is outside 0 to 100: choose one in between.",
+    "layerNameEmpty": "A saved layer needs a name.",
+    "layerNameTooLong": "A saved layer's name is {max} characters at most.",
+    "layerNameTaken": "A saved layer is already named “{name}”: choose another name.",
+    "layerSavedNotFound": "No saved layer is named “{name}” any more.",
+    "maskLightsNothing": "This mask lights nothing on this device: choose another.",
+    "maskGroupUnknown": "No key group is called “{group}”: choose one from the list.",
+    "maskRegionUnknown": "This device has no region “{region}”: choose one from the list.",
+    "maskKeyInvalid": "“{key}” is not a scancode: choose the keys on the keyboard.",
+    "maskSavedNotAlone": "A mask naming a saved mask names nothing else: keep one or the other.",
+    "maskUnknown": "This mask comes from a newer Candeo: update Candeo to use it.",
+    "maskNotFound": "This saved mask no longer exists: choose another.",
+    "maskNameEmpty": "A mask needs a name.",
+    "maskNameTooLong": "A mask's name is {max} characters at most.",
+    "maskNameTaken": "A mask is already named “{name}”: choose another name.",
     "builtinNotSaved": "“{name}” is a built-in effect: duplicate it to change it.",
     "builtinNotRenamed": "“{name}” is a built-in effect: duplicate it to rename it.",
     "builtinNotDeleted": "“{name}” is a built-in effect: it cannot be deleted from Candeo.",
     "notBuiltin": "“{name}” is not a built-in effect.",
     "builtinNameTaken": "One of your effects is already named “{name}”: rename it to restore the built-in one.",
     "effectChanged": "“{name}” changed while it was compiling: refresh the library.",
+    "effectFileChanged": "“{name}” changed since it was read: load the new version or replace it.",
     "effectNotCompiled": "“{name}” is not compiled yet: refresh the library.",
     "effectBroken": "“{name}” does not load: {error}",
     "effectNotStarted": "“{name}” did not start: {error}",
@@ -446,7 +905,18 @@
     "deviceWrite": "Cannot write to this device: {detail}",
     "deviceClosed": "Device closed after too many refused writes: reconnect it from Devices, and power the machine off and on if it keeps refusing.",
     "mcpInvalidArguments": "The arguments do not fit the tool: {detail}",
-    "mcpTooManyCalls": "Too many calls: at most {max} a second."
+    "mcpTooManyCalls": "Too many calls: at most {max} a second.",
+    "mcpEffectNotReady": "“{name}” does not load, or is not compiled yet: get_effect says which.",
+    "mcpEffectFails": "“{name}” does not work there: its diagnostics say why.",
+    "mcpEffectNotStarted": "“{name}” did not start. The lighting is as it was.",
+    "mcpConfirmationPending": "The person has not answered the previous request yet: wait for its answer before asking for another change.",
+    "mcpDeclined": "The person refused. Do not ask again unless they say so.",
+    "mcpNotConfirmed": "Nobody answered in Candeo's window in time: nothing changed.",
+    "mcpChangedMeanwhile": "What was agreed to changed before the answer: nothing was done. Read the state again, then ask again.",
+    "mcpPartlyDone": "The change was only partly made: read the state again before anything else.",
+    "mcpCallEnded": "The call ended before the change: nothing was done.",
+    "effectNameInUse": "“{name}” is an effect gone from the folder, still used by a device or a rule. Choose another name.",
+    "effectInvalid": "“{name}” was not saved: it does not load. Correct what its diagnostics say."
   },
   "settings": {
     "title": "Settings",
@@ -456,8 +926,18 @@
       "system": "System ({language})",
       "names": {
         "en": "English",
-        "fr": "Français"
+        "fr": "Français",
+        "es": "Español",
+        "de": "Deutsch",
+        "pt": "Português (Brasil)",
+        "zh": "简体中文",
+        "ja": "日本語"
       }
+    },
+    "help": {
+      "title": "Help",
+      "guide": "See the guide again",
+      "tour": "Take the tour"
     },
     "startup": {
       "title": "Startup",
@@ -535,7 +1015,8 @@
     "assistants": {
       "title": "Assistants",
       "allow": "Let assistants use Candeo",
-      "allowDetail": "Assistants on this computer that speak MCP, such as Claude or Cursor, read the devices, layouts, effects, presets and rules. They change nothing.",
+      "allowDetail": "Assistants on this computer that speak MCP, such as Claude or Cursor, read the devices, layouts, effects, presets and rules, and add effects and presets. Candeo asks you before one replaces or deletes anything and, unless you turn that off, before one applies or stops an effect.",
+      "ask": "Ask before an assistant applies or stops an effect",
       "none": "No assistant connected.",
       "connected": "Connected now",
       "unnamed": "An assistant that gave no name",
@@ -610,6 +1091,7 @@
       "forgetParams": "The settings kept for each effect, on each device, are forgotten.",
       "forgetRules": "Automation rules are deleted.",
       "forgetPresets": "Presets are deleted.",
+      "forgetScenes": "Scenes are deleted.",
       "forgetSignals": "Signals are no longer received, and their token is forgotten.",
       "forgetAssistants": "Assistants can no longer connect.",
       "effectsKept": "Your effects are not touched.",
@@ -617,6 +1099,17 @@
       "confirm": "Reset to default",
       "cancel": "Cancel"
     }
+  },
+  "place": {
+    "question": "My lighting",
+    "keep": "Keep my lighting underneath",
+    "replace": "Replace my lighting",
+    "where": "Where the effect shows",
+    "topKeys": "Function keys and number keys",
+    "byHand": "As set by hand",
+    "dark": "Nothing lights there on: {names}.",
+    "over": "over my lighting",
+    "inPlace": "in place of my lighting"
   },
   "games": {
     "title": "Games",
@@ -642,6 +1135,6 @@
     "unchanged": "Your lighting stays as it is during a match.",
     "useEffect": "Use its effect",
     "ruleName": "While playing {game}",
-    "ruleNote": "A rule, listed in Automations: your effect comes back after the match."
+    "ruleNote": "A rule, listed in Automations: your lighting comes back after the match."
   }
 }

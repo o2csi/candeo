@@ -1,7 +1,9 @@
 # The MCP server: decisions and plan
 
-> **Status: decided. Phase 1 implemented ([#384](https://github.com/o2csi/candeo/issues/384)),
-> the others not.** This note answers the
+> **Status: decided. Phases 1 to 3 implemented
+> ([#384](https://github.com/o2csi/candeo/issues/384),
+> [#385](https://github.com/o2csi/candeo/issues/385),
+> [#386](https://github.com/o2csi/candeo/issues/386)), the others not.** This note answers the
 > questions of [`mcp-architecture.md`](mcp-architecture.md) §6 for
 > [#359](https://github.com/o2csi/candeo/issues/359): where the server runs, how
 > assistants reach it, what the person confirms, and which tools, resources and
@@ -25,10 +27,9 @@
 - **Off by default**, turned on in *Settings › Assistants*.
 - **Candeo enforces confirmation.** Reading, validating, previewing and saving
   something new need none. Changing the lighting, replacing or deleting what the
-  person has, and changing rules happen only once the person says yes. They
-  answer in the assistant's own dialog (elicitation) when it has one, and in
-  Candeo's window otherwise, or always if they prefer. Tool annotations are set,
-  and never relied on.
+  person has, and changing rules happen only once the person says yes, in
+  Candeo's window. They can let assistants change the lighting without being
+  asked. Tool annotations are set, and never relied on.
 - **21 tools, six kinds of resource, two prompts, in four pull requests**:
   read-only first; then validate, preview and save without hardware, after #381;
   then confirmed changes; then automations.
@@ -70,16 +71,11 @@ HTTP server is another, not needed here ([features][s-rmcp-features]). `tokio`,
 
 **What follows for Candeo.**
 
-- **Confirmation has a place in the protocol.** A writing tool answers its first
-  call with an `InputRequiredResult`, and acts only on the retry that carries the
-  person's answer. With a 2025-11-25 client, the same form goes out during the
-  call. Either way, Candeo acts after the answer.
 - **An elicitation answer proves what the client lets through, no more.**
   Claude Code shows a dialog. It also offers an `Elicitation` hook to answer
   "without showing a dialog", and serves elicitation only in interactive
-  sessions ([Claude Code][c-claude-code]). Claude Desktop's documentation says
-  nothing either way. Hence Candeo's own window, as the fallback and as an
-  option (§3.3).
+  sessions ([Claude Code][c-claude-code]). A client may declare elicitation and
+  answer it by itself. Hence Candeo's own window, and it alone (§3.3).
 - **Annotations are not consent.** They are set (§3.4) for clients that show
   them, and decide nothing.
 - **Sampling and logging are not used.** Candeo calls no model, and it logs to
@@ -165,7 +161,9 @@ start `candeo --mcp`, which relays.**
   Everyone ([pipe security][w-pipe-security]), hence an explicit one. When the
   first instance cannot be created, something else holds the name: Settings
   says so, and nothing listens. **The bridge checks who serves the pipe**: it
-  refuses one whose owner is another account. Anyone may create a named pipe
+  refuses one whose owner is another account. Candeo names the user as the owner:
+  left out, Windows gives the pipe to the Administrators group when Candeo runs
+  as administrator, and the bridge would refuse it. Anyone may create a named pipe
   of a free name, so while Candeo is not running another person signed in on
   the computer could take this one, read what the assistant sends and answer in
   Candeo's place. One instance always exists while Candeo listens, the next
@@ -179,14 +177,14 @@ start `candeo --mcp`, which relays.**
 ### 2.5 Lifecycle
 
 - **Turning MCP on** creates the pipe. **Turning it off** closes it and drops
-  every connection, and a confirmation still waiting is refused (§3.2).
+  every connection, and a request still waiting ends with nothing done (§3.2).
   Quitting Candeo does the same: the bridges see the pipe close and exit, and
   the assistant reports the server gone.
 - **Several assistants at once**: one pipe instance per connection, four at
   most; a fifth waits for one to close. Each connection is its own rmcp
   service.
 - **A connection still counts.** 2026-07-28 has no session, but Candeo knows
-  each pipe connection. A pending confirmation belongs to one (§3.2). The log
+  each pipe connection. The log
   names the assistant by the `clientInfo` it sends, which it chooses itself:
   a label, never an authorisation.
 - **The development build** shares its identifier with an installed Candeo,
@@ -366,13 +364,8 @@ On the pipe, the person sits at the computer that runs Candeo. Over a network
 they may not: the assistant is elsewhere, and so perhaps are they. A write that
 asks (§3.1) is agreed to in one of two ways, and never silently.
 
-1. **The assistant's dialog**, when it declared form elicitation: §3.3 as it
-   stands, the description naming the token too (*“Laptop, VS Code” asks: …*).
-   The request of §3.2 belongs to the token, since HTTP has no connection: a
-   retry presenting another token is `mcpNotConfirmed`. The specification has
-   servers bind elicitation to the client and user identity
-   ([elicitation][s-elicitation]), and never take a state handle for
-   authentication ([best practices][s-security]).
+1. **Candeo's window** (§3.3), when the token lets its requests wait there, the
+   dialog naming the token too (*“Laptop, VS Code” asks: …*).
 2. **The token's permission**, given in advance, in Candeo's window only.
 
 | Class (§3.1) | Tools | Permissions offered | By default |
@@ -388,15 +381,12 @@ asks (§3.1) is agreed to in one of two ways, and never silently.
   person had, and a rule acts later with nobody watching: those ask, or are
   refused. A token for a script that sets the lighting from another computer is
   what this is for.
-- **When it should ask and the assistant cannot**, the call is refused at once
-  with `mcpCannotAsk`: this assistant cannot ask; allow it on the token, or use
-  one that asks. Unless *Confirm in Candeo* is on, it does not wait in Candeo's
-  window: nobody may be in front of it, a dialog found an hour later answers
-  nothing, and whoever is there may not be whoever asked.
-- **Confirm in Candeo** keeps its meaning. On, every write that asks goes to
-  Candeo's window, from the pipe and the network alike, and no answer from an
-  assistant is taken. *Allowed* and *refused* stand: both were decided in that
-  window already.
+- **When it should ask and nobody is known to be in front of Candeo**, the call
+  is refused at once with `mcpCannotAsk`: allow it on the token, or let its
+  requests wait in Candeo's window. That is off by default: nobody may be in
+  front of it, and whoever is there may not be whoever asked.
+- **The pipe's own permission** (§3.3) does not cover the network: a token's
+  does.
 - **A token sees what it may call.** The tools and resources are the pipe's,
   from the same handler; those a token's permissions refuse are left out of its
   `tools/list`, and refused with `mcpNotPermitted` if called anyway. A change of
@@ -412,8 +402,8 @@ asks (§3.1) is agreed to in one of two ways, and never silently.
 - **One `info` line per write**, as §3.5 says, and: `http` as the way in; the
   token's name, never the token; where from, `loopback` or `a network
   interface`, never the address, as the signals API logs its listeners
-  (`signals/mod.rs`); and how it was agreed to: `elicitation`, `window`,
-  `token permission` or `not needed`.
+  (`signals/mod.rs`); and how it was agreed to: `window`, `token permission` or
+  `not needed`.
 - **Token created, permissions changed, token revoked, certificate generated
   or replaced**: one `info` line each, naming the token. Failed
   authentication: one `warn` line a minute, with a count.
@@ -492,7 +482,8 @@ the token.
 |---|---|---|
 | Read anything, validate, preview, check a rule | no | nothing changes, nothing lights |
 | Save a new user effect, save a new preset, rename a preset | no | something is added or renamed; nothing is lost, nothing lights |
-| Apply an effect, stop one, try a rule | **yes** | the lighting changes (#359) |
+| Apply an effect, stop one | **yes**, unless the person turned asking off (§3.3) | the lighting changes (#359); it shows at once and is undone in one gesture |
+| Try a rule | **yes** | the lighting changes |
 | Save over a user effect, replace a preset | **yes** | what the person had is replaced |
 | Delete a user effect, a preset or a rule | **yes** | it is gone |
 | Create, change, enable or move a rule | **yes** | it changes what the lighting will do later, with nobody watching |
@@ -504,52 +495,61 @@ next start: the request says where it is applied.
 
 For a tool that asks, at every call:
 
-1. **Check** the arguments as the window's command would: the device is known,
-   the region valid, the effect `ready`, the name acceptable. A refusal comes
-   now, before anyone is asked anything.
-2. **Describe** what will happen, in the interface language, from the state at
-   this moment: *Apply “Aurora” to DeathStalker V2 Pro? It replaces
-   “Breathing”.*
-3. **Ask** (§3.3) and **return**, without acting. The request is held in memory:
-   a random 128-bit id, the connection, the tool, a digest of the arguments, the
-   description, and an expiry two minutes later. One request per connection at a
-   time: another writing call meanwhile is refused
-   (`mcpConfirmationPending`).
-4. **On the answer**, the request is consumed: used once, whatever the answer.
-   Accepted, on the same connection, for the same tool and the same arguments,
-   before it expires: Candeo acts, through the function the window's gesture
-   calls. Otherwise the result is a tool error (`mcpDeclined`,
-   `mcpNotConfirmed`) and nothing is done.
+1. **Check** the arguments as the window's gesture would: the device is open, the
+   region fits its state, the effect loads, the settings are ones it takes. A
+   refusal comes now, before anyone is asked anything. So does an answer when
+   there is nothing to change.
+2. **Describe** what will happen, from the state at this moment: what is
+   replaced, which rule ends, where an effect is used, what goes with it. For an
+   effect to apply or to replace, render its drawing, from made-up inputs.
+3. **Ask** in Candeo's window (§3.3), and wait: for the answer, two minutes, or
+   the end of the call. One request at a time in the whole of Candeo, since there
+   is one window: another one meanwhile is refused (`mcpConfirmationPending`).
+4. **Do it**, in one step on the main thread, which takes the request away first.
+   Taken, nothing stops the change any more. Withdrawn first — the call was
+   cancelled, its connection closed, MCP turned off — nothing is done.
 5. **Log** the outcome (§3.5).
 
-The arguments are checked again at step 4. If the device was unplugged or the
-effect deleted while the person was reading, the action fails as the window's
-would.
+**What is done is what was shown.** To replace or delete, step 4 reads again what
+would be lost and what the dialog said of it: any difference refuses with
+`mcpChangedMeanwhile`, nothing done. To apply, it starts the source and the
+settings the dialog showed, and refuses when the effect's file is no longer that
+source, or the device is no longer open or no longer split the same way. What was
+*running* there may have changed: an agreement to apply or stop is about what is
+applied and where, as the window's own gestures are.
 
-The `requestState` Candeo hands out is that id and nothing else. Candeo looks it
-up rather than trusting what it says, so rmcp's sealed state is not needed, and
-consuming it is what makes it used once, as the specification requires of such
-a state.
+**Refusals**: `mcpDeclined`, whose text tells the model not to ask again unless
+the person says so; `mcpNotConfirmed`, nobody answered in time;
+`mcpPartlyDone`, something changed and the rest failed, such as an effect that
+runs and could not be remembered.
 
 ### 3.3 Where the person answers
 
-| | When | How |
-|---|---|---|
-| **The assistant's dialog** | the assistant declared form elicitation, and *Confirm in Candeo* is off | 2026-07-28: an `InputRequiredResult` with one `elicitation/create` form and the request's id as `requestState`; Candeo acts on the retry. 2025-11-25: the form goes out during the call, and the call waits for it. |
-| **Candeo's window** | the assistant declared no elicitation (Claude Code outside an interactive session, an assistant without it), or *Confirm in Candeo* is on | The window comes forward with the request, and for an effect to apply, the simulator previews it. Two buttons: the action's verb, and *Refuse*. The tool call waits, sending progress when the assistant gave a progress token; two minutes without an answer refuses. |
+**In Candeo's window, and nowhere else.** It comes forward with the request, over
+whatever screen or dialog is open, and is opened when Candeo runs without one.
+When Windows does not let it come forward, the request waits there.
 
-**The form** is the description as its `message` and one required boolean,
-`confirm`, titled with the action, with no default. Only `accept` with
-`confirm: true` agrees. `decline`, `cancel` and `false` all refuse.
+The assistant's own dialog, elicitation, is not used. An assistant may declare it
+and answer by itself, through a hook or an automatic mode, and Candeo cannot tell
+that answer from a person's.
 
-**Confirm in Candeo** is for whoever lets their assistant answer elicitations
-on its own, through a hook or an automatic mode. With it on, the only answer
-Candeo takes is a click in its own window, which no assistant reaches through
-MCP.
+- **The dialog** names the assistant, and says what will change and what else
+  does. An effect to apply or to replace is drawn, playing. *Refuse*, and the
+  action's verb.
+- **Nothing agrees by accident.** No button has the focus, the one that agrees
+  does nothing for a second, and Escape refuses: the dialog arrives while someone
+  does something else.
+- **Names are kept apart from the sentence.** An assistant chooses its name, and
+  an effect's comes from its file: characters that change the direction of the
+  text are removed from them, and written by their number in the code shown.
+- **Only the main window answers.** The command refuses any other, and takes the
+  number of the request under way.
 
-Over a network (§2.7.6), a token's permission is a third answer, given in
-advance in Candeo's window; and an assistant that cannot ask is refused rather
-than left waiting in a window nobody may watch.
+**Asking can be turned off, for the lighting alone**: *Do not ask again to apply
+or stop an effect* in the dialog, or *Ask before an assistant applies or stops an
+effect* in *Settings › Assistants*. It covers every assistant on this computer,
+and what applying remembers. Replacing and deleting always ask: they lose what
+the person had.
 
 What none of this protects against: a program running as the user can write
 `settings.json`, or click in the window as a person would. That is the
@@ -566,10 +566,11 @@ regardless.
 ### 3.5 The audit log
 
 One `info` line in Candeo's log for each writing call. It holds the tool; the
-target, as VID:PID and region; the ids involved (effect, preset, rule); the
-assistant's name as it gave it; how it was confirmed (`elicitation`, `window`,
-`not needed`); and the outcome (done, declined, not confirmed, or refused with
-its code). In English. No source, no parameter value, no signal, no path.
+target, as VID:PID and region; the effect; the assistant's name as it gave it;
+how it was allowed (`window`; `not asked`, asking being off; `not needed`; `no`);
+and the outcome (`done`, or the refusal's code). In English. No source, no
+parameter value, no signal, no path, and nothing of the arguments Candeo did not
+recognise: a preset's name is free text, and its effect stands for it.
 Reads and previews log at `debug`; connections and disconnections at `info`.
 The log already rotates daily and keeps seven files. Over HTTP, the line also
 names the token and where the request came from, as a class (§2.7.7).
@@ -605,8 +606,8 @@ names the token and where the request came from, as a class (§2.7.7).
   specification says.
 - **Language**: descriptions, results and errors in English. They are read by
   the model, like TypeScript's diagnostics by an effect's author. The
-  confirmation's description is in the interface language, through the
-  catalogs: the person reads it.
+  dialog that asks is in the interface language, through the catalogs: the
+  person reads it.
 - **Bounds**: a source of 1 MiB at most, as #381 sets; 4 MiB for a message on
   the pipe; 120 frames per preview, one preview at a time per connection; 20
   calls a second per connection, beyond which a call is refused
@@ -623,7 +624,8 @@ Diagnostic = {
   message: string                   // English
 }
 
-ToolError = { code: string, params: Record<string, string>, message: string }
+ToolError = { code: string, params: Record<string, string>, message: string,
+              diagnostics?: Diagnostic[] }
 ```
 
 ### 4.2 Reading: no confirmation
@@ -632,21 +634,21 @@ All are read-only and idempotent.
 
 | Tool | Input | Output | The same as |
 |---|---|---|---|
-| `list_devices` | | per device: `device`, `name`, `present`, `state` (`detected`, `adopted`, `ignored`), `open`, `firmware`, `split`, `regions` (id, name, lights, capabilities); what runs, with its params, bindings and error (withheld for an effect reading keys, §3.6); per region when split; `interruption` (rule, effect, until); `reachingKeyboard`. Then `automationsPaused` | `list_devices`, `engine_status`, `activeEffects` |
+| `list_devices` | | per device: `device`, `name`, `present`, `state` (`detected`, `adopted`, `ignored`), `open`, `firmware`, `split`, `regions` (id, name, lights, capabilities); what runs, with its params, bindings and error (withheld for an effect reading keys, §3.6); per region when split; `interruption` (rule, effect, until); `overlays` (rule, effect, until, drawn), what rules draw over it; `reachingKeyboard`. Then `automationsPaused` | `list_devices`, `engine_status`, `activeEffects` |
 | `get_layout` | `device?`; absent, the default layout the preview borrows | `rows`, `cols`, `frameLen`, `keys` (index, row, col, label, rectangle, shape), `regions`, `outline` | `get_layout` |
 | `list_effects` | `kind?` (`builtin`, `user`) | per effect: `id`, `name`, `kind`, `state`, `error`, `description`, `params` (as `ParamSpec`), `apiVersion`, `inputs`, `lights`, `swatch` | `list_effects` |
 | `get_effect` | `id` | the entry and its `source` | `read_effect_source` |
 | `get_effects_api` | | the API's declaration and the guide (§6) as embedded resources, with `apiVersion` and Candeo's version | for assistants whose model cannot read resources itself |
 | `list_presets` | `effect?` | presets: effect, name, values, bindings | `presets` in `settings.json` |
-| `list_automations` | | `paused`; the rules in priority order, in the shape of `Rule`, a rule that does not read given with its error; which apply now | `rules`, `engine_status` |
-| `check_automation` | `rule` | `ok`, `error`; for a cron rule, its next three starts in local time; the devices it names that Candeo does not know | the check of `set_rules`, without saving |
+| `list_automations` | | `paused`; the rules in priority order, in the shape of `Rule` but for the application one waits for: its `when` is its `kind` alone. A rule that does not read is given with its error and, under `when`, the fields of its kind only; of an `app` or unknown kind, the error repeats nothing; which apply now | `rules`, `engine_status` |
+| `check_automation` | `rule` | `ok`, `error`; for a cron rule, its next three starts in local time; the devices it names that Candeo does not know. A rule for an application needs its name; whether it is running is not said | the check of `set_rules`, without saving |
 | `list_signals` | | whether reception is on; each signal held, by name, with the time left (no value, §3.6) | `list_signals` |
 
 ### 4.3 Validating and previewing: no confirmation, no hardware
 
 | Tool | Input | Output |
 |---|---|---|
-| `validate_effect` | `source`, `device?` | `ok`, `diagnostics`, and when the module loads, its manifest: `description`, `params`, `apiVersion`, `inputs`, `lights`. Runs #381's contract: size, syntax and early errors, refused constructs, imports, load, a few frames. Writes nothing, caches nothing. |
+| `validate_effect` | `source`, `device?` | `ok`, `diagnostics`, and when the module loads, its manifest, `declares`: `description`, `params`, `apiVersion`, `inputs`, `kinds`, `requires`. Runs #381's contract: size, syntax and early errors, refused constructs, imports, load, a few frames. Writes nothing, caches nothing. |
 | `preview_effect` | `source`, or `effect` (an id); `device?`, `region?`, `params?`, `bindings?`; `times?`, in ms, 120 at most, by default 0, 250, 500, 1000 and 2000; `inputs?`, simulated: presses, clock, signals, sound, system; `image?`, `sheet` (the default) or `none` | `frames`: for each time, one `#rrggbb` per light, in the layout's order. `summary`: a swatch, the share of lights lit, the share changing between frames. `diagnostics`, runtime errors located in the source through the source map. And a PNG contact sheet (§5). |
 
 ### 4.4 Writing
@@ -654,9 +656,9 @@ All are read-only and idempotent.
 | Tool | Input | Asks | Output | The same as |
 |---|---|---|---|---|
 | `save_effect` | `name`, `source`, `replace?` | only with `replace`, over an existing user effect | `id`, `hash`, `state`, `diagnostics` | `save_effect_source`, then the compilation of #381 |
-| `delete_effect` | `id`, a user effect | yes: says where it is applied and how many presets go with it | | `delete_effect` |
-| `apply_effect` | `device`, `region?`, `effect`, `params?`, `bindings?`, `preset?` | yes: says what it replaces, and which rule's interruption it ends | what runs now, `reachingKeyboard` | the window's *Apply*: `start_effect`, then remembered |
-| `stop_effect` | `device`, `region?` | yes | what runs now | `stop_effect` |
+| `delete_effect` | `id`, a user effect | yes: says where it is used and what goes with it | `deleted`, its id | `delete_effect` |
+| `apply_effect` | `device`, `region?`, `effect`, `params?`, `bindings?`, or `preset?` | yes, unless turned off: says what it replaces, and which rule's interruption it ends | the device as `list_devices` gives it | the window's *Apply*: `start_effect`, then remembered |
+| `stop_effect` | `device`, `region?` | yes, unless turned off | the device as `list_devices` gives it | `stop_effect` |
 | `save_preset` | `effect`, `name`, `values`, `bindings?`, `replace?` | only with `replace` | the effect's presets | `save_preset`, `update_preset` |
 | `rename_preset` | `effect`, `from`, `to` | no | the effect's presets | `rename_preset` |
 | `delete_preset` | `effect`, `name` | yes | the effect's presets | `delete_preset` |
@@ -667,15 +669,31 @@ All are read-only and idempotent.
 - **`save_effect` refuses a source that does not load** (`effectInvalid`, with
   its diagnostics): an effect added through MCP runs. As in the window, a user
   effect may share a shipped effect's name, and a shipped effect is never saved
-  over.
+  over. With `replace`, one whose drawing trips is refused too, and what runs it
+  goes on with the version it started: the new one shows once applied again.
+- **`replace` with nothing to replace adds**, asking nobody. The same source, or
+  a preset with the same settings, changes nothing and asks nobody either.
 - **`apply_effect`** is the window's gesture, so it ends a rule's interruption
   on that device, as any gesture does
   ([`commands.md`](../api/commands.md#automations)), and the request says so.
   `preset` applies the effect with that preset's values ([`presets.md`](presets.md)).
-- **The window follows.** Today it re-reads after its own gestures only. Each
-  write emits `candeo://etat-change` for what runs, and a new
-  `candeo://library-changed` naming what changed: `effects`, `presets` or
-  `rules`.
+  Without `params`, `bindings` or `preset`, it takes the settings kept for the
+  effect there, as *Apply* does.
+- **The window follows**, through `candeo://library-changed`, which names what
+  changed: `effects`; `presets`; `applied`, what a device runs and the settings
+  kept for it; `deleted`, with the effect, whose settings the window forgets as
+  after its own deletion.
+- **The editor finds out when saving.** It names the version of the file it read;
+  one that holds something else is not written over, nor started, and the editor
+  offers to load it or to replace it. A draft names the version it was written
+  over ([`commands.md`](../api/commands.md)).
+- **What is added lights nothing.** An effect gone from the folder may still be
+  applied, in a layer or in a rule, and its name taken again would start the new
+  source: `save_effect` refuses that name (`effectNameInUse`). It compiles
+  without resuming what waits for a compilation, and the window lists the folder
+  again without compiling.
+- **A value a setting cannot take is refused**, in a preview as in a preset: out
+  of its bounds, not one of its options, of another kind.
 
 ### 4.5 Not offered, and why
 
@@ -700,8 +718,9 @@ All are read-only and idempotent.
   then `render_once`, in `runtime/swatch.rs`), under the same budgets.
 - **Simulated inputs only.** The real keyboard, sound, signals and computer are
   never read, and no key capture starts ([`key-input.md`](key-input.md) §3):
-  what comes back depends on the call alone. A press is a light's index and a
-  time.
+  what an effect is given depends on the call alone. A press is a light's index
+  and a time. `Date.now()` and `Math.random()`, which an effect may call without
+  Candeo, stay the computer's.
 - **The image is drawn from the layout's own geometry.** Rectangles, shapes
   (rectangle, disc, arch) and the outline are in the device's definition, in
   `candeo-device`. The simulator draws them, and the engine hands the same
@@ -712,8 +731,14 @@ All are read-only and idempotent.
   sets the frames side by side, each captioned with its time, at most 1 200
   pixels wide. It is a PNG, through the `png` crate already in the tree.
 - **Bounded**: 120 times and 60 s of effect time at most; the engine's load,
-  frame and memory budgets; one preview at a time per connection; stopped when
-  the assistant cancels the call.
+  frame and memory budgets; one check or preview at a time per connection, the
+  next one waiting; stopped between two frames when the assistant cancels the
+  call.
+- **On lights it is for.** Without a device, an effect that is not for the default
+  layout runs on the first one it is for, built-in devices of other machines
+  included: an effect for a ring says nothing on a keyboard. The answer names the
+  device. When none suits it, or not the one given, a diagnostic says so and
+  nothing is rendered.
 
 ## 6. Resources
 
@@ -722,9 +747,9 @@ All are read-only and idempotent.
 | `candeo://effects-api` | `index.ts` of the installed `@candeo/effects-api`: every type and helper, with its documentation. `apiVersion` and Candeo's version in `_meta`. | `text/x-typescript` | yes |
 | `candeo://effects-api/guide` | How to write an effect for this version: the module's shape, its one import, inputs, lights, limits, what validation checks, and the workflow (validate, preview, save, then ask before applying). Written once in the repository; a test validates its examples. | `text/markdown` | yes |
 | `candeo://effects-api/example` | `example.ts`, the editor's starting point | `text/x-typescript` | yes |
-| `candeo://effects/{source}/{name}` | an effect's source; `source` is `shipped` or `user`, as in the effect's id. The 26 shipped effects are the examples. Names are percent-encoded. | `text/x-typescript` | each effect |
+| `candeo://effects/{source}/{name}` | an effect's source; `source` is `shipped` or `user`, as in the effect's id. The 27 shipped effects are the examples. Names are percent-encoded. | `text/x-typescript` | each effect |
 | `candeo://devices/{vid}-{pid}/layout` | a device's layout, as `get_layout` gives it; VID and PID in four hexadecimal digits each | `application/json` | each known device, and `candeo://devices/default/layout` |
-| `candeo://state` | what runs on each device and region, interruptions, the pause | `application/json` | yes |
+| `candeo://state` | what runs on each device and region, interruptions, what rules draw over it, the pause | `application/json` | yes |
 
 - **One function each.** A resource and the tool that gives the same thing
   return what one function builds. Resources serve assistants that attach
@@ -751,7 +776,8 @@ effect to another device.
 
 ## 8. Settings and the window
 
-- **`settings.json`**: `"mcp": { "enabled": false, "confirmInCandeo": false }`.
+- **`settings.json`**: `"mcp": { "enabled": false, "lightingWithoutAsking": false }`,
+  each absent while false.
   A build released before #373 drops it when it writes the file (`AGENTS.md`):
   MCP is then off, the safe side.
 - **Settings › Assistants**, after *Signals*:
@@ -759,7 +785,7 @@ effect to another device.
   - **The state**: off; on, with no assistant connected; on, with the assistants
     connected, by the names they give. A pipe that could not be created says
     so.
-  - **Confirm in Candeo**, a switch, off by default (§3.3).
+  - **Ask before an assistant applies or stops an effect**, on by default (§3.3).
   - **Connect an assistant**: a choice of assistant, and the text to paste, with
     *Copy*, holding the path of §2.6:
 
@@ -786,16 +812,17 @@ effect to another device.
   consent to let assistants connect; each change is consented to on its own.
   Over the network, tokens (§2.7.4).
 - **The request in the window**: a dialog over the current screen, naming the
-  assistant and saying what will happen, with the action's verb and *Refuse*.
-  For an effect to apply, the simulator previews it.
+  assistant and saying what will happen, with the action's verb and *Refuse*
+  (§3.3).
 - **Terms**, settled here: *assistant* (FR *assistant*) for an MCP client, and
-  *Refuse* (FR *Refuser*) for turning a request down. New catalog keys go under
-  `settings.assistants` and `assistants`.
-- **For the window**: `get_mcp()`, `set_mcp(enabled, confirmInCandeo)`,
-  `answer_mcp_request(id, accepted)`, and the events `candeo://mcp-request` and
-  `candeo://library-changed`. Only the main window may call
-  `answer_mcp_request`: the capability grants its commands to that window
-  alone.
+  *Refuse* (FR *Refuser*) for turning a request down. Catalog keys are under
+  `settings.assistants` and `assistantRequest`.
+- **For the window**: `get_mcp()`, `set_mcp(enabled)`,
+  `set_mcp_lighting(withoutAsking)`, `mcp_request()`,
+  `answer_mcp_request(id, agreed, always)`, and the events `candeo://mcp-changed`,
+  `candeo://mcp-request` and `candeo://library-changed`. The events say that
+  something changed, and the window reads it: one loaded meanwhile misses
+  nothing. `answer_mcp_request` checks the label of the window that calls it.
 - **[`PRIVACY.md`](../../PRIVACY.md)** gains *Assistants, if you turn them on*:
   what an assistant can read and change, that what it reads goes to the
   assistant and to whatever service it uses, which Candeo does not choose, and
@@ -812,8 +839,8 @@ French. Each is tried with a real assistant in the running app before review
 | Phase | Issue | What | Depends on |
 |---|---|---|---|
 | 1. The server, read-only | [#384](https://github.com/o2csi/candeo/issues/384) | The server in Candeo, the pipe, `candeo --mcp`, the MSIX alias; *Settings › Assistants*; the reading tools (§4.2) and the resources (§6) without subscriptions; the connections logged; `PRIVACY.md`, the README, the Store listings and the site. `rust-version` raised to 1.88 if #381 has not raised it yet. | — |
-| 2. Validate, preview, save | [#385](https://github.com/o2csi/candeo/issues/385) | `validate_effect`, `preview_effect` and its contact sheet, `save_effect` and `save_preset` for new names (`replace` refused until phase 3), `rename_preset`, the `create_effect` prompt, the guide's test, `candeo://library-changed`. An end-to-end test through rmcp's client and no device: a broken effect, its diagnostic, the fix, a preview, a save. It meets #365's acceptance. | #384, #381 |
-| 3. Confirmed changes | [#386](https://github.com/o2csi/candeo/issues/386) | Consent (§3): requests, elicitation in both revisions, the window's dialog, *Confirm in Candeo*, the audit log. `apply_effect`, `stop_effect`, `save_effect` with `replace`, `delete_effect`, `save_preset` with `replace`, `delete_preset`. | #385 |
+| 2. Validate, preview, save | [#385](https://github.com/o2csi/candeo/issues/385) | `validate_effect`, `preview_effect` and its contact sheet, `save_effect` and `save_preset` for new names, `rename_preset`, the `create_effect` prompt, the guide's test, `candeo://library-changed`. An end-to-end test through rmcp's client and no device: a broken effect, its diagnostic, the fix, a preview, a save. It meets #365's acceptance. | #384, #381 |
+| 3. Confirmed changes | [#386](https://github.com/o2csi/candeo/issues/386) | Consent (§3): requests, the window's dialog, asking turned off for the lighting, the audit log. `apply_effect`, `stop_effect`, `save_effect` with `replace`, `delete_effect`, `save_preset` with `replace`, `delete_preset`. | #385 |
 | 4. Automations | [#387](https://github.com/o2csi/candeo/issues/387) | `save_automation`, `delete_automation`, `try_automation`, the `create_automation` prompt, subscriptions to `candeo://state` and to the lists. | #386 |
 | 5. Over the network | [#391](https://github.com/o2csi/candeo/issues/391) | Streamable HTTP (§2.7): the listener, off by default, on loopback and the interfaces ticked; `Host` and `Origin` checked; TLS off loopback, generated or yours; tokens per client, created, listed and revoked in *Settings › Assistants*; per-token permissions and `mcpCannotAsk`; the audit line per write. The tools and resources the pipe has by then. OAuth 2.1 (§2.7.5) later, in its own issue, once an assistant needs it. | #386 |
 
@@ -830,17 +857,19 @@ overwrite nothing. Phase 5 can follow phase 3 or 4: it adds no tool.
   file would add a secret to leak, and nothing to that check.
 - **Confirmation left to the assistant**, as Hypercolor does. Annotations are
   hints, and #359 asks for an affirmative action Candeo can enforce.
-- **A grant for a while** (*allow for ten minutes*). Fewer questions, but a
-  stretch of time during which nothing is asked. To revisit if confirmations
-  prove tiring; the authoring loop, through preview, needs none. Over the
-  network, the one grant is a token's, for the lighting alone, set in Candeo's
-  window (§2.7.6).
+- **Asking through the assistant's own dialog** (elicitation), as the first
+  choice with Candeo's window as the fallback: an assistant that declares it may
+  answer by itself (§3.3).
+- **A grant for a while** (*allow for ten minutes*). One more thing to
+  understand, when asking can be turned off for the lighting and the authoring
+  loop, through preview, needs none. Over the network, the one grant is a
+  token's, for the lighting alone, set in Candeo's window (§2.7.6).
 - **Plain HTTP on a network interface**, **a local certificate authority**, and
   **Candeo obtaining a public certificate itself** (ACME), which needs a domain
   and a challenge a home network cannot answer (§2.7.3).
 - **Trusting `X-Forwarded-For`** behind a proxy (§2.7.3).
-- **A remote request waiting in Candeo's window** when the assistant cannot ask,
-  unless *Confirm in Candeo* is on (§2.7.6).
+- **A remote request waiting in Candeo's window** unless its token allows it
+  (§2.7.6).
 - **Replacing, deleting or changing rules without asking**, even on a token
   (§2.7.6).
 - **Dynamic Client Registration**, deprecated by the specification, and **an
@@ -855,17 +884,10 @@ overwrite nothing. Phase 5 can follow phase 3 or 4: it adds no tool.
   piped standard streams, as Node starts one (§2.3). Not tried through the
   MSIX execution alias, nor with each assistant. If an assistant fails to read
   it, the bridge becomes a small console binary installed next to Candeo.
-- **Elicitation in Claude Desktop, VS Code and Cursor.** The documentation of
-  VS Code and Cursor lists it; Claude Desktop's says nothing. None was tried,
-  nor which revision each assistant speaks.
-- **How each assistant draws a form of one boolean**, and whether it shows the
-  message in full: phase 3.
+- **Which revision each assistant speaks.**
 - **Whether assistants keep a tool call open for two minutes** while the window
   waits. Claude Code's default tool timeout is about 28 hours; the others were
   not checked.
-- **rmcp 3.9.0 against these needs**: serving over a pipe, both revisions on
-  that one transport, an `InputRequiredResult` from a tool, elicitation during a
-  call for 2025-11-25 clients. Read in its documentation, not built.
 - **The named pipe's DACL and name inside the MSIX**, and the Unix socket on
   macOS.
 - **Whether a model makes good use of the contact sheet**: measured in phase 2.

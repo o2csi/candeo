@@ -7,18 +7,20 @@ import * as api from './api/candeo'
 import { warn, message } from './api/journal'
 import { controlledSummary } from './composables/deviceStatus'
 import { useDevice } from './composables/useDevice'
-import { useSettings } from './composables/useSettings'
+import { replacing, useSettings } from './composables/useSettings'
 import { useTheme } from './composables/useTheme'
 import { useUpdateCheck } from './composables/useUpdateCheck'
 import type { ThemeSetting } from './api/candeo'
 import { refreshLibrary } from './editor/library'
 import { refreshFirmwareEffects } from './composables/useEffects'
 import { refreshGames, valveGames } from './composables/games'
+import AssistantRequest from './components/AssistantRequest.vue'
+import GuidedTour from './components/GuidedTour.vue'
 import { t } from './i18n'
 
 const route = useRoute()
 const { devices, error, restore } = useDevice()
-const { reload } = useSettings()
+const { reload, dropEffect } = useSettings()
 const { theme, choose: chooseTheme } = useTheme()
 const { start: startUpdateCheck } = useUpdateCheck()
 
@@ -28,15 +30,16 @@ const THEMES: readonly ThemeSetting[] = ['system', 'light', 'dark']
 /**
  * The controlled-device count lives in the window title, not in the window:
  * it is read at a glance in the title bar and the taskbar, and each device card
- * already says its own state. Here rather than in a view, since this component
- * lives as long as the webview.
+ * already says its own state. The version is beside it, so a screenshot or
+ * someone asking for help tells which Candeo it is. Here rather than in a view,
+ * since this component lives as long as the webview.
  */
 watch(
   // Follows the language too: the summary is translated as it is computed.
   () => controlledSummary(devices.value),
   (summary) => {
     getCurrentWindow()
-      .setTitle(t('app.title', { summary }))
+      .setTitle(t('app.title', { build: __BUILD__, summary }))
       .catch((e: unknown) => warn('App', `window title not updated: ${message(e, 'en')}`, e))
   },
   { immediate: true },
@@ -85,16 +88,30 @@ onMounted(() => {
       // write failure where there is only a missing listener.
       warn('App', `no resynchronisation after changes made outside the window: ${message(e, 'en')}`, e)
     })
+
+  // What an assistant changed. Presets, the applied effects and their settings
+  // live in the settings every screen shares; the effects are read again by the
+  // gallery, which alone lists them.
+  void api
+    .onLibraryChanged((change) => {
+      if (change.part === 'effects') return
+      // As after a deletion made here: an effect created again under that name
+      // starts from its defaults.
+      if (change.part === 'deleted') dropEffect(change.effect)
+      void reload()
+    })
+    .catch(() => null)
 })
 </script>
 
 <template>
   <div class="app" :class="{ full }">
-    <nav v-if="!full" class="rail">
+    <nav v-if="!full" class="rail" :inert="replacing || undefined">
       <RouterLink to="/" class="tab">{{ t('app.tabs.effects') }}</RouterLink>
       <RouterLink to="/automations" class="tab">{{ t('app.tabs.automations') }}</RouterLink>
       <RouterLink to="/devices" class="tab">{{ t('app.tabs.devices') }}</RouterLink>
       <RouterLink v-if="valveGames" to="/games" class="tab">{{ t('app.tabs.games') }}</RouterLink>
+      <RouterLink to="/activity" class="tab">{{ t('app.tabs.activity') }}</RouterLink>
       <RouterLink to="/settings" class="tab">{{ t('app.tabs.settings') }}</RouterLink>
 
       <span class="spacer" />
@@ -145,6 +162,9 @@ onMounted(() => {
       <p v-if="error" class="error" role="alert">{{ error }}</p>
       <RouterView />
     </main>
+
+    <AssistantRequest />
+    <GuidedTour />
   </div>
 </template>
 
@@ -174,6 +194,7 @@ onMounted(() => {
   border-radius: var(--r-md);
   color: var(--text-muted);
   text-decoration: none;
+  white-space: nowrap;
 }
 
 .tab:hover {
@@ -188,6 +209,19 @@ onMounted(() => {
 
 .spacer {
   flex: 1;
+}
+
+/* Every tab in French at the narrowest the window goes, 640 px. */
+@media (max-width: 800px) {
+  .rail {
+    gap: 0;
+    padding: 0 var(--gap-2);
+  }
+
+  .tab {
+    padding: 5px var(--gap-2);
+    font-size: 13px;
+  }
 }
 
 .theme {

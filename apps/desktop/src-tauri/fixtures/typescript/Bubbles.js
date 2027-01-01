@@ -1,4 +1,4 @@
-// TypeScript 5.9.3 (Monaco 0.57.0), transpileModule for ES2020, before #381. Source SHA-256: a04b277587ef56f9f1a58d0bd73843e668fdc91a2b4e817bb45b97101e132340
+// TypeScript 6.0.3, transpileModule for ES2020, which gives the output of 5.9.3 (Monaco 0.57.0) byte for byte on the sources of before #381. Source SHA-256: ad0088a536c4e61668523f2bfebc8bde1bdb78f2000f67140985a6aaaf58508d
 // Bubbles — rings grow from random points of the keyboard and fade as they
 // widen.
 //
@@ -16,13 +16,55 @@ export default defineEffect({
     description: {
         en: 'Rings grow from random points and fade as they widen',
         fr: "Des anneaux naissent au hasard et s'effacent en grandissant",
+        es: 'Anillos que nacen al azar y se desvanecen al crecer',
+        de: 'Ringe wachsen an zufälligen Stellen und verblassen dabei',
+        pt: 'Anéis nascem em pontos aleatórios e somem ao crescer',
+        zh: '光环从随机位置扩大并逐渐消失',
+        ja: 'あちこちから輪が広がり、薄れて消える',
     },
     kinds: 'all',
     requires: ['geometry'],
     params: {
-        count: { kind: 'number', label: { en: 'Bubbles', fr: 'Bulles' }, min: 1, max: 8, step: 1, default: 4 },
-        speed: { kind: 'number', label: { en: 'Speed', fr: 'Vitesse' }, min: 0.1, max: 2, step: 0.1, default: 0.5 },
-        size: { kind: 'number', label: { en: 'Size (keys)', fr: 'Taille (touches)' }, min: 2, max: 16, step: 0.5, default: 7 },
+        count: {
+            kind: 'number',
+            label: { en: 'Bubbles', fr: 'Bulles', es: 'Burbujas', de: 'Blasen', pt: 'Bolhas', zh: '气泡数', ja: '泡の数' },
+            min: 1,
+            max: 8,
+            step: 1,
+            default: 4,
+        },
+        speed: {
+            kind: 'number',
+            label: {
+                en: 'Speed',
+                fr: 'Vitesse',
+                es: 'Velocidad',
+                de: 'Geschwindigkeit',
+                pt: 'Velocidade',
+                zh: '速度',
+                ja: '速さ',
+            },
+            min: 0.1,
+            max: 2,
+            step: 0.1,
+            default: 0.5,
+        },
+        size: {
+            kind: 'number',
+            label: {
+                en: 'Size (keys)',
+                fr: 'Taille (touches)',
+                es: 'Tamaño (teclas)',
+                de: 'Größe (Tasten)',
+                pt: 'Tamanho (teclas)',
+                zh: '大小（按键）',
+                ja: '大きさ（キー）',
+            },
+            min: 2,
+            max: 16,
+            step: 0.5,
+            default: 7,
+        },
     },
     render({ layout, time, frame, params }) {
         const count = Math.max(1, Math.round(Number(params.count ?? 4)));

@@ -240,7 +240,7 @@ review:
   Rust types, errors as the `Failure` codes, resources carrying the installed
   API's version: its §4.1 and §6.
 - The consent model for applied effects and changed automations. **Enforced by
-  Candeo**, asked through the assistant's elicitation or in Candeo's window,
+  Candeo**, asked in Candeo's window,
   and logged: its §3.
 
 **External references (inspiration, not an implementation to copy):**

@@ -23,7 +23,9 @@ pub const MAX_EFFECTS: usize = 8;
 /// Three of the four make a colour transparent by themselves — black under
 /// *add* and *screen*, white under *multiply* — which is what lets an effect
 /// that returns no transparency be a layer.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "camelCase")]
 pub enum Blend {
     /// The layer's colour: the mask alone says where.
@@ -213,7 +215,7 @@ impl Mask {
 
 /// A scancode as definitions write it: hexadecimal, the `e0` or `e1` prefix in
 /// the high byte. Zero is no key's.
-fn scancode(text: &str) -> Option<u16> {
+pub(crate) fn scancode(text: &str) -> Option<u16> {
     // `from_str_radix` alone takes a sign.
     if !(1..=4).contains(&text.len()) || !text.bytes().all(|b| b.is_ascii_hexdigit()) {
         return None;
@@ -266,6 +268,9 @@ pub struct LayerStart {
     pub start: EffectStart,
     pub mask: Mask,
     pub look: Look,
+    /// Why its code could not be read: the layer then takes its place with this
+    /// error, as one that does not load, and `start` holds no code.
+    pub unreadable: Option<String>,
 }
 
 /// What runs on one target (§3.2): its base, the applied effect, and its
@@ -300,14 +305,14 @@ impl StackStart {
 
 /// A layer's mask resolved on its device: the layout its effect sees — its
 /// mask as a device of its own (§3.1) — and the positions it may touch.
-pub(super) struct Masked {
+pub(crate) struct Masked {
     pub layout: &'static Layout,
     pub owns: Vec<u16>,
 }
 
 /// Resolves `mask` on a target of `device`. A whole mask keeps the target's
 /// own layout; any other is the device narrowed to its lights.
-pub(super) fn masked(
+pub(crate) fn masked(
     device: &'static Layout,
     target: Option<&'static Region>,
     mask: &Mask,
@@ -322,6 +327,7 @@ pub(super) fn masked(
 }
 
 /// One part's frame, as the composition reads it.
+#[derive(Clone, Copy)]
 pub struct Drawn<'a> {
     /// The positions it may touch: its target's for a base, its mask's for a
     /// layer; `None` for every one.
@@ -782,6 +788,7 @@ mod tests {
             start: effect(),
             mask: Mask::default(),
             look: Look::default(),
+            unreadable: None,
         }
     }
 

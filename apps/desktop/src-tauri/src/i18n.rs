@@ -9,18 +9,21 @@ use std::sync::OnceLock;
 
 use crate::language::Language;
 
-const EN: &str = include_str!("../../src/locales/en.json");
-const FR: &str = include_str!("../../src/locales/fr.json");
-
 fn catalog(language: Language) -> &'static serde_json::Value {
-    static EN_CATALOG: OnceLock<serde_json::Value> = OnceLock::new();
-    static FR_CATALOG: OnceLock<serde_json::Value> = OnceLock::new();
-    let (cell, raw) = match language {
-        Language::En => (&EN_CATALOG, EN),
-        Language::Fr => (&FR_CATALOG, FR),
+    /// One per language, each read when it is first shown.
+    static CATALOGS: [OnceLock<serde_json::Value>; 7] = [const { OnceLock::new() }; 7];
+    let raw = match language {
+        Language::En => include_str!("../../src/locales/en.json"),
+        Language::Fr => include_str!("../../src/locales/fr.json"),
+        Language::Es => include_str!("../../src/locales/es.json"),
+        Language::De => include_str!("../../src/locales/de.json"),
+        Language::Pt => include_str!("../../src/locales/pt.json"),
+        Language::Zh => include_str!("../../src/locales/zh.json"),
+        Language::Ja => include_str!("../../src/locales/ja.json"),
     };
     // The catalogs are part of the binary and checked by tests: they parse.
-    cell.get_or_init(|| serde_json::from_str(raw).expect("catalog is valid JSON"))
+    CATALOGS[language as usize]
+        .get_or_init(|| serde_json::from_str(raw).expect("catalog is valid JSON"))
 }
 
 fn lookup(language: Language, key: &str) -> Option<&'static str> {
@@ -29,18 +32,45 @@ fn lookup(language: Language, key: &str) -> Option<&'static str> {
         .as_str()
 }
 
-/// The text for `key` in `language`, then in English, with its `{name}`
-/// placeholders filled. A key missing from both gives the key itself, which a
-/// test keeps from happening.
-pub fn t(language: Language, key: &str, params: &BTreeMap<&str, String>) -> String {
-    let template = lookup(language, key)
+/// The template for `key` in `language`, then in English; the key itself when
+/// both lack it, which a test keeps from happening.
+fn template(language: Language, key: &str) -> &str {
+    lookup(language, key)
         .or_else(|| lookup(Language::En, key))
-        .unwrap_or(key);
+        .unwrap_or(key)
+}
+
+fn fill(template: &str, params: &BTreeMap<&str, String>) -> String {
     params
         .iter()
         .fold(template.to_owned(), |text, (name, value)| {
             text.replace(&format!("{{{name}}}"), value)
         })
+}
+
+/// The text for `key` in `language`, then in English, with its `{name}`
+/// placeholders filled. A key missing from both gives the key itself, which a
+/// test keeps from happening.
+pub fn t(language: Language, key: &str, params: &BTreeMap<&str, String>) -> String {
+    fill(template(language, key), params)
+}
+
+/// [`t`] for a text with plural forms, `{n} layer | {n} layers` as the
+/// catalogs write them for the window, the form chosen as vue-i18n chooses it
+/// by default, so that the tray and the window say the same: of two forms the
+/// first for one, the second otherwise; of three, none, one, many. `n` fills
+/// `{n}`.
+pub fn tn(language: Language, key: &str, n: usize, params: &BTreeMap<&str, String>) -> String {
+    let forms: Vec<&str> = template(language, key).split('|').map(str::trim).collect();
+    let form = match forms.len() {
+        1 => forms[0],
+        2 if n == 1 => forms[0],
+        2 => forms[1],
+        _ => forms[n.min(2)],
+    };
+    let mut params = params.clone();
+    params.insert("n", n.to_string());
+    fill(form, &params)
 }
 
 /// [`t`] for a text without placeholders.
@@ -71,7 +101,74 @@ mod tests {
         assert_eq!(text(Language::Fr, "no.such.key"), "no.such.key");
     }
 
-    /// Every key the Rust sources translate exists in both catalogs: read from the
+    /// The tray counts as the window does: vue-i18n's default rule, one form
+    /// for one, the other for every other count.
+    #[test]
+    fn a_plural_takes_the_form_vue_i18n_takes() {
+        let effect = BTreeMap::from([("effect", "Wave".to_owned())]);
+        assert_eq!(
+            tn(Language::En, "tray.withLayers", 1, &effect),
+            "Wave + 1 layer"
+        );
+        assert_eq!(
+            tn(Language::En, "tray.withLayers", 2, &effect),
+            "Wave + 2 layers"
+        );
+        assert_eq!(
+            tn(Language::Fr, "tray.withLayers", 3, &effect),
+            "Wave + 3 calques"
+        );
+        assert_eq!(
+            tn(
+                Language::En,
+                "devices.summary.controlled",
+                0,
+                &BTreeMap::new()
+            ),
+            "no device controlled"
+        );
+        assert_eq!(
+            tn(
+                Language::En,
+                "devices.summary.controlled",
+                5,
+                &BTreeMap::new()
+            ),
+            "5 devices controlled"
+        );
+    }
+
+    /// The languages the window names are those Rust knows, each with its own
+    /// catalog.
+    #[test]
+    fn the_languages_are_those_the_catalogs_name() {
+        assert_eq!(
+            Language::ALL.map(|l| (l, l.code())),
+            [
+                (Language::En, "en"),
+                (Language::Fr, "fr"),
+                (Language::Es, "es"),
+                (Language::De, "de"),
+                (Language::Pt, "pt"),
+                (Language::Zh, "zh"),
+                (Language::Ja, "ja"),
+            ]
+        );
+        for language in Language::ALL {
+            let mut names: Vec<&str> = catalog(language)["settings"]["language"]["names"]
+                .as_object()
+                .unwrap()
+                .keys()
+                .map(String::as_str)
+                .collect();
+            names.sort_unstable();
+            let mut codes = Language::ALL.map(Language::code);
+            codes.sort_unstable();
+            assert_eq!(names, codes, "{language:?}");
+        }
+    }
+
+    /// Every key the Rust sources translate exists in every catalog: read from the
     /// sources themselves, so that no list has to be kept in step.
     #[test]
     fn every_key_used_from_rust_exists() {
@@ -79,11 +176,14 @@ mod tests {
             include_str!("controlled_folders.rs"),
             include_str!("failure.rs"),
             include_str!("journal.rs"),
+            include_str!("layers.rs"),
             include_str!("lib.rs"),
             include_str!("mcp/mod.rs"),
             include_str!("mcp/server.rs"),
             include_str!("presets.rs"),
             include_str!("runtime/mod.rs"),
+            include_str!("scenes.rs"),
+            include_str!("scenes/files.rs"),
             include_str!("storage.rs"),
             include_str!("tray.rs"),
             include_str!("unsupported.rs"),
@@ -111,8 +211,10 @@ mod tests {
             .filter(|k| !k.contains('{'))
             .collect();
         for key in keys {
-            assert!(exists(Language::En, key), "{key} missing from en.json");
-            assert!(exists(Language::Fr, key), "{key} missing from fr.json");
+            for language in Language::ALL {
+                let file = language.code();
+                assert!(exists(language, key), "{key} missing from {file}.json");
+            }
         }
     }
 }

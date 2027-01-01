@@ -1,4 +1,4 @@
-// TypeScript 5.9.3 (Monaco 0.57.0), transpileModule for ES2020, before #381. Source SHA-256: 88323dbc2a2781e785469f180db322faf0c2f166cb24ee0921559e7fc9222a67
+// TypeScript 6.0.3, transpileModule for ES2020, which gives the output of 5.9.3 (Monaco 0.57.0) byte for byte on the sources of before #381. Source SHA-256: 8d5cad6e10e4a2e56806a85563b7c2028015c46096669f6776c9a70331bed220
 // Beat ripples — each beat of the sound playing sends a ring out from the middle
 // of the keyboard.
 //
@@ -29,24 +29,50 @@ export default defineEffect({
     description: {
         en: 'A ring spreading from the middle of the keyboard on each beat of the sound',
         fr: 'Un anneau qui part du centre du clavier à chaque temps fort du son',
+        es: 'Un anillo que se expande desde el centro del teclado en cada golpe del sonido',
+        de: 'Ein Ring, der sich bei jedem Beat von der Mitte der Tastatur ausbreitet',
+        pt: 'Um anel que se expande do centro do teclado a cada batida do som',
+        zh: '每个节拍都有一道光环从键盘中央扩散',
+        ja: 'ビートごとにキーボードの中央から輪が広がる',
     },
     kinds: 'all',
     requires: ['geometry'],
     inputs: ['audio'],
     params: {
-        color: { kind: 'color', label: { en: 'Colour', fr: 'Couleur' }, default: COLOR },
+        color: {
+            kind: 'color',
+            label: { en: 'Colour', fr: 'Couleur', es: 'Color', de: 'Farbe', pt: 'Cor', zh: '颜色', ja: '色' },
+            default: COLOR,
+        },
         follow: {
             kind: 'boolean',
             label: {
                 en: 'Colour by the sound, low red to high blue',
                 fr: 'Couleur selon le son, grave rouge à aigu bleu',
+                es: 'Color según el sonido, de grave rojo a agudo azul',
+                de: 'Farbe nach dem Ton, tief rot bis hoch blau',
+                pt: 'Cor conforme o som, do grave vermelho ao agudo azul',
+                zh: '颜色随声音变化，低音为红，高音为蓝',
+                ja: '音の高さで色を変える（低音は赤、高音は青）',
             },
             default: true,
         },
-        background: { kind: 'color', label: { en: 'Background', fr: 'Fond' }, default: BACKGROUND },
+        background: {
+            kind: 'color',
+            label: { en: 'Background', fr: 'Fond', es: 'Fondo', de: 'Hintergrund', pt: 'Fundo', zh: '背景', ja: '背景' },
+            default: BACKGROUND,
+        },
         speed: {
             kind: 'number',
-            label: { en: 'Speed (keys per second)', fr: 'Vitesse (touches par seconde)' },
+            label: {
+                en: 'Speed (keys per second)',
+                fr: 'Vitesse (touches par seconde)',
+                es: 'Velocidad (teclas por segundo)',
+                de: 'Geschwindigkeit (Tasten pro Sekunde)',
+                pt: 'Velocidade (teclas por segundo)',
+                zh: '速度（按键/秒）',
+                ja: '速さ（キー/秒）',
+            },
             min: 5,
             max: 40,
             step: 1,

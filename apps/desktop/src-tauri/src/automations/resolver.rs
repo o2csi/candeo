@@ -23,14 +23,23 @@
 //! `signal` applies while a value another program sent equals the one the rule
 //! names — held while it does, or flashed for the rule's duration at each send
 //! (#108). What is held comes in with the context, like idleness.
+//!
+//! # When: an application is in front
+//!
+//! `app` applies while a program's window is the one in front, once it has been
+//! for a second (#476): see [`super::visits`].
 
 use std::collections::{BTreeMap, HashMap};
 use std::str::FromStr;
 
+use candeo_device::Layout;
 use chrono::{DateTime, TimeZone};
 use croner::Cron;
 use serde::{Deserialize, Serialize};
 
+use super::visits::Visit;
+use super::waits::{Event, Waits};
+use crate::runtime::composition::{scancode, Blend};
 use crate::signals::store::{valid_name, Held};
 use crate::DeviceRef;
 
@@ -38,8 +47,22 @@ use crate::DeviceRef;
 ///
 /// > **Every hour** · **on** *DeathStalker V2 Pro* · **show** *Clock* · **for**
 /// > *10 seconds*
+///
+/// It carries one of `show`, which takes the device's place, and `layer`, drawn
+/// over what the device runs (`docs/design/composition.md` §3.6). `null` is
+/// absent, for either.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
+#[schemars(extend("oneOf" = [
+    {
+        "required": ["show"],
+        "properties": { "show": { "type": "object" }, "layer": { "type": "null" } }
+    },
+    {
+        "required": ["layer"],
+        "properties": { "layer": { "type": "object" }, "show": { "type": "null" } }
+    }
+]))]
 pub struct Rule {
     pub id: String,
     #[serde(default)]
@@ -50,7 +73,12 @@ pub struct Rule {
     pub enabled: bool,
     pub devices: Vec<DeviceRef>,
     pub when: Trigger,
-    pub show: Show,
+    /// Shown instead of what the device runs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub show: Option<Show>,
+    /// Drawn over what the device runs, which goes on under it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layer: Option<RuleLayer>,
     #[serde(rename = "for", default)]
     pub lasts: Lasts,
     /// The game whose *while playing* this is, made on its card in the Games
@@ -84,6 +112,16 @@ pub enum Trigger {
         #[serde(default = "holds")]
         hold: bool,
     },
+    /// Under way while a window of the program `name` is in front, once it has
+    /// been read there for a second and until another, or none, has: one to two
+    /// seconds after each change. The rule's duration does not apply, except to
+    /// Try.
+    App {
+        /// The program's file name, `Code.exe`, whatever its case. Needed to
+        /// check a rule; `list_automations` leaves it out.
+        #[schemars(length(min = 1, max = 255))]
+        name: String,
+    },
 }
 
 fn holds() -> bool {
@@ -104,15 +142,85 @@ pub struct Show {
     pub bindings: crate::runtime::Bindings,
 }
 
+/// What a rule draws over the device's lighting: an effect with its own
+/// settings, as [`Show`], and how it is drawn (`docs/design/composition.md`
+/// §3.1). It is over every layer of the device's own, and none of them.
+///
+/// A field nobody knows is refused: read without it, the layer would light what
+/// nobody chose.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RuleLayer {
+    /// An effect Candeo draws: a firmware effect (`hardware:`) has nothing to
+    /// be drawn over.
+    #[schemars(length(min = 1), extend("not" = { "pattern": "^hardware:" }))]
+    pub effect: String,
+    #[serde(default)]
+    pub params: serde_json::Map<String, serde_json::Value>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub bindings: crate::runtime::Bindings,
+    /// Where it draws; absent, the whole device.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mask: Option<RuleMask>,
+    /// Absent: `screen`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blend: Option<Blend>,
+    /// 0 to 100; absent, 100.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(max = 100))]
+    pub opacity: Option<u8>,
+}
+
+/// The lights a rule's layer may touch: a key group and keys, together. They
+/// mean the same keys on every keyboard, where a region, an address or a saved
+/// mask belongs to one device and a rule may name several.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(extend("anyOf" = [
+    { "required": ["group"] },
+    { "required": ["keys"], "properties": { "keys": { "minItems": 1 } } }
+]))]
+pub struct RuleMask {
+    /// A key group, by its id: `functionRow`.
+    #[serde(
+        default,
+        deserialize_with = "named",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schemars(with = "String")]
+    pub group: Option<String>,
+    /// Keys by scancode, as definitions write them: `"01"`, `"e01d"`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub keys: Vec<String>,
+}
+
+/// A name that is there: `null` is no group.
+fn named<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Option<String>, D::Error> {
+    String::deserialize(from).map(Some)
+}
+
 /// How long an occurrence lasts.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, schemars::JsonSchema)]
 pub struct Lasts {
+    /// With `untilPressed`, what *Try* lasts, and the rule where no key can end
+    /// it.
     pub seconds: u32,
+    /// The layer stays until one of the keys it lights is pressed. For a rule
+    /// with `layer`, on a schedule or on a signal whose `hold` is false.
+    #[serde(
+        rename = "untilPressed",
+        default,
+        skip_serializing_if = "std::ops::Not::not"
+    )]
+    pub until_pressed: bool,
 }
 
 impl Default for Lasts {
     fn default() -> Self {
-        Self { seconds: 10 }
+        Self {
+            seconds: 10,
+            until_pressed: false,
+        }
     }
 }
 
@@ -133,6 +241,7 @@ impl Rule {
                 .map_err(|e| format!("\"{expr}\" is not a cron expression: {e}")),
             Trigger::Idle { .. } => Err("an idle rule has no cron expression".into()),
             Trigger::Signal { .. } => Err("a signal rule has no cron expression".into()),
+            Trigger::App { .. } => Err("an application's rule has no cron expression".into()),
         }
     }
 
@@ -155,20 +264,53 @@ impl Rule {
                 return Some(format!("\"{name}\" is not a signal name"))
             }
             Trigger::Signal { .. } => {}
+            // What was typed is not said again: it goes to the log and assistants.
+            Trigger::App { name } if !crate::front::valid_name(name) => {
+                return Some("the application is not a program's file name, as Code.exe".into())
+            }
+            Trigger::App { .. } if self.game.is_some() => {
+                return Some("a game's rule waits for its game, not for an application".into())
+            }
+            Trigger::App { .. } => {}
         }
         if self.lasts.seconds == 0 {
             return Some("an occurrence lasts 1 second or more".into());
         }
-        if let Some(param) = self
-            .show
-            .bindings
+        if self.lasts.until_pressed {
+            let starts = match &self.when {
+                Trigger::Cron { .. } => true,
+                Trigger::Signal { hold, .. } => !hold,
+                Trigger::Idle { .. } | Trigger::App { .. } => false,
+            };
+            if !starts || self.show.is_some() || self.game.is_some() {
+                return Some(
+                    "\"untilPressed\" is for a \"layer\" on a clock, or on a signal with \"hold\" \
+                     false, and not for a game's rule"
+                        .into(),
+                );
+            }
+        }
+        let (effect, bindings) = match (&self.show, &self.layer) {
+            (Some(show), None) => (&show.effect, &show.bindings),
+            (None, Some(layer)) => {
+                if let Some(problem) = layer.problem() {
+                    return Some(problem);
+                }
+                (&layer.effect, &layer.bindings)
+            }
+            (Some(_), Some(_)) => {
+                return Some("a rule has a \"show\" or a \"layer\", not both".into())
+            }
+            (None, None) => return Some("a rule needs a \"show\" or a \"layer\"".into()),
+        };
+        if let Some(param) = bindings
             .iter()
             .find(|(_, source)| !crate::runtime::is_source(source))
             .map(|(param, _)| param)
         {
             return Some(format!("\"{param}\" is bound to no signal nor sound"));
         }
-        if self.show.effect.is_empty() {
+        if effect.is_empty() {
             return Some("the rule shows no effect".into());
         }
         if self.devices.is_empty() {
@@ -177,8 +319,62 @@ impl Rule {
         None
     }
 
-    fn lasts_ms(&self) -> i64 {
+    pub(super) fn lasts_ms(&self) -> i64 {
         i64::from(self.lasts.seconds) * 1000
+    }
+
+    /// Whether it lasts until a press, where one can come.
+    pub(super) fn until_pressed(&self) -> bool {
+        self.lasts.until_pressed && self.problem().is_none()
+    }
+
+    /// Whether one of its devices, open or not, has a key its layer lights.
+    pub(super) fn has_key(&self, layout: &dyn Fn(DeviceRef) -> Option<&'static Layout>) -> bool {
+        let Some(mask) = self.layer.as_ref().map(RuleLayer::mask) else {
+            return false;
+        };
+        self.devices.iter().any(|&device| {
+            layout(device).is_some_and(|l| !crate::runtime::overlays::keys_of(&mask, l).is_empty())
+        })
+    }
+}
+
+impl RuleLayer {
+    /// What keeps it from being drawn anywhere, in English. Whether its mask
+    /// lights something is each device's to say.
+    fn problem(&self) -> Option<String> {
+        if self.effect.starts_with("hardware:") {
+            return Some(format!(
+                "\"{}\" is a firmware effect, which cannot be a layer",
+                self.effect
+            ));
+        }
+        if let Some(opacity) = self.opacity.filter(|o| *o > 100) {
+            return Some(format!("an opacity is 0 to 100, not {opacity}"));
+        }
+        let mask = self.mask.as_ref()?;
+        if mask.group.is_none() && mask.keys.is_empty() {
+            return Some("a mask names a key group or keys".into());
+        }
+        if let Some(group) = &mask.group {
+            if candeo_device::groups::key_group(group).is_none() {
+                return Some(format!("no key group is called \"{group}\""));
+            }
+        }
+        mask.keys
+            .iter()
+            .find(|key| scancode(key).is_none())
+            .map(|key| format!("\"{key}\" is not a scancode"))
+    }
+
+    /// The engine's mask, for asking a device whether it has such lights.
+    pub fn mask(&self) -> crate::runtime::composition::Mask {
+        let mask = self.mask.as_ref();
+        crate::runtime::composition::Mask {
+            group: mask.and_then(|m| m.group.clone()),
+            keys: mask.map(|m| m.keys.clone()).unwrap_or_default(),
+            ..Default::default()
+        }
     }
 }
 
@@ -202,23 +398,71 @@ pub fn parse(raw: &[serde_json::Value]) -> Vec<Result<Rule, String>> {
 
 /// An occurrence of a rule under way on a device.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Interruption {
+pub struct Occurrence {
     pub rule: String,
-    pub effect: String,
-    pub params: serde_json::Map<String, serde_json::Value>,
-    pub bindings: crate::runtime::Bindings,
-    /// When this occurrence started, in epoch milliseconds.
+    pub what: What,
+    /// When it started, in epoch milliseconds.
     pub since: i64,
     /// When it ends, in epoch milliseconds.
     pub until: i64,
     /// It lasts while its trigger holds: `until` is only the next look, not an
     /// end anyone can announce.
     pub open: bool,
+    /// Someone tried the rule by hand.
+    pub tried: bool,
+    /// Kept by [`super::waits`], which knows what ended it.
+    pub waits: bool,
+    /// The visit it is, of a rule that waits for an application.
+    pub visit: Option<u64>,
 }
 
-/// How far ahead an open occurrence — idle, a signal held — is known to last:
+impl Occurrence {
+    /// Follows a renamed effect.
+    pub fn rename(&mut self, from: &str, to: &str) {
+        let effect = match &mut self.what {
+            What::Show(show) => &mut show.effect,
+            What::Layer(layer) => &mut layer.effect,
+        };
+        if effect == from {
+            to.clone_into(effect);
+        }
+    }
+
+    pub fn effect(&self) -> &str {
+        match &self.what {
+            What::Show(show) => &show.effect,
+            What::Layer(layer) => &layer.effect,
+        }
+    }
+
+    pub fn layer(&self) -> Option<&RuleLayer> {
+        match &self.what {
+            What::Show(_) => None,
+            What::Layer(layer) => Some(layer),
+        }
+    }
+
+    pub fn show(&self) -> Option<&Show> {
+        match &self.what {
+            What::Show(show) => Some(show),
+            What::Layer(_) => None,
+        }
+    }
+}
+
+/// What a rule under way does to a device.
+#[derive(Clone, Debug, PartialEq)]
+pub enum What {
+    /// Takes the place of what runs there.
+    Show(Show),
+    /// Is drawn over it.
+    Layer(RuleLayer),
+}
+
+/// How far ahead an open occurrence — idle, a signal held, an application in
+/// front — is known to last:
 /// until the scheduler looks again, a second later.
-const LOOK_MS: i64 = 1000;
+pub(super) const LOOK_MS: i64 = 1000;
 
 /// Everything, besides the device, the answer depends on.
 pub struct Context<'a, Tz: TimeZone> {
@@ -236,6 +480,10 @@ pub struct Context<'a, Tz: TimeZone> {
     /// The signals held now. Expired ones may still be there; they apply no
     /// more.
     pub signals: &'a BTreeMap<String, Held>,
+    /// The rules waiting for a press.
+    pub waits: &'a Waits,
+    /// The application in front, once settled.
+    pub front: Option<&'a Visit>,
 }
 
 /// Every occurrence under way on `device` now, first the one that should run.
@@ -244,14 +492,18 @@ pub struct Context<'a, Tz: TimeZone> {
 /// which is their priority (§3.2). Several can be under way at once: which one
 /// actually runs also depends on what someone dismissed, and that is the
 /// scheduler's to know — it takes the first it has not.
-pub fn active<Tz: TimeZone>(context: &Context<Tz>, device: DeviceRef) -> Vec<Interruption> {
+pub fn active<Tz: TimeZone>(context: &Context<Tz>, device: DeviceRef) -> Vec<Occurrence> {
     let now = context.now.timestamp_millis();
     let usable = |rule: &&Rule| rule.devices.contains(&device) && rule.problem().is_none();
 
     let tried = context.rules.iter().filter(usable).filter_map(|rule| {
         let since = *context.tried.get(&rule.id)?;
         let until = since + rule.lasts_ms();
-        (since <= now && now < until).then(|| interruption(rule, since, until, false))
+        let occurrence = occurrence_of(rule, since, until, false)?;
+        (since <= now && now < until).then_some(Occurrence {
+            tried: true,
+            ..occurrence
+        })
     });
 
     let scheduled = context
@@ -260,46 +512,93 @@ pub fn active<Tz: TimeZone>(context: &Context<Tz>, device: DeviceRef) -> Vec<Int
         .filter(|rule| !context.paused && rule.switched_on())
         .filter(usable)
         .filter_map(|rule| match rule.when {
+            _ if rule.lasts.until_pressed => context.waits.occurrence(rule, device, now),
             Trigger::Cron { .. } => {
                 let (since, until) = occurrence(rule, &context.now)?;
-                Some(interruption(rule, since, until, false))
+                occurrence_of(rule, since, until, false)
             }
             Trigger::Idle { minutes } => {
                 let since = idle_since(minutes, context.idle?, now)?;
-                Some(interruption(rule, since, now + LOOK_MS, true))
+                occurrence_of(rule, since, now + LOOK_MS, true)
             }
             Trigger::Signal {
                 ref name,
                 ref equals,
                 hold,
             } => {
-                let held = context.signals.get(name)?;
-                let alive = held.expires.is_none_or(|at| now < at);
-                if !alive || (!equals.is_empty() && held.value.as_text() != *equals) {
-                    return None;
-                }
+                let held = met(name, equals, context.signals, now)?;
                 if hold {
-                    Some(interruption(rule, held.since, now + LOOK_MS, true))
+                    occurrence_of(rule, held.since, now + LOOK_MS, true)
                 } else {
                     let until = held.received + rule.lasts_ms();
-                    (now < until).then(|| interruption(rule, held.received, until, false))
+                    occurrence_of(rule, held.received, until, false).filter(|_| now < until)
                 }
+            }
+            Trigger::App { ref name } => {
+                let visit = context.front.filter(|visit| visit.is_to(name))?;
+                let occurrence = occurrence_of(rule, visit.since, now + LOOK_MS, true)?;
+                Some(Occurrence {
+                    visit: Some(visit.number),
+                    ..occurrence
+                })
             }
         });
 
     tried.chain(scheduled).collect()
 }
 
-fn interruption(rule: &Rule, since: i64, until: i64, open: bool) -> Interruption {
-    Interruption {
+/// The signal `name`, while it is held with the value `equals`.
+fn met<'a>(
+    name: &str,
+    equals: &str,
+    signals: &'a BTreeMap<String, Held>,
+    now: i64,
+) -> Option<&'a Held> {
+    let held = signals.get(name)?;
+    let alive = held.expires.is_none_or(|at| now < at);
+    (alive && (equals.is_empty() || held.value.as_text() == equals)).then_some(held)
+}
+
+/// What a rule lasting until a press would start from now, and when it came:
+/// the last match of its clock, or the last receipt of its value, as long as a
+/// flash of its seconds would show it.
+pub(super) fn latest<Tz: TimeZone>(
+    rule: &Rule,
+    now: &DateTime<Tz>,
+    signals: &BTreeMap<String, Held>,
+) -> Option<(i64, Event)> {
+    match &rule.when {
+        Trigger::Cron { .. } => {
+            let (since, _) = occurrence(rule, now)?;
+            Some((since, Event::Match(since)))
+        }
+        Trigger::Signal { name, equals, .. } => {
+            let now = now.timestamp_millis();
+            let held = met(name, equals, signals, now)?;
+            let came = (held.received, Event::Receipt(held.receipt));
+            (now < held.received + rule.lasts_ms()).then_some(came)
+        }
+        Trigger::Idle { .. } | Trigger::App { .. } => None,
+    }
+}
+
+/// An occurrence of `rule`; none of one that does nothing, which
+/// [`Rule::problem`] keeps out.
+pub(super) fn occurrence_of(rule: &Rule, since: i64, until: i64, open: bool) -> Option<Occurrence> {
+    let what = match (&rule.show, &rule.layer) {
+        (Some(show), _) => What::Show(show.clone()),
+        (None, layer) => What::Layer(layer.clone()?),
+    };
+    Some(Occurrence {
         rule: rule.id.clone(),
-        effect: rule.show.effect.clone(),
-        params: rule.show.params.clone(),
-        bindings: rule.show.bindings.clone(),
+        what,
         since,
         until,
         open,
-    }
+        tried: false,
+        waits: false,
+        visit: None,
+    })
 }
 
 /// The occurrence of a rule under way at `now`, as `(since, until)`: the last
@@ -361,12 +660,16 @@ mod tests {
             enabled: true,
             devices: vec![KEYBOARD],
             when: Trigger::Cron { expr: expr.into() },
-            show: Show {
+            show: Some(Show {
                 effect: format!("shipped:{id}"),
                 params: serde_json::Map::new(),
                 bindings: crate::runtime::Bindings::new(),
+            }),
+            layer: None,
+            lasts: Lasts {
+                seconds,
+                until_pressed: false,
             },
-            lasts: Lasts { seconds },
             game: None,
         }
     }
@@ -400,7 +703,7 @@ mod tests {
             now: DateTime<FixedOffset>,
             rules: &[Rule],
             device: DeviceRef,
-        ) -> Option<Interruption> {
+        ) -> Option<Occurrence> {
             active(
                 &Context {
                     now,
@@ -409,6 +712,8 @@ mod tests {
                     tried: &self.tried,
                     idle: self.idle,
                     signals: &self.signals,
+                    waits: &Waits::default(),
+                    front: None,
                 },
                 device,
             )
@@ -434,6 +739,112 @@ mod tests {
         let rule = parsed[0].as_ref().expect("a valid rule");
         assert_eq!(rule.devices, vec![KEYBOARD]);
         assert_eq!(rule.lasts.seconds, 10);
+    }
+
+    /// Until a press: for a layer, on a clock or on a flash, and of nobody's game.
+    /// The words of the file, kept as they were written.
+    #[test]
+    fn a_rule_lasts_until_a_press_where_it_can() {
+        let cron = serde_json::json!({ "kind": "cron", "expr": "0 * * * *" });
+        let signal = |hold: bool| serde_json::json!({ "kind": "signal", "name": "done", "equals": "", "hold": hold });
+        let layer = || serde_json::json!({ "effect": "shipped:Clock", "params": {} });
+        let raw = |when: serde_json::Value, how: &str, lasts: serde_json::Value| {
+            serde_json::json!({
+                "id": "a", "enabled": true, "devices": [{ "vid": 5426, "pid": 658 }],
+                "when": when, how: layer(), "for": lasts
+            })
+        };
+        let until =
+            |value: serde_json::Value| serde_json::json!({ "seconds": 10, "untilPressed": value });
+        let read = |raw| parse(&[raw]).remove(0);
+
+        for when in [cron.clone(), signal(false)] {
+            let rule = read(raw(when, "layer", until(true.into()))).expect("a valid rule");
+            assert!(rule.lasts.until_pressed);
+            let written = serde_json::to_value(&rule).unwrap();
+            assert_eq!(written["for"], until(true.into()));
+        }
+        let mut game = raw(signal(false), "layer", until(true.into()));
+        game["game"] = "cs2".into();
+        for refused in [
+            game,
+            raw(cron.clone(), "show", until(true.into())),
+            raw(signal(true), "layer", until(true.into())),
+            raw(
+                serde_json::json!({ "kind": "idle", "minutes": 5 }),
+                "layer",
+                until(true.into()),
+            ),
+        ] {
+            let why = read(refused.clone()).expect_err("refused");
+            assert!(why.contains("untilPressed"), "{refused}: {why}");
+        }
+
+        // Not asked for, nothing changes, wherever it is written.
+        let usual = read(raw(signal(true), "show", until(false.into()))).expect("a valid rule");
+        assert!(!usual.lasts.until_pressed);
+        let usual = read(raw(cron.clone(), "layer", until(false.into()))).expect("a valid rule");
+        assert!(!usual.lasts.until_pressed);
+        let absent = read(raw(
+            cron.clone(),
+            "show",
+            serde_json::json!({ "seconds": 10 }),
+        ));
+        let written = serde_json::to_value(absent.unwrap()).unwrap();
+        assert_eq!(written["for"], serde_json::json!({ "seconds": 10 }));
+        for unreadable in [
+            serde_json::Value::Null,
+            "yes".into(),
+            1.into(),
+            serde_json::json!({}),
+            serde_json::json!([]),
+        ] {
+            let raw = raw(cron.clone(), "layer", until(unreadable.clone()));
+            assert!(read(raw).is_err(), "{unreadable}");
+        }
+    }
+
+    /// A rule names a program by its file name, and what is refused is not said
+    /// again: the reason goes further than the window.
+    #[test]
+    fn a_rule_waits_for_a_program_by_its_file_name() {
+        let raw = |name: &str| {
+            serde_json::json!({
+                "id": "a", "enabled": true, "devices": [{ "vid": 5426, "pid": 658 }],
+                "when": { "kind": "app", "name": name },
+                "show": { "effect": "shipped:Clock" }, "for": { "seconds": 10 }
+            })
+        };
+        let read = |raw: &serde_json::Value| parse(std::slice::from_ref(raw)).remove(0);
+        let rule = read(&raw("Code.exe")).expect("a valid rule");
+        let written = serde_json::to_value(&rule).unwrap();
+        assert_eq!(
+            written["when"],
+            serde_json::json!({ "kind": "app", "name": "Code.exe" })
+        );
+
+        let refused = "the application is not a program's file name, as Code.exe";
+        for name in ["", " zebra.exe", r"zebra\zebra.exe", "zebra?.exe"] {
+            assert_eq!(read(&raw(name)), Err(refused.into()), "{name}");
+        }
+        let mut game = raw("zebra.exe");
+        game["game"] = "cs2".into();
+        let why = read(&game).expect_err("refused");
+        assert!(
+            why.contains("game's rule") && !why.contains("zebra"),
+            "{why}"
+        );
+
+        let mut waiting = raw("zebra.exe");
+        waiting["layer"] = waiting["show"].take();
+        waiting["for"]["untilPressed"] = true.into();
+        let why = read(&waiting).expect_err("refused");
+        assert!(
+            why.contains("untilPressed") && !why.contains("zebra"),
+            "{why}"
+        );
+        waiting["for"]["untilPressed"] = false.into();
+        assert!(read(&waiting).is_ok());
     }
 
     /// A malformed rule comes back as an error beside the valid ones, rather
@@ -484,7 +895,7 @@ mod tests {
             .expect("on the hour");
         assert_eq!(found.since, ms(at(17, 10, 0, 0)));
         assert_eq!(found.until, ms(at(17, 10, 0, 10)));
-        assert_eq!(found.effect, "shipped:Clock");
+        assert!(matches!(found.what, What::Show(show) if show.effect == "shipped:Clock"));
 
         assert!(
             given.first(at(17, 10, 0, 10), &rules, KEYBOARD).is_none(),
@@ -576,6 +987,8 @@ mod tests {
                 tried: &given.tried,
                 idle: given.idle,
                 signals: &given.signals,
+                waits: &Waits::default(),
+                front: None,
             },
             KEYBOARD,
         );
@@ -602,6 +1015,7 @@ mod tests {
                 value,
                 since,
                 received,
+                receipt: 1,
                 expires: Some(received + 60_000),
             },
         );
@@ -762,6 +1176,187 @@ mod tests {
                 .rule,
             "Match"
         );
+    }
+
+    /// A rule under way while `door` is held, with `branch` as its `show`, its
+    /// `layer` or both.
+    fn with_branch(branch: serde_json::Value) -> Result<Rule, String> {
+        let mut raw = serde_json::json!({
+            "id": "game", "enabled": true, "devices": [{ "vid": 5426, "pid": 658 }],
+            "when": { "kind": "signal", "name": "door", "equals": "" }
+        });
+        for (key, value) in branch.as_object().unwrap() {
+            raw[key] = value.clone();
+        }
+        parse(&[raw]).remove(0)
+    }
+
+    /// What a layer says is read; what it leaves out is the whole device,
+    /// screened, fully opaque.
+    #[test]
+    fn a_layer_rule_reads_from_json() {
+        let rule = with_branch(serde_json::json!({ "layer": {
+            "effect": "shipped:Counter-Strike 2", "params": { "low": 25 },
+            "bindings": { "colour": "signal:status" },
+            "mask": { "group": "functionRow", "keys": ["29", "02"] },
+            "blend": "cover", "opacity": 40
+        } }))
+        .expect("a valid rule");
+        assert_eq!(rule.show, None);
+        let layer = rule.layer.as_ref().expect("a layer");
+        assert_eq!(layer.effect, "shipped:Counter-Strike 2");
+        assert_eq!(layer.params["low"], 25);
+        assert_eq!(layer.bindings["colour"], "signal:status");
+        assert_eq!(layer.blend, Some(Blend::Cover));
+        assert_eq!(layer.opacity, Some(40));
+        let mask = layer.mask();
+        assert_eq!(mask.group.as_deref(), Some("functionRow"));
+        assert_eq!(mask.keys, ["29", "02"]);
+        // Checked and drawn as a layer of the window is.
+        assert_eq!(
+            serde_json::to_value(crate::layers::LayerSpec::from(layer)).unwrap(),
+            serde_json::json!({
+                "effect": "shipped:Counter-Strike 2", "values": { "low": 25 },
+                "bindings": { "colour": "signal:status" },
+                "mask": { "group": "functionRow", "keys": ["29", "02"] },
+                "blend": "cover", "opacity": 40
+            })
+        );
+        // Written back as it was read, `show` left out rather than null.
+        let written = serde_json::to_value(&rule).unwrap();
+        assert!(written.get("show").is_none());
+        assert_eq!(written["layer"]["mask"]["keys"][0], "29");
+
+        for bare in [
+            serde_json::json!({ "layer": { "effect": "a" } }),
+            serde_json::json!({ "show": null, "layer": {
+                "effect": "a", "mask": null, "blend": null, "opacity": null
+            } }),
+        ] {
+            let layer = with_branch(bare).expect("valid").layer.expect("a layer");
+            assert!(layer.mask().is_whole());
+            assert_eq!((layer.blend, layer.opacity), (None, None));
+            let spec = crate::layers::LayerSpec::from(&layer);
+            let look = spec.look().checked().expect("a look");
+            assert_eq!((look.blend, look.opacity), (Blend::Screen, 100));
+            assert_eq!(
+                (spec.mask, spec.blend, spec.opacity),
+                (None, None, None),
+                "left to the layers' own defaults"
+            );
+        }
+    }
+
+    /// What would light nothing, or what nobody chose, is refused with why, and
+    /// the published schema refuses it too.
+    #[test]
+    fn a_layer_rule_that_cannot_draw_is_refused() {
+        let show = serde_json::json!({ "effect": "a" });
+        let layer = |field: &str, value: serde_json::Value| {
+            let mut layer = serde_json::json!({ "effect": "a" });
+            layer[field] = value;
+            serde_json::json!({ "layer": layer })
+        };
+        let mask = |mask: serde_json::Value| layer("mask", mask);
+        let refused = [
+            (
+                serde_json::json!({ "show": show, "layer": show }),
+                "not both",
+            ),
+            (serde_json::json!({}), "needs a"),
+            (
+                serde_json::json!({ "show": null, "layer": null }),
+                "needs a",
+            ),
+            (layer("effect", "hardware:off".into()), "firmware effect"),
+            (layer("effect", "".into()), "no effect"),
+            (layer("blend", "dodge".into()), "dodge"),
+            (layer("opacity", 101.into()), "0 to 100"),
+            (layer("opacity", (-1).into()), "-1"),
+            (layer("opacity", 50.5.into()), "50.5"),
+            (layer("params", serde_json::Value::Null), "null"),
+            (layer("bindings", serde_json::Value::Null), "null"),
+            (layer("follows", serde_json::Value::Null), "follows"),
+            (
+                layer("follows", serde_json::json!({ "source": "signal:lux" })),
+                "follows",
+            ),
+            (mask(serde_json::json!({})), "names a key group or keys"),
+            (
+                mask(serde_json::json!({ "keys": [] })),
+                "names a key group or keys",
+            ),
+            (mask(serde_json::json!({ "group": null })), "null"),
+            (
+                mask(serde_json::json!({ "group": null, "keys": ["01"] })),
+                "null",
+            ),
+            (
+                mask(serde_json::json!({ "group": "wasd", "saved": "m1" })),
+                "saved",
+            ),
+            (
+                mask(serde_json::json!({ "group": "wasd", "region": "lid" })),
+                "region",
+            ),
+            (
+                mask(serde_json::json!({ "group": "wasd", "lights": [1] })),
+                "lights",
+            ),
+            (
+                mask(serde_json::json!({ "group": "vowels" })),
+                "no key group is called",
+            ),
+            (
+                mask(serde_json::json!({ "keys": ["01", "escape"] })),
+                "\"escape\" is not a scancode",
+            ),
+        ];
+        for (branch, why) in refused {
+            let error = with_branch(branch.clone()).expect_err(&branch.to_string());
+            assert!(error.contains(why), "{branch}: {error}");
+        }
+        assert!(
+            with_branch(serde_json::json!({ "show": null, "layer": { "effect": "a" } })).is_ok()
+        );
+        assert!(
+            with_branch(serde_json::json!({ "layer": null, "show": { "effect": "a" } })).is_ok()
+        );
+
+        // The schema an assistant writes a rule from says the same, but for the
+        // names it cannot know: groups, keys and an empty effect.
+        let schema = serde_json::to_value(schemars::schema_for!(Rule)).unwrap();
+        let schema = jsonschema::validator_for(&schema).expect("a schema");
+        let written = |branch: serde_json::Value| {
+            let mut raw = serde_json::json!({
+                "id": "game", "enabled": true, "devices": [{ "vid": 5426, "pid": 658 }],
+                "when": { "kind": "signal", "name": "door", "equals": "" }
+            });
+            for (key, value) in branch.as_object().unwrap() {
+                raw[key] = value.clone();
+            }
+            schema.is_valid(&raw)
+        };
+        for allowed in [
+            serde_json::json!({ "show": { "effect": "hardware:off" } }),
+            serde_json::json!({ "show": null, "layer": { "effect": "a" } }),
+            serde_json::json!({ "layer": { "effect": "a", "opacity": 40, "blend": "cover",
+                "mask": { "group": "functionRow", "keys": ["29"] } } }),
+        ] {
+            assert!(written(allowed.clone()), "{allowed}");
+        }
+        for refused in [
+            serde_json::json!({ "show": show, "layer": show }),
+            serde_json::json!({}),
+            layer("effect", "hardware:off".into()),
+            layer("opacity", 101.into()),
+            layer("follows", serde_json::Value::Null),
+            mask(serde_json::json!({})),
+            mask(serde_json::json!({ "keys": [] })),
+            mask(serde_json::json!({ "group": null, "keys": ["01"] })),
+        ] {
+            assert!(!written(refused.clone()), "{refused}");
+        }
     }
 
     /// An idle rule as the tab writes it, read from the file.

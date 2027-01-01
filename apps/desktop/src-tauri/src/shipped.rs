@@ -34,7 +34,7 @@ pub struct Shipped {
 ///
 /// Named in English: a name is a file name and is not translated, and English
 /// is the reference language of the interface.
-pub static ALL: [Shipped; 26] = [
+pub static ALL: [Shipped; 27] = [
     Shipped {
         name: "Radial wave",
         former_id: Some("onde-radiale"),
@@ -165,6 +165,11 @@ pub static ALL: [Shipped; 26] = [
         former_id: None,
         source: include_str!("../../../../packages/effects/Aurora.ts"),
     },
+    Shipped {
+        name: "Gauge",
+        former_id: None,
+        source: include_str!("../../../../packages/effects/Gauge.ts"),
+    },
 ];
 
 /// The source of the shipped effect with this name: a readable handle for tests.
@@ -213,7 +218,7 @@ mod tests {
             );
             // Shipped effects describe themselves in every language the
             // interface speaks, English first.
-            for language in ["en", "fr"] {
+            for language in crate::language::Language::ALL.map(|l| l.code()) {
                 assert!(
                     declared["description"][language]
                         .as_str()
@@ -222,6 +227,12 @@ mod tests {
                     s.name
                 );
                 for (id, spec) in declared["params"].as_object().unwrap() {
+                    assert!(
+                        spec["kind"] != "choice"
+                            || spec["options"].as_array().is_some_and(|o| !o.is_empty()),
+                        "\"{}\": \"{id}\" has nothing to choose",
+                        s.name
+                    );
                     assert!(
                         spec["label"][language]
                             .as_str()

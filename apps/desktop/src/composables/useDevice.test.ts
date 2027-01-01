@@ -132,6 +132,35 @@ describe('refresh', () => {
     expect(d.error.value).toBeNull()
     expect(d.devices.value[0].state).toBe('adopted')
   })
+
+  it('keeps saying why a device could not be controlled, once the list is read again', async () => {
+    const d = await fresh([device(1, { present: true })])
+    api.adoptDevice.mockRejectedValueOnce('settings.json not written')
+
+    await d.adopt(device(1))
+
+    expect(d.error.value).toBe('settings.json not written')
+  })
+
+  it('says it whatever another device is', async () => {
+    const other = device(2, { open: true, present: true, state: 'adopted' })
+    const d = await fresh([device(1, { present: true }), other])
+    api.adoptDevice.mockRejectedValueOnce('settings.json not written')
+
+    await d.adopt(device(1))
+
+    expect(d.error.value).toBe('settings.json not written')
+  })
+
+  it('says nothing for the whole window once the device is controlled, open or not', async () => {
+    const d = await fresh([device(1, { present: true })])
+    api.adoptDevice.mockRejectedValueOnce('access denied')
+    api.listDevices.mockResolvedValue([device(1, { present: true, state: 'adopted' })])
+
+    await d.adopt(device(1))
+
+    expect(d.error.value).toBeNull()
+  })
 })
 
 describe('target', () => {

@@ -7,7 +7,8 @@
  * choosing a preset closes it.
  *
  * A signal rule's duration may also be "while it holds" (#108): the chip then
- * reads that alone, and a number of seconds makes the rule a flash again.
+ * reads that alone, and a number of seconds makes the rule a flash again. So does
+ * "until one of its keys is pressed", for a rule that draws over the lighting.
  */
 import { ref, useId } from 'vue'
 
@@ -24,11 +25,15 @@ const props = withDefaults(
     holdable?: boolean
     /** "While it holds" is chosen: `seconds` is kept, and only Try uses it. */
     holding?: boolean
+    /** Offers "until one of its keys is pressed". */
+    pressable?: boolean
+    /** It is chosen: `seconds` is kept, for Try. */
+    pressing?: boolean
   }>(),
-  { holdable: false, holding: false },
+  { holdable: false, holding: false, pressable: false, pressing: false },
 )
 
-const emit = defineEmits<{ change: [seconds: number]; hold: [] }>()
+const emit = defineEmits<{ change: [seconds: number]; hold: []; press: [] }>()
 
 const uid = useId()
 const box = ref<HTMLDetailsElement | null>(null)
@@ -41,12 +46,17 @@ function text(seconds: number): string {
 function choose(seconds: number): void {
   if (!Number.isInteger(seconds) || seconds < 1) return
   if (box.value) box.value.open = false
-  if (seconds !== props.seconds || props.holding) emit('change', seconds)
+  if (seconds !== props.seconds || props.holding || props.pressing) emit('change', seconds)
 }
 
 function hold(): void {
   if (box.value) box.value.open = false
   if (!props.holding) emit('hold')
+}
+
+function press(): void {
+  if (box.value) box.value.open = false
+  if (!props.pressing) emit('press')
 }
 
 function typed(event: Event): void {
@@ -57,6 +67,7 @@ function typed(event: Event): void {
 <template>
   <details ref="box" class="chip">
     <summary v-if="holding">{{ t('automations.whileHolds') }}</summary>
+    <summary v-else-if="pressing">{{ t('automations.untilPressed') }}</summary>
     <summary v-else :aria-label="`${label} ${text(seconds)}`">{{ text(seconds) }}</summary>
     <div class="picker">
       <div class="presets">
@@ -70,11 +81,20 @@ function typed(event: Event): void {
           {{ t('automations.whileHolds') }}
         </button>
         <button
+          v-if="pressable || pressing"
+          type="button"
+          class="preset"
+          :aria-pressed="pressing"
+          @click="press"
+        >
+          {{ t('automations.untilPressed') }}
+        </button>
+        <button
           v-for="p in presets"
           :key="p"
           type="button"
           class="preset"
-          :aria-pressed="!holding && p === seconds"
+          :aria-pressed="!holding && !pressing && p === seconds"
           @click="choose(p)"
         >
           {{ text(p) }}
@@ -138,6 +158,7 @@ summary:focus-visible {
 
 .presets {
   display: flex;
+  flex-wrap: wrap;
   gap: 4px;
 }
 

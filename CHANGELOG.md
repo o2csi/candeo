@@ -1,5 +1,276 @@
 # Changelog
 
+## [0.26.0](https://github.com/o2csi/candeo/compare/v0.25.0...v0.26.0) (2026-12-25)
+
+
+### Features
+
+* **desktop:** a welcome at first launch ([bc311f1](https://github.com/o2csi/candeo/commit/bc311f1d850cd3ddc2d5ad49cb612f64fd0c836e))
+* **desktop:** add a tour of the tabs ([7e04761](https://github.com/o2csi/candeo/commit/7e047619647d51d9743ac48a72d7f95af98b38c8))
+* **desktop:** go back to the devices from the first effect ([5f709d6](https://github.com/o2csi/candeo/commit/5f709d638cb9c6e92bcad447e290bca7e0943143))
+* **desktop:** guide the first launch in four steps ([a22e88e](https://github.com/o2csi/candeo/commit/a22e88ed3f6a8901803e57afb5caadfd56421794))
+* **effects:** texts in Spanish, German, Portuguese, Chinese and Japanese ([ee80cf1](https://github.com/o2csi/candeo/commit/ee80cf1d9d0ad9ef809cbc2ee088dcfe76f0595f))
+* **i18n:** the interface in five more languages ([53b73c0](https://github.com/o2csi/candeo/commit/53b73c0f86dec61c84acf843e30b004accb1742b))
+* **i18n:** the welcome in the five new languages ([f6fb1ce](https://github.com/o2csi/candeo/commit/f6fb1ce162a49d119e4ee549be7d6f771443a414))
+* **store:** the Store page in the seven languages ([01e7467](https://github.com/o2csi/candeo/commit/01e7467bee47adc976b954f6b975775188325093))
+
+
+### Bug Fixes
+
+* a numbered region is a region for Chinese too ([07e557a](https://github.com/o2csi/candeo/commit/07e557a88d4541cb30563348d592145e36cfa1ab))
+* an update cut short is taken up at the next start ([e71e877](https://github.com/o2csi/candeo/commit/e71e877d3b25d8e405c76a16c3bab433abec27c3))
+* clearer words for your own effects in Japanese ([b476f74](https://github.com/o2csi/candeo/commit/b476f74975b49fca5a0dc1e780fa3825aa71f42c))
+* **desktop:** a drawn keyboard is no longer a tab stop per key ([574f1a4](https://github.com/o2csi/candeo/commit/574f1a4acf3e9e828a067e9847f3424a64205a07))
+* **desktop:** bring a stop back when its screen grows above it ([4a89b46](https://github.com/o2csi/candeo/commit/4a89b46b654543469e474f85c3ab91b2144693ef))
+* **desktop:** keep the light of a stop inside what holds it ([aa63379](https://github.com/o2csi/candeo/commit/aa633790cb7a5e6d52a0196e18f9614614b35d77))
+* **desktop:** keep what was chosen in the guide ([0caa03d](https://github.com/o2csi/candeo/commit/0caa03dbf060c0d0e9d84b56031281f45a86d684))
+* **desktop:** light only what the window shows of a stop ([e4946cb](https://github.com/o2csi/candeo/commit/e4946cbead640188f0c63d5e4c50b6e7c2bd4ddb))
+* **desktop:** stop listening when a tab is left while it opens ([9f16c3a](https://github.com/o2csi/candeo/commit/9f16c3ab973cf3ae20206a6d4033ba0ec2fb7a24))
+* **desktop:** the guide acts on the device it shows ([60ee377](https://github.com/o2csi/candeo/commit/60ee3774b8844e1de8b4e73335fb44f2c47e95d3))
+* only two letters or three digits are a region ([5668d9e](https://github.com/o2csi/candeo/commit/5668d9e3064c6d52d311814b559d99c9ca5d7fde))
+* **store:** a refused capture leaves the app's language alone ([c70e332](https://github.com/o2csi/candeo/commit/c70e3326027624642e1ef2b7950dfacd5fa1c34c))
+* **store:** a refused capture touches nothing in the app ([8b9f9c3](https://github.com/o2csi/candeo/commit/8b9f9c3d228c60f50ac4a3a894da1c0b951442f9))
+* **store:** sending a listing again keeps its What's new ([93c1dcc](https://github.com/o2csi/candeo/commit/93c1dcc411ff364eb7993c3c32e94b6efeded120))
+* the region decides for Chinese, whatever comes before it ([c5c8b88](https://github.com/o2csi/candeo/commit/c5c8b88e564968e40f914811358b6d4b97c4b75c))
+* the welcome keeps showing the effect still lit ([76221ef](https://github.com/o2csi/candeo/commit/76221ef6cedfedc856780e5280eb6159f7853c7a))
+* the welcome says why no light comes ([13f5e8e](https://github.com/o2csi/candeo/commit/13f5e8ed44d320ee6963d04f87a6c53587e0fe54))
+* the welcome shows the right device, or gives way ([4782061](https://github.com/o2csi/candeo/commit/4782061776ecbbb8d0c15be0c10092c1728efb9c))
+
+
+### Refactoring
+
+* **i18n:** one test less for traditional Chinese ([5ba0cea](https://github.com/o2csi/candeo/commit/5ba0ceae0df8fe75866ff9236257f801e6490abb))
+
+
+### Documentation
+
+* present the guide and the tour in the listings, README and site ([c16d558](https://github.com/o2csi/candeo/commit/c16d55848ebd3d722e62de37cc256be825247055))
+* say when an interrupted update is taken up ([825d9f7](https://github.com/o2csi/candeo/commit/825d9f7519f0d56847986306ca810de9ac6516f6))
+* **store:** the interrupted update's line in the seven languages ([3fc9a9d](https://github.com/o2csi/candeo/commit/3fc9a9db1f8398e286e723fe7c1f87b7c6cdd977))
+
+## [0.25.0](https://github.com/o2csi/candeo/compare/v0.24.0...v0.25.0) (2026-12-25)
+
+
+### Features
+
+* **activity:** the recent changes have a tab of their own ([996c5ea](https://github.com/o2csi/candeo/commit/996c5ea88654c524ec2b99c23c9adcd8b700db78))
+* **automations:** list the recent changes and their cause ([52b3c7a](https://github.com/o2csi/candeo/commit/52b3c7a91e969f626a44bcf7f01e8ea5fb22219c))
+* **mcp:** assistants change lighting and effects once you agree ([2a44114](https://github.com/o2csi/candeo/commit/2a441140d20e42f1dcb0a73d86e875130627f34a))
+
+
+### Bug Fixes
+
+* **app:** a character and its number never read the same ([e154ccc](https://github.com/o2csi/candeo/commit/e154cccc1c3e9cf907dbae9018c9be66749a2dad))
+* **app:** count the second again when the window gets focus ([a764195](https://github.com/o2csi/candeo/commit/a764195e72231af1f96df9d31558f069f0564f95))
+* **app:** every tab fits in the narrowest window ([e287876](https://github.com/o2csi/candeo/commit/e2878768814338086632fbd97e9d9339f2748d6e))
+* **app:** two texts of a preset never look alike ([bf1592c](https://github.com/o2csi/candeo/commit/bf1592c90d74bcb0d596db6e61995e14c4091261))
+* **automations:** a renamed layer loads again ([3ee5cfa](https://github.com/o2csi/candeo/commit/3ee5cfac9fa8dfa41d9f221e3407bb693a846fd2))
+* **automations:** a rule nobody named follows its effect's new name ([1e0dc01](https://github.com/o2csi/candeo/commit/1e0dc01fba60158bf68b22b093fda97a1a7284e6))
+* **automations:** the end of a rule says it ended, not who did it ([d059baf](https://github.com/o2csi/candeo/commit/d059bafdaad0a5348a6844a7baa4369452758052))
+* **automations:** the recent changes name who really did it ([cd11d3c](https://github.com/o2csi/candeo/commit/cd11d3c122802544529ef8737796c9c4683aa81b))
+* **devices:** opening a device keeps choices made meanwhile ([7f6db91](https://github.com/o2csi/candeo/commit/7f6db9192db81fce28119c98ea6f3df3c181c0bb))
+* **editor:** a draft asks before it replaces a newer file ([d96afe1](https://github.com/o2csi/candeo/commit/d96afe102405d16d236c3f5128752d17ec622af6))
+* **editor:** a full storage pairs no draft with another version ([6784b3f](https://github.com/o2csi/candeo/commit/6784b3f02ef40ad5065fd73246a66928b0f7767b))
+* **editor:** ask when a draft's version is unknown ([4698775](https://github.com/o2csi/candeo/commit/46987750470ed7a808c2c97a175237d31386d0f5))
+* **editor:** no preview is promised for a deleted effect ([c8dcf9e](https://github.com/o2csi/candeo/commit/c8dcf9eadc1f8db557969497914b2a5f01e0b07b))
+* **library:** renaming an effect reaches the rules that show it ([69a69ad](https://github.com/o2csi/candeo/commit/69a69ad37d460e2b45b89874b45ac93bbb45efa9))
+* **mcp:** a call cancelled while drawn shows nothing ([0d4880f](https://github.com/o2csi/candeo/commit/0d4880f9fe11aeb80989aa1e5644ca0564473228))
+* **mcp:** a call cancelled while its request is taken acts on nothing ([5b875d9](https://github.com/o2csi/candeo/commit/5b875d92eefa83829ba86713a9141ade28775984))
+* **mcp:** what stopped is said as it is ([2a5d9db](https://github.com/o2csi/candeo/commit/2a5d9db8eaf6583cadd2a7d9276c462ec664089c))
+
+
+### Documentation
+
+* **automations:** the recent changes stay in memory ([509c3b5](https://github.com/o2csi/candeo/commit/509c3b5666b5e5952ebc7aad93820a80928b3f7d))
+* **mcp:** changes an assistant asks for, and who agrees ([4eb3c5d](https://github.com/o2csi/candeo/commit/4eb3c5d679c4e62284518a8df85c52b3117ee845))
+* **mcp:** say when nothing is asked ([008e53b](https://github.com/o2csi/candeo/commit/008e53b64ef32c8d68ee8447804583647bf1a95e))
+* **mcp:** tools say exactly when nobody is asked ([1b85abe](https://github.com/o2csi/candeo/commit/1b85abe8dbdcfef60f572fa5a7750e2d41b6c75e))
+* **store:** retake the screenshots for 0.25.0 ([a118743](https://github.com/o2csi/candeo/commit/a11874345673c4b591d24e5e08b8605e78cb19ce))
+* **store:** the listings name Activity and assistants' changes ([fb0841b](https://github.com/o2csi/candeo/commit/fb0841b524dff59f3a1c6494c01e0be6cf141321))
+
+
+### CI/CD
+
+* **winget:** submit with wingetcreate 1.28.1 ([100fb5d](https://github.com/o2csi/candeo/commit/100fb5d5eb35426ecdb18077967c40162298e394))
+
+## [0.24.0](https://github.com/o2csi/candeo/compare/v0.23.1...v0.24.0) (2026-12-24)
+
+
+### Features
+
+* **effects:** add Gauge, a value as a bar across the keys ([c57663c](https://github.com/o2csi/candeo/commit/c57663c993c34158ff6309088898b4e7e6206b01))
+* **mcp:** let an assistant check, preview and save effects ([04f9aa1](https://github.com/o2csi/candeo/commit/04f9aa13c6bbcb947df7a6c85bfef1c959a79066))
+
+
+### Bug Fixes
+
+* **mcp:** an effect added never lights up on its own ([5146237](https://github.com/o2csi/candeo/commit/5146237555bb1b1eb8770bc3ccf3aa7946871033))
+* **mcp:** assistants connect when Candeo runs as administrator ([726b12f](https://github.com/o2csi/candeo/commit/726b12f5a42d6a05d4b45f689493edecb5de9c6c))
+* **mcp:** effects for zones are previewed and saved on any PC ([7513e4d](https://github.com/o2csi/candeo/commit/7513e4d5c4523b783695ec16987eeaba61047513))
+* **mcp:** the device a preview names is taken by every tool ([2837453](https://github.com/o2csi/candeo/commit/283745353a24a5b0c4d91576952cf0265b3200b8))
+
+
+### Documentation
+
+* **effects:** say how Gauge follows a sound and hides under cover ([c021582](https://github.com/o2csi/candeo/commit/c021582bb7e18615d6ed791c48e17f45f4eeede8))
+* present the effects written with an assistant ([ea68ba4](https://github.com/o2csi/candeo/commit/ea68ba4ae5dc50164bcd04cac91a7d4f7d925d01))
+
+## [0.23.1](https://github.com/o2csi/candeo/compare/v0.23.0...v0.23.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* **automations:** say a changed rule's name and end ([2e3f841](https://github.com/o2csi/candeo/commit/2e3f841fa68cceaf3a707822c52c388201af77d1))
+* **automations:** say the new end of a rule made shorter ([b3eafe0](https://github.com/o2csi/candeo/commit/b3eafe0ba75e3ff2dd55f34ab1a7f2d4fcb06f35))
+* **automations:** show a rule as it is now when it changes ([cdc0272](https://github.com/o2csi/candeo/commit/cdc0272d4b28a765d4af7987f63e52171590e6de))
+* bound a definition's pace to a second ([b89e60e](https://github.com/o2csi/candeo/commit/b89e60efdd2ee9b35f95ea3360aa83224724b894))
+* Off sends its black frame whatever was sent before ([523854d](https://github.com/o2csi/candeo/commit/523854db94f482cde4aae723793b727a76d123d3))
+* Off waits for a paced device to take its black frame ([d010042](https://github.com/o2csi/candeo/commit/d0100421d3688ea1d625b98dd3c8b113e63315ef))
+* send a still frame again to a device that lost it ([f1c5ba8](https://github.com/o2csi/candeo/commit/f1c5ba8e9cbf95692eac6cc9d31b01263d6cf12c))
+
+
+### Documentation
+
+* say what Off waits for ([3837a2e](https://github.com/o2csi/candeo/commit/3837a2e034f435adac0d7b111eaf865cfb19c991))
+* say when a changed rule keeps its effect ([c7defef](https://github.com/o2csi/candeo/commit/c7defefa5aed5709baeaa8df1f4ad4d3fb6d8dee))
+
+
+### CI/CD
+
+* bump every workspace crate in Cargo.lock ([1f4f5f9](https://github.com/o2csi/candeo/commit/1f4f5f9f77c19b3e262d74fa7241834480e39f07))
+* check the version of every workspace crate ([ecf8baa](https://github.com/o2csi/candeo/commit/ecf8baac206d2fc753f19b30961a411188b5a5db))
+
+## [0.23.0](https://github.com/o2csi/candeo/compare/v0.22.1...v0.23.0) (2026-12-24)
+
+
+### Features
+
+* **assistants:** offer Codex and GitHub Copilot CLI ([1b00f14](https://github.com/o2csi/candeo/commit/1b00f14812b239352f4929d5316935f3019bbc14))
+* **automations:** choose where a rule draws, on drawings ([02facb3](https://github.com/o2csi/candeo/commit/02facb333b1b52d75a67bf4b799796c239f5115f))
+* **automations:** draw a rule's layer over a device ([3acffb3](https://github.com/o2csi/candeo/commit/3acffb313145db6e5a58a7ae44c7449f1a8ed156))
+* **automations:** pick several devices for a rule ([5467828](https://github.com/o2csi/candeo/commit/54678289a9cdf29c9c4250aa19e6088ac6c0ac1b))
+* compile effects in Rust instead of the window ([44f09d7](https://github.com/o2csi/candeo/commit/44f09d785fd76e5777e47693da7b7d1fa396e9cb))
+* **compiler:** compile effect TypeScript with Oxc ([91b9696](https://github.com/o2csi/candeo/commit/91b969618f895d74da195a3ea2ae7118ae20fdf3))
+* compose layers over a target's base in the engine ([546648b](https://github.com/o2csi/candeo/commit/546648be1fad2675f460fe4e966b282680e34693))
+* **effects:** list what rules add above the layers ([4471a23](https://github.com/o2csi/candeo/commit/4471a232f42460a36fbd966cecbdccba48a20eab))
+* **games:** set a game's lighting on its card alone ([9fca759](https://github.com/o2csi/candeo/commit/9fca7593d5a6fe3917cc3abdca21f48da146a91a))
+* **games:** try a game's lighting from its card ([d72e015](https://github.com/o2csi/candeo/commit/d72e0156d09b1acc6a4a8b4130044014ae3ae894))
+* keep presets in settings.json, with commands to change them ([f9074f9](https://github.com/o2csi/candeo/commit/f9074f91fcda80fe61e5312b69e62a2b2162afea))
+* **layers:** add the detail card and its mask and blend section ([97dcaa3](https://github.com/o2csi/candeo/commit/97dcaa310310753d73453042162e4e35b4d4f7dc))
+* **layers:** add the layer words to both catalogs ([8a5e723](https://github.com/o2csi/candeo/commit/8a5e723cb35a5f9c8d510aff92fe0cddd57e184b))
+* **layers:** add the save dialog and Your layers ([4c60ea8](https://github.com/o2csi/candeo/commit/4c60ea8aaadefe9b73aaeef8762aa235a26bfdf4))
+* **layers:** add the stack, its rows and the actions menu ([f73aaee](https://github.com/o2csi/candeo/commit/f73aaee2d009aae60b259c51460c00b3151a2c04))
+* **layers:** change one part of a layer and keep the rest ([b1dc168](https://github.com/o2csi/candeo/commit/b1dc168e953c96379808210924171c9f168e6db7))
+* **layers:** choose a mask on drawings of the device ([8a6254b](https://github.com/o2csi/candeo/commit/8a6254b89e2f576c9aec218e797beaed4c48b575))
+* **layers:** choose keys on the simulator ([987f346](https://github.com/o2csi/candeo/commit/987f346e0e8e1860b3f943a292b34fd0cbe27be4))
+* **layers:** decide rows, card and stack preview in a pure module ([5cba83e](https://github.com/o2csi/candeo/commit/5cba83e5d08ce4f39375735eb9a761d64422d657))
+* **layers:** keep stacks and saved lists with the settings ([bc7f259](https://github.com/o2csi/candeo/commit/bc7f259921194be99a06166f0d4efe600ed36ea5))
+* **layers:** let the follow switch name an opacity ([27a7311](https://github.com/o2csi/candeo/commit/27a73114d76bdabef7db91082dba744b8f675d7c))
+* **layers:** let updateMask anchor new lights to a model ([79a2a52](https://github.com/o2csi/candeo/commit/79a2a522dee5aba3207a9fe02eaf6c2fe1d97b35))
+* **layers:** move the base up to swap with the layer above ([cf387c7](https://github.com/o2csi/candeo/commit/cf387c78260d19a5be00f4d79b20a2c2baf6b7d2))
+* **layers:** preview a stack in the simulator feed ([861a03e](https://github.com/o2csi/candeo/commit/861a03e5dfdc445988408996a2af2cd61d2b165d))
+* **layers:** run and keep layers, saved layers and saved masks ([7c4e5b7](https://github.com/o2csi/candeo/commit/7c4e5b737ed6f2462edbddaa859103ab3cacb5a8))
+* **layers:** send the device model with an updated mask ([19429ba](https://github.com/o2csi/candeo/commit/19429bac179d31a1d1fe65da29be1ba8c49061ad))
+* **layers:** show the stack and the layer card in Effects ([0650394](https://github.com/o2csi/candeo/commit/06503947e54ef936a66a211b118f9ecdcbf5c52c))
+* **layers:** swap a layer's effect with the base ([ec3705a](https://github.com/o2csi/candeo/commit/ec3705abdc2c434910fe7500cd8880defc425387))
+* **layers:** type the layer commands and records ([2c3d1e7](https://github.com/o2csi/candeo/commit/2c3d1e7ab914e5cb3244f76090fd421ef0aa58ff))
+* **mcp:** serve read-only tools over a pipe only the user opens ([eb791f5](https://github.com/o2csi/candeo/commit/eb791f54eb80f9caf79bdf092353993b720c5683))
+* name key groups by scancode ([a77e00a](https://github.com/o2csi/candeo/commit/a77e00ac646f9006aaa3dbd17878822601baaffc))
+* narrow a layout to a mask's lights, once per mask ([2dc87e6](https://github.com/o2csi/candeo/commit/2dc87e65ede2879f5e554b74dbea33abcc0f5013))
+* **openrgb:** add an SDK client and launcher behind a feature ([2ea1489](https://github.com/o2csi/candeo/commit/2ea1489a3a4dfdb3186037c794bb78bb799677cd))
+* **poc:** transpile effects with Oxc and compare them in the engine ([64f6e92](https://github.com/o2csi/candeo/commit/64f6e92cfb3689a4c1011f5ff79ece76b985876c))
+* save and pick presets above an effect's settings ([d69d2f3](https://github.com/o2csi/candeo/commit/d69d2f35cd13a8fc4f43fb547cc964581da086de))
+* **settings:** let assistants connect from Settings › Assistants ([49f5b52](https://github.com/o2csi/candeo/commit/49f5b52520dd4b4d5a704bed189b34b30414c5f4))
+* **site:** self-host fonts, add sharing tags and a fuller landing page ([ca83199](https://github.com/o2csi/candeo/commit/ca8319915e48ec233fee659265f7701845c809e7))
+* **tray:** count the layers over a device's effect ([854f907](https://github.com/o2csi/candeo/commit/854f9079100348ac9973f8f2dcd5ba90d9a85aee))
+* **window:** show the version in the title ([80168aa](https://github.com/o2csi/candeo/commit/80168aa86afd18ef1c326296fb5180f80a611260))
+
+
+### Bug Fixes
+
+* **automations:** keep a device the rule can use ([f4baf82](https://github.com/o2csi/candeo/commit/f4baf822ee0b62fa987b1caba4cf1ee91cd9b0c8))
+* **automations:** keep a resumed run away under an interruption ([65d0a90](https://github.com/o2csi/candeo/commit/65d0a905c4b89b4f1ba55023150955640cc54ba6))
+* **automations:** leave nothing of an overlay that ended ([983985e](https://github.com/o2csi/candeo/commit/983985e65e80967b7ebc86e88a37c2bb98a03b96))
+* **automations:** leave out a device without numbers in the picker alone ([61de879](https://github.com/o2csi/candeo/commit/61de87974d7871fd43e024b378b21ee4d4f59a0a))
+* **automations:** list only the overlays handed over ([83ffae0](https://github.com/o2csi/candeo/commit/83ffae0bf6fd033e05120725310ec9f16f312173))
+* **automations:** offer the devices a rule's effect suits ([724bc4b](https://github.com/o2csi/candeo/commit/724bc4b9c69bdd218b25772224fb78b460f96063))
+* **automations:** open a rule written without settings ([5d6d727](https://github.com/o2csi/candeo/commit/5d6d727baedec334765370650091b43569624d29))
+* **automations:** start an overlay again with another run ([5320013](https://github.com/o2csi/candeo/commit/53200130756b2e9d6484cb1e0174e6d8239ea586))
+* **automations:** wait for a layer's effect to be compiled ([751beba](https://github.com/o2csi/candeo/commit/751bebafec0be291f2942a9351ca9e1785fc3d28))
+* compile a changed built-in effect once ([e6822be](https://github.com/o2csi/candeo/commit/e6822be6c306aeb6b690a8be599d5471321b582a))
+* compile updated built-in effects at startup ([4d214a7](https://github.com/o2csi/candeo/commit/4d214a7c44038696d9a9d8eb34d689e3481234e0))
+* **deps:** update cookie and url for security advisories ([51a4590](https://github.com/o2csi/candeo/commit/51a45904b8fd59655acced75036cd69656a249f9))
+* **deps:** update serde_json for three security advisories ([c52861f](https://github.com/o2csi/candeo/commit/c52861f51b5eb0b95aac0aa21bff780c1da611e2))
+* **effects:** keep a device's effect when coming from zones ([fdbbad3](https://github.com/o2csi/candeo/commit/fdbbad3ca8527bd6c1ba8fc01cb2d3fcd33f06a6))
+* **effects:** open a game's rule where it is set ([37c593b](https://github.com/o2csi/candeo/commit/37c593b2f8186639f0d2a716a3f030e0587797f6))
+* **effects:** place the games' bars by where the keys sit ([01aca82](https://github.com/o2csi/candeo/commit/01aca82c95def3b0c2dfbc96ece7683aee96f2d8))
+* **effects:** retire the changed game effects' fixtures ([ee907d0](https://github.com/o2csi/candeo/commit/ee907d0f630f2505685df4e55790d2d95150105d))
+* **engine:** leave no overlay lit when a loop is replaced or ended ([c1f320d](https://github.com/o2csi/candeo/commit/c1f320da107d649431e75d3b5325fa6f1950ea5a))
+* **engine:** settle a frame as the device takes it ([7812052](https://github.com/o2csi/candeo/commit/7812052fcb2d7454a5d475c7670ad3ab335ac7d9))
+* **engine:** start together overlays that come together ([2e26e67](https://github.com/o2csi/candeo/commit/2e26e6768774a3a2bde318506f3b0ae0803cd788))
+* **games:** keep a game's effect out of the layers ([d80de07](https://github.com/o2csi/candeo/commit/d80de07c3d218d3d362775cffda30c585e02c033))
+* **games:** keep what nobody touched, and Resume at hand ([e27fd12](https://github.com/o2csi/candeo/commit/e27fd12a57b106226619e6c72dbc95daa4b0331f))
+* keep a device's lighting when a rule's effect fails ([9276672](https://github.com/o2csi/candeo/commit/9276672c118986cc50533c66402d8f626b958b84))
+* keep a unit's serial fingerprint, not its serial, in the settings ([eace4ed](https://github.com/o2csi/candeo/commit/eace4ed8f6c238a02125b3d131d9c38a69cf113b))
+* **layers:** hide reorder controls on a lone row ([6206e72](https://github.com/o2csi/candeo/commit/6206e722b1f5a611685a00b1e615232d96720b55))
+* **layers:** keep a game's layer in its place ([a0facc5](https://github.com/o2csi/candeo/commit/a0facc5a00ae2210d270268485dca26444c5a22d))
+* **layers:** keep row lines whole and the key focus visible ([5f403f9](https://github.com/o2csi/candeo/commit/5f403f9cc819659c10b0fa39323520578dbfa91f))
+* **layers:** let Escape end a key selection from its bar ([697e00e](https://github.com/o2csi/candeo/commit/697e00e16d50b1a3cd7f45a27cf03b0a1e043b4b))
+* **layers:** tell the window and the tray only what they show ([08298bb](https://github.com/o2csi/candeo/commit/08298bbf6b7e21a53661f70de9b7c07e1e4542cc))
+* load a rule's effect once, before the device stops ([edb9ff9](https://github.com/o2csi/candeo/commit/edb9ff91fd1df9ef56c1da72f7224e8d73343208))
+* **mcp:** let the busy pipe state go unused on Unix ([7614ed3](https://github.com/o2csi/candeo/commit/7614ed31855d60bc9272919b53445d93fb3126b4))
+* **preview:** draw dark lights as bright as they look ([5726483](https://github.com/o2csi/candeo/commit/5726483016427950d10524666c51aaaec2507c0b))
+* Resume ends a rule's run as the rule is now ([dfba937](https://github.com/o2csi/candeo/commit/dfba937d561715dc30c07f90291d864136712d68))
+* Resume on a try just over leaves the rule's next run ([2db2d1e](https://github.com/o2csi/candeo/commit/2db2d1eb524d963a0b9cb9eac5751133d39980d3))
+* say when Controlled folder access refuses a write ([5c6ae59](https://github.com/o2csi/candeo/commit/5c6ae5919530a0b81e1238a2ff036624a351e002))
+* **window:** let rows be dragged on Windows ([3964963](https://github.com/o2csi/candeo/commit/3964963bcef98af4fbdb1ae2fd8bb292f5f6dfbc))
+
+
+### Refactoring
+
+* extract the rules' reorder controls ([1325cd9](https://github.com/o2csi/candeo/commit/1325cd969152e46884540677081526767d519eef))
+
+
+### Documentation
+
+* compare Candeo with six RGB controllers, with sources ([93217a9](https://github.com/o2csi/candeo/commit/93217a998f2d77c5ee1f5f6735ce7c283c32b0cb))
+* decide remote MCP over Streamable HTTP ([44092d5](https://github.com/o2csi/candeo/commit/44092d59c3d72c6ed840a4572ae251982d64e536))
+* decide the layer card and saved layers and masks ([1a8cb6c](https://github.com/o2csi/candeo/commit/1a8cb6c7e638918625606b9114cdfdc83670c13d))
+* decide the MCP server's transport, consent and tools ([9161441](https://github.com/o2csi/candeo/commit/916144151af13fb01f26cfcc12ac67fae0b520d9))
+* decide the OpenRGB output, started as Hypercolor does ([7e2b3f7](https://github.com/o2csi/candeo/commit/7e2b3f77e43b1bee2fe885e55858c6c053f9de4a))
+* describe effects compiled in Rust with Oxc ([4b27bdd](https://github.com/o2csi/candeo/commit/4b27bdd2a23e6e4d41d1434ca3206459926ed022))
+* describe how Candeo meets Controlled folder access ([d8cee0b](https://github.com/o2csi/candeo/commit/d8cee0b4f665d37beb9aa9450589f3e4f7c49d7e))
+* describe rules that draw a layer ([70bade6](https://github.com/o2csi/candeo/commit/70bade6e4cda2dd8e6d813d1103976ee6b4fa171))
+* describe the OpenRGB output as decided ([c44adf1](https://github.com/o2csi/candeo/commit/c44adf18d92d30a06140baf045a91ad0ffc51e1e))
+* design presets, named settings for one effect ([a6fac2c](https://github.com/o2csi/candeo/commit/a6fac2c1dfe126d7f2ded7c6f6ec4cad1fcf57b0))
+* design the layers interface before step 2 ([4276812](https://github.com/o2csi/candeo/commit/4276812a9fc4a184b45f4a5a79db395855339274))
+* document the MCP server and what it reads ([3dfb3d8](https://github.com/o2csi/candeo/commit/3dfb3d8462c2d901262f21da0c29bf4f00153d4b))
+* **layers:** describe the mask picker's drawings ([b74a377](https://github.com/o2csi/candeo/commit/b74a37703ec60a86ed1db32d48859e3b4ae4485c))
+* link the MCP phases to their issues ([58a5777](https://github.com/o2csi/candeo/commit/58a577712f4804fbd0b062eba97f7ca3039c0ba8))
+* mark key presses, games and sound as implemented ([565bb4d](https://github.com/o2csi/candeo/commit/565bb4db62c49d4ca47432b0978ce9a8a7bea286))
+* mark the composition study decided ([4a0a639](https://github.com/o2csi/candeo/commit/4a0a6395255175d84a669791515cdb8e88d7cd81))
+* name candeo-compiler in the layout ([5bfa215](https://github.com/o2csi/candeo/commit/5bfa215a9c03afe6b4db40eefc26a4b4b011fe35))
+* name Codex and GitHub Copilot among the assistants ([c839e1b](https://github.com/o2csi/candeo/commit/c839e1b68cfab5ec8b56e06c40d65a972b030076))
+* name the products each privacy and MCP observation covers ([cf50ca9](https://github.com/o2csi/candeo/commit/cf50ca9a225c6f7027fa17badb54992d45deb98d))
+* point the OpenRGB design at its proof of concept ([f2d3fdb](https://github.com/o2csi/candeo/commit/f2d3fdb9ebd745025b7ca0ed1d9f747460815ae2))
+* present assistants in the README, the listings and the site ([6626a72](https://github.com/o2csi/candeo/commit/6626a72b5c160ed1cc3e7d93fb0a839535a9ea37))
+* present layers in the Store listing, README and site ([75eb570](https://github.com/o2csi/candeo/commit/75eb570ef15a1045168bb21cc032fad4e36fecb9))
+* presets in the Store listing, README, site and What's new ([1edae41](https://github.com/o2csi/candeo/commit/1edae418b61d1fc303436c17442e5c0f89b05edf))
+* propose layers and overlay rules for composition ([8b65f74](https://github.com/o2csi/candeo/commit/8b65f74f3708c2857928ce864a3de0b4c244f046))
+* rebuild the README as a tour with screenshots ([309e883](https://github.com/o2csi/candeo/commit/309e8831ef0ac8015b2058c65e012b7506360350))
+* record what the headless transpilation PoC measured ([c43e7f8](https://github.com/o2csi/candeo/commit/c43e7f81792e62b6f9c64f298010b12eca1a51cc))
+* say under what load the frame costs were measured ([98330f7](https://github.com/o2csi/candeo/commit/98330f76c43bfc10e8675f7b508a43265a7db919))
+* say what a rule's layer is checked for ([ebc83cb](https://github.com/o2csi/candeo/commit/ebc83cbc528d2c9fc47d25190d4fa78b0f71fffa))
+* say where rules draw, on every page about games ([11a11fc](https://github.com/o2csi/candeo/commit/11a11fce125bd3920a8848b90874f2c663b74e4b))
+* shorten the release note on rules ([3460ae8](https://github.com/o2csi/candeo/commit/3460ae81a8e28d52ae08993e4fe6446d45e0bc2d))
+* **store:** fit What's new in the Store's 1,500 characters ([7ee5b64](https://github.com/o2csi/candeo/commit/7ee5b64161215541aac9848d21edad98e9e6737a))
+* **store:** make room for a layers screenshot ([a34f341](https://github.com/o2csi/candeo/commit/a34f34160d46e3486baf1ac9fa8dba6d397aca11))
+* **store:** retake the screenshots for 0.23.0 ([4e05a08](https://github.com/o2csi/candeo/commit/4e05a08d4d8043f05b5fd823d4d2dd830e09ef25))
+* **store:** say rules go to several devices ([241942a](https://github.com/o2csi/candeo/commit/241942af6c16a99d49deb9260ad45da45e7e63f0))
+* **store:** say what each change brings to its user ([683e852](https://github.com/o2csi/candeo/commit/683e8520ff617b98eee51eb84c7aa259599ee710))
+* study OpenRGB as an optional output ([5a3a516](https://github.com/o2csi/candeo/commit/5a3a516e6d26308925ff8ab7201ce9d3294aa76c))
+* the MCP architecture note in English ([a8ad4d7](https://github.com/o2csi/candeo/commit/a8ad4d735fb85304563c0cc8aab00c7e998599c2))
+
 ## [0.22.1](https://github.com/o2csi/candeo/compare/v0.22.0...v0.22.1) (2026-11-05)
 
 

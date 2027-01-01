@@ -1,9 +1,9 @@
 //! The interface language: what `settings.json` keeps, and what "system" means.
 //!
-//! Two languages, English as the reference. Log messages and the copied
+//! Seven languages, English as the reference. Log messages and the copied
 //! diagnostic are not concerned: they serve bug reports (`AGENTS.md`).
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use tauri::AppHandle;
 
 use crate::CmdResult;
@@ -15,8 +15,8 @@ use crate::CmdResult;
 pub enum LanguageSetting {
     #[default]
     System,
-    En,
-    Fr,
+    #[serde(untagged)]
+    Chosen(Language),
 }
 
 impl LanguageSetting {
@@ -29,31 +29,60 @@ impl LanguageSetting {
     pub fn resolve(self, system: Language) -> Language {
         match self {
             Self::System => system,
-            Self::En => Language::En,
-            Self::Fr => Language::Fr,
+            Self::Chosen(language) => language,
         }
+    }
+
+    /// The setting as `settings.json` holds it: a language this version does not
+    /// know, chosen in a newer one, reads as `system` instead of making the
+    /// whole file unreadable. `set_language` does not read its argument this way.
+    pub fn from_file<'de, D: Deserializer<'de>>(value: D) -> Result<Self, D::Error> {
+        let said = String::deserialize(value)?;
+        Ok(serde_json::from_value(said.into()).unwrap_or_default())
     }
 }
 
-/// A language the interface is written in.
-#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
+/// A language the interface is written in. Portuguese is Brazil's, Chinese the
+/// simplified writing.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub enum Language {
     En,
     Fr,
+    Es,
+    De,
+    Pt,
+    Zh,
+    Ja,
 }
 
 impl Language {
-    /// As a text's languages are keyed: `en`, `fr`.
+    #[cfg(test)]
+    pub const ALL: [Self; 7] = [
+        Self::En,
+        Self::Fr,
+        Self::Es,
+        Self::De,
+        Self::Pt,
+        Self::Zh,
+        Self::Ja,
+    ];
+
+    /// As a text's languages are keyed, and as the catalogs are named.
     pub fn code(self) -> &'static str {
         match self {
             Language::En => "en",
             Language::Fr => "fr",
+            Language::Es => "es",
+            Language::De => "de",
+            Language::Pt => "pt",
+            Language::Zh => "zh",
+            Language::Ja => "ja",
         }
     }
 }
 
-/// The system's display language, English when it is neither of ours.
+/// The system's display language, English when it is none of ours.
 ///
 /// The display language and not the regional format: someone reading Windows in
 /// English with French dates expects an English interface.
@@ -61,15 +90,58 @@ pub fn system_language() -> Language {
     imp::system_language()
 }
 
-/// A locale tag as environments write it — `fr_FR.UTF-8`, `fr-CA`, `fr` — to one
-/// of our languages.
+/// A locale tag as environments write it — `fr_FR.UTF-8`, `zh-Hans-CN`, `fr` —
+/// to one of our languages, whatever the region. For Chinese, the writing
+/// decides, or else the region: ours is the simplified one.
 #[cfg_attr(windows, allow(dead_code))]
 fn from_tag(tag: &str) -> Option<Language> {
-    let primary = tag.split(['_', '-', '.', '@']).next()?.to_ascii_lowercase();
-    match primary.as_str() {
-        "fr" => Some(Language::Fr),
+    // The encoding and the modifier end the tag: they are no region.
+    let tag = tag.split(['.', '@']).next()?.to_ascii_lowercase();
+    let mut parts = tag.split(['_', '-']);
+    let language = parts.next()?;
+    let rest: Vec<&str> = parts.collect();
+    match language {
         "en" => Some(Language::En),
+        "fr" => Some(Language::Fr),
+        "es" => Some(Language::Es),
+        "de" => Some(Language::De),
+        "pt" => Some(Language::Pt),
+        "ja" => Some(Language::Ja),
+        "zh" if rest.contains(&"hans") => Some(Language::Zh),
+        "zh" if rest.contains(&"hant") => None,
+        "zh" => {
+            // A region has two letters or three digits, any other writing four
+            // letters. A single letter starts an extension, which has none.
+            let mut parts = rest.iter().take_while(|part| part.len() > 1);
+            let region = parts.find(|part| match part.len() {
+                2 => part.bytes().all(|b| b.is_ascii_alphabetic()),
+                3 => part.bytes().all(|b| b.is_ascii_digit()),
+                _ => false,
+            });
+            match region {
+                None | Some(&"cn" | &"sg") => Some(Language::Zh),
+                Some(_) => None,
+            }
+        }
         _ => None,
+    }
+}
+
+/// A Windows LANGID to one of our languages, English when it is none of them:
+/// the primary language, its low ten bits, whatever the region. Chinese has one
+/// primary language for both writings, so its simplified ones are named.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn from_langid(langid: u16) -> Language {
+    /// `zh-Hans`, `zh-CN` and `zh-SG`.
+    const SIMPLIFIED: [u16; 3] = [0x0004, 0x0804, 0x1004];
+    match langid & 0x3FF {
+        0x0C => Language::Fr,
+        0x0A => Language::Es,
+        0x07 => Language::De,
+        0x16 => Language::Pt,
+        0x11 => Language::Ja,
+        0x04 if SIMPLIFIED.contains(&langid) => Language::Zh,
+        _ => Language::En,
     }
 }
 
@@ -77,19 +149,11 @@ fn from_tag(tag: &str) -> Option<Language> {
 mod imp {
     use windows_sys::Win32::Globalization::GetUserDefaultUILanguage;
 
-    use super::Language;
-
-    /// `LANG_FRENCH`, the primary language of every French LANGID.
-    const FRENCH: u16 = 0x0C;
+    use super::{from_langid, Language};
 
     pub fn system_language() -> Language {
         // SAFETY: no arguments, returns a LANGID.
-        let langid = unsafe { GetUserDefaultUILanguage() };
-        if langid & 0x3FF == FRENCH {
-            Language::Fr
-        } else {
-            Language::En
-        }
+        from_langid(unsafe { GetUserDefaultUILanguage() })
     }
 }
 
@@ -168,17 +232,89 @@ mod tests {
 
     #[test]
     fn locale_tags_give_our_languages() {
-        assert_eq!(from_tag("fr_FR.UTF-8"), Some(Language::Fr));
-        assert_eq!(from_tag("fr-CA"), Some(Language::Fr));
-        assert_eq!(from_tag("en_GB"), Some(Language::En));
-        assert_eq!(from_tag("de_DE.UTF-8"), None);
-        assert_eq!(from_tag(""), None);
+        for (tag, language) in [
+            ("fr_FR.UTF-8", Some(Language::Fr)),
+            ("fr-CA", Some(Language::Fr)),
+            ("en_GB", Some(Language::En)),
+            ("es_MX.UTF-8", Some(Language::Es)),
+            ("de_AT", Some(Language::De)),
+            ("de_DE@euro", Some(Language::De)),
+            ("pt_PT", Some(Language::Pt)),
+            ("ja_JP.UTF-8", Some(Language::Ja)),
+            ("ZH", Some(Language::Zh)),
+            ("zh.UTF-8", Some(Language::Zh)),
+            ("zh_CN.UTF-8", Some(Language::Zh)),
+            ("zh_SG", Some(Language::Zh)),
+            ("zh-Hans-TW", Some(Language::Zh)),
+            ("zh_TW", None),
+            ("zh_HK.UTF-8", None),
+            ("zh_MO", None),
+            ("zh-Hant", None),
+            ("zh-Hant-CN", None),
+            ("zh-Latn", Some(Language::Zh)),
+            ("zh-Latn-CN", Some(Language::Zh)),
+            ("zh-Latn-TW", None),
+            ("zh-Latn-419", None),
+            ("zh-419", None),
+            ("zh-1901", Some(Language::Zh)),
+            ("zh-u-ca-chinese", Some(Language::Zh)),
+            ("zh-TW-u-ca-chinese", None),
+            ("it_IT", None),
+            ("", None),
+        ] {
+            assert_eq!(from_tag(tag), language, "{tag}");
+        }
+    }
+
+    /// Two regions of each: only Chinese looks at it, for its writing.
+    #[test]
+    fn a_windows_language_gives_ours() {
+        for (langid, language) in [
+            (0x040C, Language::Fr),
+            (0x0C0C, Language::Fr),
+            (0x0C0A, Language::Es),
+            (0x080A, Language::Es),
+            (0x0407, Language::De),
+            (0x0C07, Language::De),
+            (0x0416, Language::Pt),
+            (0x0816, Language::Pt),
+            (0x0411, Language::Ja),
+            (0x0011, Language::Ja),
+            (0x0004, Language::Zh),
+            (0x0804, Language::Zh),
+            (0x1004, Language::Zh),
+            // Taiwan, Hong Kong, Macao: the traditional writing.
+            (0x0404, Language::En),
+            (0x0C04, Language::En),
+            (0x1404, Language::En),
+            (0x0409, Language::En),
+            // Italian.
+            (0x0410, Language::En),
+        ] {
+            assert_eq!(from_langid(langid), language, "{langid:#06x}");
+        }
+    }
+
+    /// What `set_language` is given: the window offers these alone, so another
+    /// one is refused rather than read as the system's, as the file is.
+    #[test]
+    fn an_unknown_language_is_not_a_choice() {
+        let choice = |said: &str| serde_json::from_value::<LanguageSetting>(said.into()).ok();
+        assert_eq!(choice("ja"), Some(LanguageSetting::Chosen(Language::Ja)));
+        assert_eq!(choice("system"), Some(LanguageSetting::System));
+        assert_eq!(choice("xx"), None);
     }
 
     #[test]
     fn a_setting_resolves_to_a_language() {
         assert_eq!(LanguageSetting::System.resolve(Language::Fr), Language::Fr);
-        assert_eq!(LanguageSetting::En.resolve(Language::Fr), Language::En);
-        assert_eq!(LanguageSetting::Fr.resolve(Language::En), Language::Fr);
+        assert_eq!(
+            LanguageSetting::Chosen(Language::En).resolve(Language::Fr),
+            Language::En
+        );
+        assert_eq!(
+            LanguageSetting::Chosen(Language::Fr).resolve(Language::En),
+            Language::Fr
+        );
     }
 }

@@ -26,6 +26,11 @@ export default defineEffect({
   description: {
     en: 'The sound playing as bars, by frequency',
     fr: 'Le son joué en barres, par fréquence',
+    es: 'El sonido en barras, por frecuencia',
+    de: 'Der wiedergegebene Ton als Balken, nach Frequenz',
+    pt: 'O som em barras, por frequência',
+    zh: '以柱状图按频率显示正在播放的声音',
+    ja: '再生中の音を周波数ごとのバーで表示',
   },
   kinds: 'all',
   requires: ['matrix', 'geometry'],
@@ -33,17 +38,30 @@ export default defineEffect({
   params: {
     bars: {
       kind: 'choice',
-      label: { en: 'Bars', fr: 'Barres' },
+      label: { en: 'Bars', fr: 'Barres', es: 'Barras', de: 'Balken', pt: 'Barras', zh: '柱形', ja: 'バー' },
       options: [
         {
           value: 'columns',
-          label: { en: 'Columns: sixteen bands, rising', fr: 'Colonnes : seize bandes, qui montent' },
+          label: {
+            en: 'Columns: sixteen bands, rising',
+            fr: 'Colonnes : seize bandes, qui montent',
+            es: 'Columnas: dieciséis bandas, que suben',
+            de: 'Säulen: sechzehn Bänder, die steigen',
+            pt: 'Colunas: dezesseis faixas, que sobem',
+            zh: '纵列：十六个频段，向上升起',
+            ja: '縦: 16 帯域、上へ伸びる',
+          },
         },
         {
           value: 'mirror',
           label: {
             en: 'Mirrored columns: low notes in the middle',
             fr: 'Colonnes en miroir : graves au centre',
+            es: 'Columnas en espejo: graves en el centro',
+            de: 'Gespiegelte Säulen: tiefe Töne in der Mitte',
+            pt: 'Colunas espelhadas: graves no centro',
+            zh: '镜像纵列：低音在中间',
+            ja: '左右対称の縦: 低音が中央',
           },
         },
         {
@@ -51,14 +69,47 @@ export default defineEffect({
           label: {
             en: 'Rows: a band per row, growing to the right',
             fr: 'Lignes : une bande par rangée, vers la droite',
+            es: 'Filas: una banda por fila, hacia la derecha',
+            de: 'Reihen: ein Band pro Reihe, nach rechts wachsend',
+            pt: 'Fileiras: uma faixa por fileira, para a direita',
+            zh: '横行：每行一个频段，向右延伸',
+            ja: '横: 1 行に 1 帯域、右へ伸びる',
           },
         },
       ],
       default: 'columns',
     },
-    low: { kind: 'color', label: { en: 'Low level', fr: 'Niveau bas' }, default: LOW },
-    high: { kind: 'color', label: { en: 'High level', fr: 'Niveau haut' }, default: HIGH },
-    background: { kind: 'color', label: { en: 'Background', fr: 'Fond' }, default: BACKGROUND },
+    low: {
+      kind: 'color',
+      label: {
+        en: 'Low level',
+        fr: 'Niveau bas',
+        es: 'Nivel bajo',
+        de: 'Niedriger Pegel',
+        pt: 'Nível baixo',
+        zh: '低位',
+        ja: '低レベル',
+      },
+      default: LOW,
+    },
+    high: {
+      kind: 'color',
+      label: {
+        en: 'High level',
+        fr: 'Niveau haut',
+        es: 'Nivel alto',
+        de: 'Hoher Pegel',
+        pt: 'Nível alto',
+        zh: '高位',
+        ja: '高レベル',
+      },
+      default: HIGH,
+    },
+    background: {
+      kind: 'color',
+      label: { en: 'Background', fr: 'Fond', es: 'Fondo', de: 'Hintergrund', pt: 'Fundo', zh: '背景', ja: '背景' },
+      default: BACKGROUND,
+    },
   },
   render({ layout, audio, frame, params }) {
     if (layout.keys.length === 0) return

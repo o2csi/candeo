@@ -126,6 +126,19 @@ impl Reading {
                 .map(|w| (w / most_watts.max(POWER_FLOOR_W)).clamp(0.0, 1.0)),
         }
     }
+
+    /// As the bootstrap hands it to an effect: each source in 0..1 or `null`,
+    /// and the degrees and watts for an author who wants their own range.
+    pub fn to_json(self, most_watts: f32) -> String {
+        let mut out = serde_json::Map::new();
+        for source in Source::ALL {
+            out.insert(source.name().into(), json(self.level(source, most_watts)));
+        }
+        out.insert("cpuCelsius".into(), json(self.cpu_celsius));
+        out.insert("gpuCelsius".into(), json(self.gpu_celsius));
+        out.insert("cpuWatts".into(), json(self.cpu_watts));
+        serde_json::Value::Object(out).to_string()
+    }
 }
 
 /// Which sources this computer offers, found by reading once.
@@ -305,19 +318,9 @@ impl System {
         })
     }
 
-    /// Now, as the bootstrap hands it to an effect: each source in 0..1 or
-    /// `null`, and the degrees and watts for an author who wants their own range.
+    /// Now, as [`Reading::to_json`].
     pub fn to_json(&self) -> String {
-        let now = self.now();
-        let most = *self.most_watts.lock().unwrap();
-        let mut out = serde_json::Map::new();
-        for source in Source::ALL {
-            out.insert(source.name().into(), json(now.level(source, most)));
-        }
-        out.insert("cpuCelsius".into(), json(now.cpu_celsius));
-        out.insert("gpuCelsius".into(), json(now.gpu_celsius));
-        out.insert("cpuWatts".into(), json(now.cpu_watts));
-        serde_json::Value::Object(out).to_string()
+        self.now().to_json(*self.most_watts.lock().unwrap())
     }
 }
 

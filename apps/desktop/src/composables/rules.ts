@@ -10,10 +10,12 @@ import type {
   EffectParams,
   HeldSignal,
   Rule,
+  RuleMask,
   RuleShow,
   SignalTrigger,
 } from '../api/candeo'
 import { startingParams } from '../api/candeo'
+import type { Board } from './place'
 import { signalText } from './signals'
 
 // ---------------------------------------------------------------- when
@@ -113,13 +115,32 @@ function pad(n: number): string {
   return String(n).padStart(2, '0')
 }
 
-/** The rule's cron expression, or `null` for a rule that waits for idleness or a signal. */
+/** The rule's cron expression, or `null` for a rule that waits for something else than a time. */
 export function expression(rule: Rule): string | null {
   return rule.when.kind === 'cron' ? rule.when.expr : null
 }
 
 /** What the idle choice offers, in minutes; any number of minutes stays possible. */
 export const IDLE_PRESETS: readonly number[] = [1, 5, 10, 15, 30, 60]
+
+// ---------------------------------------------------------------- applications
+
+/**
+ * The program someone typed, by its file name as a rule keeps it, or `null` when
+ * Windows gives no file such a name. Without an extension, it is an `.exe`. The same rule as
+ * `valid_name` in `src-tauri/src/front.rs`.
+ */
+export function programName(typed: string): string | null {
+  const named = typed.trim()
+  if (named === '') return null
+  const name = /.\.[^.\s]+$/.test(named) ? named : `${named}.exe`
+  return [...name].length <= 255 && !/[<>:"/\\|?*\p{Cc}]/u.test(name) ? name : null
+}
+
+/** A program as a sentence says it: `Code` for `Code.exe`. */
+export function programLabel(name: string): string {
+  return name.replace(/(.)\.exe$/i, '$1')
+}
 
 // ---------------------------------------------------------------- signals
 
@@ -166,7 +187,9 @@ export function signalTrigger(
 
 /** A signal rule shown for as long as the value holds. Its `for` stays, for Try. */
 export function whileItHolds(rule: Rule): Rule {
-  return rule.when.kind === 'signal' ? { ...rule, when: { ...rule.when, hold: true } } : rule
+  if (rule.when.kind !== 'signal') return rule
+  const { untilPressed: _, ...kept } = rule.for ?? { seconds: 10 }
+  return { ...rule, when: { ...rule.when, hold: true }, ...(rule.for && { for: kept }) }
 }
 
 /** A signal rule flashed for `seconds` at each receipt of the value. */
@@ -174,6 +197,55 @@ export function flashedFor(rule: Rule, seconds: number): Rule {
   return rule.when.kind === 'signal'
     ? { ...rule, when: { ...rule.when, hold: false }, for: { seconds } }
     : rule
+}
+
+// ---------------------------------------------------------------- until a press
+
+/** Whether a rule can last until a press: Rust refuses it elsewhere (`Rule::problem`). */
+function canWait(rule: Rule): boolean {
+  return rule.layer !== undefined && rule.game === undefined && starts(rule.when) && !holds(rule.when)
+}
+
+/** Whether a trigger says when something starts, not only what goes on. */
+function starts(when: Rule['when']): boolean {
+  return when.kind === 'cron' || when.kind === 'signal'
+}
+
+/** Whether a rule's layer stays until one of its keys is pressed. */
+export function untilPressed(rule: Rule): boolean {
+  return rule.for?.untilPressed === true && canWait(rule)
+}
+
+/** The rule's layer kept until one of its keys is pressed; tried, it shows for ten seconds. */
+export function lastingUntilPressed(rule: Rule): Rule {
+  const when = rule.when.kind === 'signal' ? { ...rule.when, hold: false } : rule.when
+  return { ...rule, when, for: { seconds: 10, untilPressed: true } }
+}
+
+/** The rule without the press it waits for, where what it became waits for none. */
+export function settled(rule: Rule): Rule {
+  return rule.for?.untilPressed === true && !canWait(rule) ? { ...rule, for: { seconds: rule.for.seconds } } : rule
+}
+
+/** The rule waiting for something else. One that lasts until a press still does, where it can. */
+export function withTrigger(rule: Rule, when: Rule['when']): Rule {
+  const flashed = when.kind === 'signal' && untilPressed(rule) ? { ...when, hold: false } : when
+  return settled({ ...rule, when: flashed })
+}
+
+/** Whether *until one of its keys is pressed* is offered: one of its keyboards has such a key. */
+export function offersPress(rule: Rule, boards: readonly Board[]): boolean {
+  if (!rule.layer || rule.game !== undefined || !starts(rule.when)) return false
+  return boards.some((board) => hasKey(rule.layer?.mask, board))
+}
+
+/** Whether `mask` lights a key of `board` that sends something: Fn does not. */
+function hasKey(mask: RuleMask | null | undefined, board: Board): boolean {
+  const keys = (board.layout?.keys ?? []).filter((k) => k.scancode !== undefined)
+  if (!mask) return keys.length > 0
+  const group = board.groups?.find((g) => g.id === mask.group)?.positions ?? []
+  const named = new Set((mask.keys ?? []).map((k) => parseInt(k, 16)))
+  return keys.some((k) => group.includes(k.index) || named.has(k.scancode!))
 }
 
 // ---------------------------------------------------------------- for
@@ -216,14 +288,35 @@ export function editable(rule: unknown): rule is Rule {
     r.when !== null &&
     ((r.when.kind === 'cron' && typeof r.when.expr === 'string') ||
       (r.when.kind === 'idle' && typeof r.when.minutes === 'number') ||
+      (r.when.kind === 'app' && typeof r.when.name === 'string') ||
       (r.when.kind === 'signal' &&
         typeof r.when.name === 'string' &&
         typeof r.when.equals === 'string' &&
         (r.when.hold === undefined || typeof r.when.hold === 'boolean'))) &&
-    typeof r.show === 'object' &&
-    r.show !== null &&
-    typeof r.show.effect === 'string'
+    !(r.show && r.layer) &&
+    typeof (r.show ?? r.layer)?.effect === 'string'
   )
+}
+
+/** The effect a rule runs and its settings, whether it replaces or draws over. */
+export function ruleEffect(rule: Rule): RuleShow {
+  const effect = rule.show ?? rule.layer
+  if (!effect) throw new Error(`the rule ${rule.id} runs no effect`)
+  return effect
+}
+
+/**
+ * The rule with another effect or other settings, still replacing or drawing
+ * over as it did, where and how it did. A firmware effect draws over nothing:
+ * the rule then shows it instead.
+ */
+export function withRuleEffect(rule: Rule, change: (effect: RuleShow) => RuleShow): Rule {
+  const { show, layer, ...rest } = rule
+  const { effect, params, bindings } = change(ruleEffect(rule))
+  const changed: RuleShow = { effect, params, ...(bindings && { bindings }) }
+  if (!layer || effect.startsWith('hardware:')) return settled({ ...rest, show: changed })
+  const { effect: _effect, params: _params, bindings: _bindings, ...look } = layer
+  return { ...rest, layer: { ...changed, ...look } }
 }
 
 /**
@@ -242,14 +335,14 @@ export function newId(): string {
 }
 
 /**
- * A rule to adjust: every hour for ten seconds, switched off, so that nothing
- * interrupts a keyboard before someone has read the sentence.
+ * A rule to adjust: every hour for ten seconds. Switched on: *Try* plays a rule
+ * switched off too, so one left off looked ready and never answered its signal.
  */
 export function blankRule(device: DeviceRef | null, effect: string): Rule {
   return {
     id: newId(),
     name: '',
-    enabled: false,
+    enabled: true,
     devices: device ? [device] : [],
     when: { kind: 'cron', expr: '0 * * * *' },
     show: { effect, params: {} },
@@ -319,11 +412,12 @@ export function moved<T>(list: readonly T[], from: number, to: number): T[] {
  */
 export function ruleValues(
   manifest: Pick<EffectManifest, 'params'> | undefined,
-  kept: EffectParams,
+  // Absent from a rule written by hand, whose effect keeps its own values.
+  kept: EffectParams | undefined,
 ): EffectParams {
   if (!manifest) return {}
   const values = startingParams(manifest)
-  for (const [id, value] of Object.entries(kept)) {
+  for (const [id, value] of Object.entries(kept ?? {})) {
     if (manifest.params && id in manifest.params) values[id] = value
   }
   return values

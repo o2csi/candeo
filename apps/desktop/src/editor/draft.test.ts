@@ -63,6 +63,40 @@ describe('drafts', () => {
     expect(d.readDraft('Wave')).toBe('moved')
   })
 
+  it('says which version of the file a draft was written over', async () => {
+    const d = await drafts()
+
+    d.writeDraft('Rain', 'mine', 'version one')
+    expect(d.readDraftOver('Rain')).toBe('version one')
+    d.moveDraft('Rain', 'Storm')
+    expect([d.readDraftOver('Rain'), d.readDraftOver('Storm')]).toEqual([null, 'version one'])
+
+    // Written again without one, or thrown away: the earlier version goes.
+    d.writeDraft('Storm', 'mine')
+    expect(d.readDraftOver('Storm')).toBeNull()
+    d.writeDraft('Storm', 'mine', 'version two')
+    d.clearDraft('Storm')
+    expect(d.readDraftOver('Storm')).toBeNull()
+  })
+
+  it('leaves no version beside a text it was not written with', async () => {
+    for (const passing of [0, 1]) {
+      vi.resetModules()
+      const { store, ...d } = await drafts()
+      d.writeDraft('Rain', 'mine', 'version one')
+      // The storage is full from now on: one more write passes, or none.
+      const write = store.setItem
+      let left = passing
+      store.setItem = (k, v) => {
+        if (left-- <= 0) throw new DOMException('full', 'QuotaExceededError')
+        write(k, v)
+      }
+      d.writeDraft('Rain', 'newer', 'version two')
+      expect(d.readDraft('Rain')).toBe(passing === 0 ? 'mine' : 'newer')
+      expect(d.readDraftOver('Rain')).toBeNull()
+    }
+  })
+
   it('moves drafts of former ids once, and again after a failure', async () => {
     const d = await drafts()
     d.writeDraft('onde-radiale', 'draft')

@@ -4,12 +4,13 @@
 //! one is held here, not in the callers:
 //!
 //! - presses are captured only while a [`Reading`] exists, that is while a loop
-//!   runs an effect declaring `inputs: ['keys']`;
+//!   runs an effect declaring `inputs: ['keys']`, or a [`Listening`], that is
+//!   while a rule's layer that lasts until a press is shown on its keys;
 //! - only scancodes, instants and the keyboard's VID/PID are kept, never a
 //!   character;
 //! - nothing about a press is logged, at any level;
 //! - at most [`KEEP_AT_MOST`] presses younger than [`KEEP_FOR`], and none once
-//!   the last reader is gone.
+//!   the last reader is gone. A [`Listening`] keeps none.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex, Weak};
@@ -51,12 +52,31 @@ impl Drop for Capture {
 struct State {
     ring: VecDeque<Press>,
     readers: usize,
+    /// Told of each press as it comes, and keeps none: what rules wait for.
+    listener: Option<Listener>,
     capture: Option<Capture>,
+}
+
+impl State {
+    fn wanted(&self) -> bool {
+        self.readers > 0 || self.listener.is_some()
+    }
+}
+
+type Listener = Arc<dyn Fn(Press) + Send + Sync>;
+
+#[cfg(test)]
+thread_local! {
+    /// How many times this thread started reading presses, whoever holds them.
+    pub static STARTED_HERE: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
 
 /// The presses captured for the loops that read them.
 pub struct Presses {
     state: Mutex<State>,
+    /// Held while the capture starts or stops: the system knows one per process,
+    /// and stopping the last one would take the next one's keys away.
+    turn: Mutex<()>,
     /// Starts what feeds [`Presses::push`]. The system's capture in the
     /// application; nothing in the tests, which push presses themselves.
     start: fn(Weak<Presses>) -> Option<Capture>,
@@ -66,6 +86,7 @@ impl Default for Presses {
     fn default() -> Self {
         Self {
             state: Mutex::default(),
+            turn: Mutex::default(),
             start: system_capture,
         }
     }
@@ -77,33 +98,94 @@ impl Presses {
     pub fn manual() -> Arc<Self> {
         Arc::new(Self {
             state: Mutex::default(),
+            turn: Mutex::default(),
             start: |_| None,
         })
     }
 
     /// Starts reading presses, if nobody was, for as long as the guard lives.
     pub fn read(self: &Arc<Self>) -> Reading {
-        let mut state = self.state.lock().unwrap();
-        state.readers += 1;
-        if state.readers == 1 {
-            tracing::info!("key presses read");
-            state.capture = (self.start)(Arc::downgrade(self));
-        }
+        #[cfg(test)]
+        STARTED_HERE.set(STARTED_HERE.get() + 1);
+        self.want(|state| state.readers += 1);
         Reading(Arc::clone(self))
+    }
+
+    /// Tells `listener` of each press for as long as the guard lives, one at a
+    /// time. It runs on the capture's thread, and must neither wait nor drop a
+    /// guard. Those only a listener wants are kept nowhere.
+    pub fn listen(self: &Arc<Self>, listener: impl Fn(Press) + Send + Sync + 'static) -> Listening {
+        self.want(|state| state.listener = Some(Arc::new(listener)));
+        Listening(Arc::clone(self))
+    }
+
+    /// Someone more reads: starts the capture if nobody did.
+    fn want(self: &Arc<Self>, change: impl FnOnce(&mut State)) {
+        let _turn = self.turn.lock().unwrap();
+        let started = {
+            let mut state = self.state.lock().unwrap();
+            let was = state.wanted();
+            change(&mut state);
+            was
+        };
+        if !started {
+            tracing::info!("key presses read");
+            // Outside the state's lock: the first press may come before this
+            // returns.
+            let capture = (self.start)(Arc::downgrade(self));
+            self.state.lock().unwrap().capture = capture;
+        }
+    }
+
+    /// Someone less reads: stops the capture after the last one.
+    fn release(&self, change: impl FnOnce(&mut State)) {
+        let _turn = self.turn.lock().unwrap();
+        let capture = {
+            let mut state = self.state.lock().unwrap();
+            change(&mut state);
+            if state.readers == 0 {
+                state.ring.clear();
+            }
+            if state.wanted() {
+                return;
+            }
+            state.capture.take()
+        };
+        // Stopped outside the state's lock: the capture thread may be waiting
+        // for it to push a last press, and stopping joins that thread.
+        drop(capture);
+        tracing::info!("key presses no longer read");
     }
 
     /// Records a press, unless nobody reads them any more. Fed by the system's
     /// capture, which does not exist everywhere yet.
     #[cfg_attr(not(windows), allow(dead_code))]
     pub fn push(&self, press: Press) {
-        let mut state = self.state.lock().unwrap();
-        if state.readers == 0 {
-            return;
+        let listener = {
+            let mut state = self.state.lock().unwrap();
+            if state.readers > 0 {
+                state.ring.push_back(press);
+                while state.ring.len() > KEEP_AT_MOST {
+                    state.ring.pop_front();
+                }
+            }
+            state.listener.clone()
+        };
+        if let Some(listener) = listener {
+            listener(press);
         }
-        state.ring.push_back(press);
-        while state.ring.len() > KEEP_AT_MOST {
-            state.ring.pop_front();
-        }
+    }
+
+    /// How many presses are kept.
+    #[cfg(test)]
+    pub fn kept(&self) -> usize {
+        self.state.lock().unwrap().ring.len()
+    }
+
+    /// Whether the capture runs, for whoever.
+    #[cfg(test)]
+    pub fn wanted(&self) -> bool {
+        self.state.lock().unwrap().wanted()
     }
 
     /// How many loops read presses.
@@ -139,20 +221,24 @@ impl Reading {
 
 impl Drop for Reading {
     fn drop(&mut self) {
-        let capture = {
-            let mut state = self.0.state.lock().unwrap();
-            state.readers -= 1;
-            if state.readers > 0 {
-                return;
-            }
-            state.ring.clear();
-            state.capture.take()
-        };
-        // Stopped outside the lock: the capture thread may be waiting for it to
-        // push a last press, and stopping joins that thread.
-        drop(capture);
-        tracing::info!("key presses no longer read");
+        self.0.release(|state| state.readers -= 1);
     }
+}
+
+/// Presses are told while this lives. See [`Presses::listen`].
+pub struct Listening(Arc<Presses>);
+
+impl Drop for Listening {
+    fn drop(&mut self) {
+        self.0.release(|state| state.listener = None);
+    }
+}
+
+/// Whether key presses can be read on this system: a rule waits for one there
+/// only, and the *Automations* tab offers it there only.
+#[tauri::command]
+pub fn keys_available() -> bool {
+    cfg!(windows)
 }
 
 /// Where each scancode sits in `layout.keys` as effects receive it.

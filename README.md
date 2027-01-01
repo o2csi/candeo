@@ -33,33 +33,48 @@ and how to check a download.
 
 Then:
 
-1. Open **Devices** and click *Control* next to your keyboard.
-2. Pick an effect and *Apply* it. It keeps running when you close the window.
+1. Open Candeo: a short guide has you control your keyboard and choose a first
+   effect. It keeps running when you close the window.
+2. Take the tour offered at the end: it shows what each tab does.
+
+Both open again from *Settings*.
+
+Candeo follows your system's language: English, French, Spanish, German,
+Brazilian Portuguese, simplified Chinese or Japanese. *Settings* changes it.
 
 ## The tour
 
-### Twenty-six effects, tuned while you watch
+### Twenty-seven effects, tuned while you watch
 
 <img src="packaging/store/screenshots/en-us/01-effects.png" width="850" alt="The Effects view: the gallery of effects and the selected one previewed on the keyboard with its settings.">
 
 Waves, rain, a starry night, a clock, scrolling text, ripples from the keys you
 press, fireworks on the beat. Each effect is drawn on a picture of your
 keyboard as you change its settings, and the settings you like are kept as
-presets. Your keyboard's own built-in effects are there too.
+presets. A whole lighting, layers included, is kept as a scene, and shared as a
+file. Your keyboard's own built-in effects are there too.
 
 ### Laptops, not only keyboards
 
-<img src="packaging/store/screenshots/en-us/02-laptop-keyboard.png" width="850" alt="An effect running on a laptop's built-in keyboard.">
+<img src="packaging/store/screenshots/en-us/03-laptop-keyboard.png" width="850" alt="An effect running on a laptop's built-in keyboard.">
 
 A laptop's built-in keyboard and its lighting zones are devices like any other:
 the same effects, the same settings.
 
 ### One device, several regions
 
-<img src="packaging/store/screenshots/en-us/03-regions.png" width="850" alt="A keyboard split into regions, each running its own effect.">
+<img src="packaging/store/screenshots/en-us/04-regions.png" width="850" alt="A keyboard split into regions, each running its own effect.">
 
 Split a device into regions and give each its own effect: the number row as an
 equalizer, the rest as a slow wave.
+
+### Layers: a second effect over the first
+
+<img src="packaging/store/screenshots/en-us/02-layers.png" width="850" alt="Two layers over a wave: a color wheel on the number keys, and the movement keys in red.">
+
+Put a second effect over the first on the keys you choose: a spectrum along
+the number keys, the movement keys in red. Each layer has its keys, its blend
+mode and its opacity.
 
 ### Lights that dance to your music
 
@@ -72,10 +87,13 @@ plays, never the microphone, and records nothing.
 
 ### Lights that tell you things
 
-<img src="packaging/store/screenshots/en-us/04-automations.png" width="850" alt="The Automations view with its rules.">
+<img src="packaging/store/screenshots/en-us/05-automations.png" width="850" alt="The Automations view with its rules.">
 
-- **Rules** run an effect at a time of day, on a schedule, or when the computer
-  has been idle: the time on the hour, the keyboard dark at night.
+- **Rules** run an effect at a time of day, on a schedule, when the computer
+  has been idle, or while an application is in front (Windows): the time on the
+  hour, the keyboard dark at night, a lighting for your editor. One can light
+  a few keys until you press one of them. The Activity tab says which one lit the
+  keyboard, and when.
   [Rules](https://o2csi.github.io/candeo/automations.html)
 - **Signals** let a script, a build or Home Assistant set a named value that a
   rule waits for: the keyboard red when a build fails.
@@ -85,16 +103,18 @@ plays, never the microphone, and records nothing.
 
 ### Your games
 
-<img src="packaging/store/screenshots/en-us/05-games.png" width="850" alt="The Games view: Counter-Strike 2 and Dota 2, each connected in one click.">
+<img src="packaging/store/screenshots/en-us/06-games.png" width="850" alt="The Games view: Counter-Strike 2 connected, the keys its lighting shows on, and its colors.">
 
 Your health, ammo, flashes and the bomb in Counter-Strike 2; your hero's health,
 mana and stuns in Dota 2. *Connect* writes the game's own state-integration
 file, so the game tells Candeo what it chooses to tell. Nothing reads the
-game's memory or its screen. [Games](https://o2csi.github.io/candeo/games.html)
+game's memory or its screen. During a match, its effect shows over your own
+lighting, on the function and number keys or everywhere, or replaces it: you
+choose on a drawing of your keyboard. [Games](https://o2csi.github.io/candeo/games.html)
 
 ### Effects you write yourself
 
-<img src="packaging/store/screenshots/en-us/07-editor.png" width="850" alt="The effect editor: TypeScript on the left, the effect running on the keyboard on the right.">
+<img src="packaging/store/screenshots/en-us/08-editor.png" width="850" alt="The effect editor: TypeScript on the left, the effect running on the keyboard on the right.">
 
 An effect is a short TypeScript file, previewed on your keyboard as you type.
 This one is a rainbow sweeping across any keyboard:
@@ -119,8 +139,10 @@ export default defineEffect({
 ### It works with what you already use
 
 - **Assistants.** Claude, Codex, GitHub Copilot, Cursor or VS Code can read
-  your devices, effects and rules through MCP, and help you write an effect.
-  Off until you turn it on, and in this version an assistant changes nothing.
+  your devices, effects and rules through MCP, and write an effect with you:
+  try it on a drawing of your keyboard, correct it and add it to your effects.
+  Candeo asks you before one replaces or deletes anything and, unless you turn
+  that off, before one applies or stops an effect. Off until you turn it on.
   [Assistants](https://o2csi.github.io/candeo/assistants.html)
 - **Scripts and home automation.** Anything that can make an HTTP request can
   send a signal. [Signals](https://o2csi.github.io/candeo/signals.html)
@@ -132,7 +154,7 @@ files live, the editor, the references.
 
 ## Supported devices
 
-<img src="packaging/store/screenshots/en-us/06-devices.png" width="850" alt="The Devices view: each device with its state and the Control and Release actions.">
+<img src="packaging/store/screenshots/en-us/07-devices.png" width="850" alt="The Devices view: each device with its state and the Control and Release actions.">
 
 | Device | Kind | Lights | Surveyed |
 |---|---|---|---|
@@ -169,11 +191,12 @@ when:
 |---|---|---|
 | At launch, if *Check for new versions* is on. Never in the Store version | One request to `api.github.com`, with no identifier | Is there a newer release? |
 | While *Receive signals from other software* is on | Listens on this computer, and on the network interfaces you tick; every request needs a token | Scripts and games set values your rules wait for |
-| While *Let assistants use Candeo* is on | A local channel only your account can open; no network port | Assistants read your devices, effects and rules |
+| While *Let assistants use Candeo* is on | A local channel only your account can open; no network port | Assistants read your devices, effects and rules, add effects, and ask you before changing anything else; you can let them apply and stop effects without asking |
 
 Both listeners are off until you turn them on. A keyboard's serial number is
 never written down, key presses and sound are read only by an effect that
-reacts to them, in memory. The whole policy is in [`PRIVACY.md`](PRIVACY.md).
+reacts to them, in memory, and key presses by a rule waiting for one of its
+keys, which keeps none. The whole policy is in [`PRIVACY.md`](PRIVACY.md).
 
 ## Building
 

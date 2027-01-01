@@ -65,8 +65,9 @@ use tauri_plugin_notification::NotificationExt;
 
 use candeo_device::{Inspection, Layout};
 
+use crate::activity::{Cause, Change};
 use crate::language::Language;
-use crate::runtime::DeviceEngineStatus;
+use crate::runtime::{DeviceEngineStatus, EngineStatus};
 use crate::storage::{self, DeviceState, EffectEntry, EffectKind, EffectState};
 use crate::{i18n, journal, single_instance, AppState, DeviceRef};
 
@@ -442,7 +443,8 @@ fn device_submenus(app: &AppHandle, language: Language) -> Built<Vec<Submenu<Wry
     // keyboards are doing; ticking here an effect that is only being looked at
     // in the window would be the lie that issue #63 rejects. Nothing to filter —
     // `device_status` cannot return the preview.
-    let engine_status = app.state::<AppState>().engine.device_status();
+    let mut engine_status = app.state::<AppState>().engine.device_status();
+    crate::automations::annotate(app, &mut engine_status);
 
     controlled_devices(&settings, &app.state::<AppState>())
         .iter()
@@ -552,7 +554,7 @@ fn device_submenu(
     // nothing runs any more.
     let running_effect = current
         .filter(|s| s.running)
-        .and_then(|s| s.effect_id.as_deref());
+        .and_then(|s| Some((s.effect_id.as_deref()?, running_layers(&s.layers))));
 
     let view = presentation(controlled, current.is_some_and(|s| s.running), language);
 
@@ -561,23 +563,13 @@ fn device_submenu(
         items.push(Box::new(inert_item(app, reason)?));
         items.push(Box::new(separator_item(app)?));
     }
-    // A rule interrupting the device comes first: it is what the device shows,
-    // and Resume is the gesture that ends it. No countdown — a menu does not
-    // update while it is open, and a figure frozen there would be wrong.
-    if let Some(interruption) = crate::automations::status(app, controlled.device) {
-        let rule = if interruption.name.is_empty() {
-            effect_label(&interruption.effect, library, language)
-        } else {
-            interruption.name
-        };
-        items.push(Box::new(inert_item(
-            app,
-            &i18n::t(
-                language,
-                "tray.interruptedBy",
-                &BTreeMap::from([("rule", rule)]),
-            ),
-        )?));
+    // What rules do comes first: it is what the device shows, and one Resume is
+    // the gesture that ends it all.
+    let rules = current.map_or_else(Vec::new, |s| rule_lines(s, library, language));
+    for line in &rules {
+        items.push(Box::new(inert_item(app, line)?));
+    }
+    if !rules.is_empty() {
         items.push(Box::new(item(
             app,
             &Action::Resume {
@@ -596,7 +588,7 @@ fn device_submenu(
             let runs = regions
                 .iter()
                 .find(|r| r.region == region.id && r.running)
-                .and_then(|r| r.effect_id.as_deref());
+                .and_then(|r| Some((r.effect_id.as_deref()?, running_layers(&r.layers))));
             let mut entries: Vec<Box<dyn IsMenuItem<Wry>>> = Vec::new();
             effect_items(
                 app,
@@ -662,15 +654,36 @@ fn device_submenu(
         .map_err(|e| format!("submenu of {} not assembled: {e}", controlled.device))
 }
 
+/// How many layers of a stack draw now: one stopped on an error draws nothing.
+fn running_layers(layers: &[crate::runtime::LayerEngineStatus]) -> usize {
+    layers.iter().filter(|l| l.running).count()
+}
+
+/// An effect's line: its name, and the layers over it when it runs with some
+/// (`docs/design/layers-ui.md` §4.8). Choosing another changes the base and
+/// keeps the layers (decision 9 of `docs/design/composition.md`).
+fn effect_line(name: &str, layers: usize, language: Language) -> String {
+    if layers == 0 {
+        return name.to_owned();
+    }
+    i18n::tn(
+        language,
+        "tray.withLayers",
+        layers,
+        &BTreeMap::from([("effect", name.to_owned())]),
+    )
+}
+
 /// The effects that can start on `layout` — a device's, or a region's — the one
-/// running ticked, each item doing what `start` makes of its key.
+/// running ticked with the layers drawing over it, each item doing what
+/// `start` makes of its key.
 #[allow(clippy::too_many_arguments)]
 fn effect_items(
     app: &AppHandle,
     items: &mut Vec<Box<dyn IsMenuItem<Wry>>>,
     library: &[EffectEntry],
     layout: &'static Layout,
-    running: Option<&str>,
+    running: Option<(&str, usize)>,
     enabled: bool,
     language: Language,
     start: impl Fn(&str) -> Action,
@@ -699,16 +712,44 @@ fn effect_items(
             items.push(Box::new(inert_item(app, &i18n::text(language, heading))?));
         }
         for entry in ready.iter().filter(|e| e.kind == kind) {
+            let layers = running.filter(|(id, _)| *id == entry.id).map(|(_, n)| n);
             items.push(Box::new(check_item(
                 app,
                 &start(&entry.id),
-                &entry.manifest.name,
+                &effect_line(&entry.manifest.name, layers.unwrap_or(0), language),
                 enabled,
-                running == Some(entry.id.as_str()),
+                layers.is_some(),
             )?));
         }
     }
     Ok(())
+}
+
+/// What rules do to a device, a line each: the one interrupting it, then those
+/// drawing over it, the top one first. No countdown — a menu does not update
+/// while it is open, and a figure frozen there would be wrong.
+fn rule_lines(status: &EngineStatus, library: &[EffectEntry], language: Language) -> Vec<String> {
+    let line = |key: &str, name: &str, effect: &str| {
+        let rule = if name.is_empty() {
+            effect_label(effect, library, language)
+        } else {
+            name.to_owned()
+        };
+        i18n::t(language, key, &BTreeMap::from([("rule", rule)]))
+    };
+    let interruption = status
+        .interruption
+        .iter()
+        .map(|i| line("tray.interruptedBy", &i.name, &i.effect));
+    let overlays = status.overlays.iter().map(|o| {
+        let key = if o.drawn {
+            "effects.overlayDrawn"
+        } else {
+            "effects.overlayWaiting"
+        };
+        line(key, &o.name, &o.effect)
+    });
+    interruption.chain(overlays).collect()
 }
 
 /// How an effect a rule shows is named to a person: the library's name, or the
@@ -784,13 +825,14 @@ fn perform(app: &AppHandle, action: Action) {
         } => {
             // The window's path, as for a device: the region's saved
             // settings, the others untouched, the gesture ending a rule.
-            if let Err(e) = crate::runtime::start_saved_region(app, device, &region, &effect) {
-                tracing::error!(
+            match crate::runtime::start_saved_region(app, device, &region, &effect) {
+                Ok(()) => record(app, device, Some(&region), &effect),
+                Err(e) => tracing::error!(
                     device = %device,
                     region,
                     effect,
                     "effect not started from the system tray: {e}"
-                );
+                ),
             }
             report_change(app);
         }
@@ -804,7 +846,7 @@ fn perform(app: &AppHandle, action: Action) {
         }
         // Both report the change themselves, through the command they share
         // with the window.
-        Action::Resume { device } => crate::automations::resume_device(app.clone(), device),
+        Action::Resume { device } => crate::automations::resume(app, device, Cause::Tray),
         Action::ToggleAutomations => toggle_automations(app),
     }
 }
@@ -888,7 +930,15 @@ fn start(app: &AppHandle, device: DeviceRef, effect: &str) {
         // it. One line per click floods nobody: the transitions rule targets
         // per-frame logging, not a human gesture.
         tracing::error!(device = %device, effect, "effect not started from the system tray: {e}");
+        return;
     }
+    record(app, device, None, effect);
+}
+
+/// An effect started from the menu, in the window's list of changes.
+fn record(app: &AppHandle, device: DeviceRef, region: Option<&str>, effect: &str) {
+    let effect = effect.to_owned();
+    crate::activity::record(app, device, region, Change::Effect { effect }, Cause::Tray);
 }
 
 /// Toggles the keyboard output, **based on the engine state**.
@@ -908,7 +958,9 @@ fn toggle_output(app: &AppHandle, device: DeviceRef) {
         return;
     };
 
-    crate::runtime::set_output_to_keyboard(app.state(), device, !current.status.to_keyboard);
+    let on = !current.status.to_keyboard;
+    crate::runtime::set_output_to_keyboard(app.state(), device, on);
+    crate::activity::record(app, device, None, Change::Output { on }, Cause::Tray);
 }
 
 /// The firmware's `Effect::Off`: zero cost, and it survives closing.
@@ -939,7 +991,9 @@ fn turn_off_device(app: &AppHandle, device: DeviceRef) {
         // window — while the menu was open. The item was enabled when the menu
         // was built; the device was gone by the time of the click.
         tracing::warn!(device = %device, "turn-off refused from the system tray: {e}");
+        return;
     }
+    record(app, device, None, crate::OFF);
 }
 
 // ---------------------------------------------------------------- installation
@@ -1101,6 +1155,85 @@ mod tests {
             Action::Resume { device: DEVICE },
             Action::ToggleAutomations,
         ]
+    }
+
+    /// The running effect's line counts the layers drawing over it, in the
+    /// menu's language (`layers-ui.md` §4.8); without one it is the name alone.
+    #[test]
+    fn an_effect_with_layers_says_how_many() {
+        assert_eq!(
+            effect_line("Diagonal wave", 0, Language::En),
+            "Diagonal wave"
+        );
+        assert_eq!(
+            effect_line("Diagonal wave", 1, Language::En),
+            "Diagonal wave + 1 layer"
+        );
+        assert_eq!(
+            effect_line("Diagonal wave", 2, Language::En),
+            "Diagonal wave + 2 layers"
+        );
+        for (language, line) in [
+            (Language::Fr, "Wave + 2 calques"),
+            (Language::Es, "Wave + 2 capas"),
+            (Language::De, "Wave + 2 Ebenen"),
+            (Language::Pt, "Wave + 2 camadas"),
+            (Language::Zh, "Wave + 2 个图层"),
+            (Language::Ja, "Wave + レイヤー 2 個"),
+        ] {
+            assert_eq!(effect_line("Wave", 2, language), line);
+        }
+        let layer = |running| crate::runtime::LayerEngineStatus {
+            layer: "l1".into(),
+            running,
+            effect_id: Some("shipped:Rain".into()),
+            error: None,
+            reads_private: false,
+        };
+        assert_eq!(
+            running_layers(&[layer(true), layer(false)]),
+            1,
+            "a stopped one draws nothing"
+        );
+    }
+
+    /// Every rule at work on a device is named, by its effect without a name,
+    /// whether it interrupts, draws over or waits.
+    #[test]
+    fn the_rules_at_work_on_a_device_are_named() {
+        let overlay = |name: &str, drawn| crate::automations::OverlayStatus {
+            rule: "r".into(),
+            name: name.into(),
+            effect: crate::OFF.into(),
+            until: None,
+            drawn,
+        };
+        let mut status = EngineStatus::default();
+        let lines = |s: &EngineStatus, language| rule_lines(s, &[], language);
+        assert!(lines(&status, Language::En).is_empty());
+
+        status.overlays = vec![overlay("Match", true), overlay("", false)];
+        assert_eq!(
+            lines(&status, Language::En),
+            [
+                "Match adds a layer",
+                "Off waits for one of Candeo’s effects"
+            ]
+        );
+        status.interruption = Some(crate::automations::InterruptionStatus {
+            rule: "c".into(),
+            name: "Clock".into(),
+            effect: "shipped:Clock".into(),
+            until: None,
+        });
+        assert_eq!(
+            lines(&status, Language::Fr),
+            [
+                "Interrompu par Clock",
+                "Match ajoute un calque",
+                "Éteint attend un effet de Candeo"
+            ]
+        );
     }
 
     /// A region's effect is written `regionEffect:<vid>:<pid>:<region>:<effect>`,

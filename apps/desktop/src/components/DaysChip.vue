@@ -9,7 +9,7 @@
 import { computed } from 'vue'
 
 import { EVERY_DAY, WEEKDAYS, WEEKEND, same, type Days } from '../composables/rules'
-import { currentLanguage, t } from '../i18n'
+import { joinNames, languageTag, t } from '../i18n'
 
 const props = defineProps<{ days: Days; disabled: boolean }>()
 
@@ -22,7 +22,7 @@ const WEEK: readonly number[] = [1, 2, 3, 4, 5, 6, 0]
 const SUNDAY_MS = 3 * 86_400_000
 
 function dayName(day: number): string {
-  return new Intl.DateTimeFormat(currentLanguage(), { weekday: 'short', timeZone: 'UTC' }).format(
+  return new Intl.DateTimeFormat(languageTag(), { weekday: 'short', timeZone: 'UTC' }).format(
     new Date(SUNDAY_MS + day * 86_400_000),
   )
 }
@@ -32,7 +32,7 @@ const text = computed(() => {
   if (same(props.days, WEEKDAYS)) return t('automations.weekdays')
   if (same(props.days, WEEKEND)) return t('automations.weekend')
   const names = WEEK.filter((d) => props.days.includes(d)).map(dayName)
-  return t('automations.onDays', { days: names.join(', ') })
+  return t('automations.onDays', { days: joinNames(names) })
 })
 
 function toggle(day: number): void {

@@ -14,7 +14,7 @@ use oxc::syntax::module_record::{
 };
 
 use crate::position::{line_column, sorted};
-use crate::{Diagnostic, API_MODULE};
+use crate::{Diagnostic, Step, API_MODULE};
 
 /// The names a module exports, read from its syntax.
 pub(crate) fn exports_of(js: &str) -> Vec<String> {
@@ -51,6 +51,7 @@ pub(crate) fn check(source: &str, js: &str, api_exports: &[String]) -> Vec<Diagn
     let at = |offset: u32, message: String| {
         let (line, column) = line_column(source, offset as usize);
         Diagnostic {
+            step: Step::Import,
             line,
             column,
             message,
@@ -73,17 +74,25 @@ pub(crate) fn check(source: &str, js: &str, api_exports: &[String]) -> Vec<Diagn
         if entry.module_request.name.as_str() != API_MODULE {
             continue;
         }
+        let offset = source_record
+            .import_entries
+            .iter()
+            .find(|e| e.local_name.name.as_str() == entry.local_name.name.as_str())
+            .map_or(0, |e| e.local_name.span.start);
         let wanted = match &entry.import_name {
             ImportImportName::Name(name) => name.name.to_string(),
             ImportImportName::Default(_) => "default".to_string(),
             ImportImportName::NamespaceObject => continue,
+            // `import source api from …`: a proposal the engine does not know.
+            ImportImportName::Source(_) => {
+                problems.push(at(
+                    offset,
+                    format!("import source is not supported: import {{ … }} from '{API_MODULE}'"),
+                ));
+                continue;
+            }
         };
         if !api_exports.contains(&wanted) {
-            let offset = source_record
-                .import_entries
-                .iter()
-                .find(|e| e.local_name.name.as_str() == entry.local_name.name.as_str())
-                .map_or(0, |e| e.local_name.span.start);
             problems.push(at(
                 offset,
                 if wanted == "default" {

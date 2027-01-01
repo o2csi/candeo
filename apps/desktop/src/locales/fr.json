@@ -1,12 +1,13 @@
 {
   "app": {
-    "title": "Candeo - {summary}",
+    "title": "Candeo {build} - {summary}",
     "tabs": {
       "effects": "Effets",
       "automations": "Automatisations",
       "devices": "Périphériques",
       "settings": "Réglages",
-      "games": "Jeux"
+      "games": "Jeux",
+      "activity": "Activité"
     },
     "theme": {
       "label": "Thème",
@@ -14,8 +15,104 @@
       "light": "Thème clair",
       "dark": "Thème sombre"
     },
+    "listSeparator": ", ",
     "dismiss": "Fermer ce message",
     "openWindowsSecurity": "Ouvrir Sécurité Windows"
+  },
+  "welcome": {
+    "label": "Bienvenue",
+    "hello": {
+      "title": "Bienvenue dans Candeo",
+      "lead": "L'essentiel en une minute : un premier effet, puis un calque par-dessus."
+    },
+    "ready": {
+      "title": "Votre appareil est prêt | Vos appareils sont prêts",
+      "lead": "Candeo n'éclaire que ce que vous pilotez, et vous pouvez le libérer à tout moment."
+    },
+    "untried": {
+      "title": "Votre appareil peut être essayé | Vos appareils peuvent être essayés",
+      "lead": "Candeo le reconnaît, mais personne n'a encore vérifié comment il s'allume. | Candeo les reconnaît, mais personne n'a encore vérifié comment ils s'allument."
+    },
+    "unsupported": {
+      "title": "Votre appareil n'est pas encore pris en charge | Vos appareils ne sont pas encore pris en charge",
+      "lead": "Candeo le voit, mais ne sait pas encore l'éclairer. | Candeo les voit, mais ne sait pas encore les éclairer."
+    },
+    "none": {
+      "title": "Branchez votre clavier",
+      "lead": "Il apparaît ici dès que Candeo le reconnaît."
+    },
+    "effect": {
+      "title": "Choisissez un premier effet",
+      "lead": "Il s'allume tout de suite, et vous pouvez tous les essayer.",
+      "demo": "Cliquez pour voir chaque effet sur le dessin."
+    },
+    "layer": {
+      "title": "Superposez un calque",
+      "lead": "Un calque pose un second effet sur une partie du clavier, sans toucher au reste. Essayez sur les touches de déplacement.",
+      "add": "Ajouter un calque sur les touches de déplacement",
+      "remove": "Retirer le calque"
+    },
+    "controlDevice": "Piloter {name}",
+    "itsEffect": "Choisir son effet",
+    "toDevices": "Essayer dans Périphériques",
+    "ask": "Demander sa prise en charge",
+    "supported": "Voir les appareils pris en charge",
+    "progress": "Étape {n} sur {total}",
+    "start": "Commencer",
+    "later": "Plus tard",
+    "back": "Retour",
+    "next": "Continuer",
+    "done": "Terminer",
+    "skip": "Passer le guide"
+  },
+  "tour": {
+    "offer": {
+      "title": "Faire le tour de Candeo ?",
+      "text": "{n} arrêts pour voir où se trouve chaque chose.",
+      "start": "Faire la visite",
+      "later": "Plus tard"
+    },
+    "effects": {
+      "title": "Tous vos effets",
+      "text": "Cliquez sur un effet pour en voir un aperçu, puis sur Appliquer pour l'envoyer à votre appareil."
+    },
+    "layers": {
+      "title": "Vos calques",
+      "text": "Ajoutez ici un autre effet, sur les touches de votre choix."
+    },
+    "follow": {
+      "title": "Des réglages vivants",
+      "text": "Un réglage peut suivre le son, ou l'activité de votre ordinateur."
+    },
+    "automations": {
+      "title": "Au bon moment",
+      "text": "Une règle affiche un effet quand vous l'avez décidé, puis vous rend votre éclairage."
+    },
+    "devices": {
+      "title": "Vos appareils",
+      "text": "Pilotez ou libérez un appareil quand vous voulez."
+    },
+    "games": {
+      "title": "Vos parties",
+      "text": "Connectez un jeu : ce qui s'y passe peut s'afficher sur vos touches."
+    },
+    "gamesOff": {
+      "title": "Vous jouez ?",
+      "text": "Cochez cette case pour afficher l'onglet Jeux. Vous y connectez un jeu : ce qui s'y passe peut alors s'afficher sur vos touches."
+    },
+    "activity": {
+      "title": "Qui a changé quoi ?",
+      "text": "Votre éclairage a changé tout seul ? L'explication est ici."
+    },
+    "help": {
+      "title": "À vous de jouer",
+      "text": "Le guide et la visite se relancent d'ici."
+    },
+    "progress": "{n} sur {total}",
+    "quit": "Quitter",
+    "back": "Retour",
+    "next": "Suivant",
+    "done": "Terminer"
   },
   "effects": {
     "columns": {
@@ -52,12 +149,6 @@
       "user": "à vous",
       "game": "jeux"
     },
-    "natures": {
-      "hardware": "matériel",
-      "builtin": "intégré",
-      "user": "à vous"
-    },
-    "modified": "{nature} · modifié",
     "readsKeys": "réagit aux frappes",
     "readsClock": "lit l'horloge",
     "readsSignals": "lit les signaux",
@@ -70,6 +161,8 @@
     "interruptedUntil": "{rule} — jusqu'à {time}, puis {applied}",
     "interruptedUntilAlone": "{rule} — jusqu'à {time}",
     "interruptedOpen": "{rule} — jusqu'à reprise",
+    "overlayDrawn": "{rule} ajoute un calque",
+    "overlayWaiting": "{rule} attend un effet de Candeo",
     "resume": "Reprendre",
     "costs": {
       "host": "boucle hôte · tourne fenêtre fermée",
@@ -94,14 +187,6 @@
     "restore": "Restaurer",
     "forgetSettings": "Oublier ses réglages",
     "preview": {
-      "device": "Images du moteur, exactement celles qui partent vers l'appareil.",
-      "hardware": "Exécuté par le micrologiciel : l'application ne reçoit pas ses images, il n'y a rien à animer ici.",
-      "illustration": "Exécuté par le micrologiciel. Ceci est le dessin qu'en fait l'application, pas les images de l'appareil.",
-      "noDevice": "Aperçu sur le gabarit par défaut : rien n'est envoyé nulle part, et aucun appareil n'est piloté.",
-      "elsewhere": "Aperçu : rien n'est envoyé à l'appareil, où « {name} » continue de tourner.",
-      "apply": "Aperçu : rien n'est envoyé à l'appareil. « Appliquer » y envoie celui-ci.",
-      "stopped": "L'aperçu s'est arrêté sur une erreur.",
-      "starting": "Aperçu en préparation…",
       "defaultLayout": "Dessin d'après le gabarit par défaut : aucun appareil ouvert."
     },
     "frozen": "L'aperçu ne tourne pas. Les valeurs ci-dessous restent retenues, et « Appliquer » lancera l'effet avec.",
@@ -118,8 +203,6 @@
     "duplicate": "Dupliquer",
     "restoreOriginal": "Rétablir l'original",
     "delete": "Supprimer",
-    "footerHardware": "exécuté par l'appareil · rien à modifier",
-    "footerPreview": "l'aperçu tourne dès la sélection · « Appliquer » envoie à l'appareil",
     "deleteTitle": "Supprimer « {name} » ?",
     "deleteDetail": "Le fichier de l'effet est supprimé : c'est du code écrit à la main, et rien ne le réinstalle. Les réglages retenus pour lui sont oubliés, et sa boucle s'arrête sur les appareils où il tourne. Les autres effets ne sont pas touchés.",
     "deleteConfirm": "Supprimer définitivement",
@@ -195,6 +278,235 @@
       "zones": "Aperçu de {layout}, région {region} : {n} zone éclairée sur {total} | Aperçu de {layout}, région {region} : {n} zones éclairées sur {total}"
     }
   },
+  "layers": {
+    "title": "Calques",
+    "stackOf": "Calques de {target}",
+    "add": "Ajouter un calque",
+    "newChoose": "Nouveau calque · choisissez un effet",
+    "newOf": "Nouveau calque · {effect}",
+    "limit": "Huit effets au plus, base comprise",
+    "base": "base",
+    "baseHardware": "base · effet matériel",
+    "line": "{mask} · {blend} {opacity}",
+    "lookLine": "{blend} {opacity}",
+    "rowName": "{effect}, {line}, calque {n} sur {total}",
+    "baseName": "{effect}, base",
+    "moveUp": "Monter",
+    "moveDown": "Descendre",
+    "moveUpOf": "Monter « {name} »",
+    "moveDownOf": "Descendre « {name} »",
+    "swap": "Échanger avec la base",
+    "swapOf": "Échanger « {name} » avec la base",
+    "swapUp": "Échanger avec le calque au-dessus",
+    "swapUpOf": "Échanger « {name} » avec le calque au-dessus",
+    "drag": "Glisser pour changer l'ordre",
+    "remove": "Retirer",
+    "removeOf": "Retirer « {name} »",
+    "removed": "Calque retiré",
+    "undo": "Annuler",
+    "failed": "Arrêté sur une erreur",
+    "nothingHere": "Rien à éclairer ici",
+    "nothingHereCard": "Ce masque n'éclaire rien sur cet appareil : choisissez-en un autre.",
+    "waiting": "Un effet matériel tourne : les calques attendent un effet de Candeo.",
+    "withLayers": "{effect} + {n} calque | {effect} + {n} calques",
+    "state": {
+      "live": "En direct sur l'appareil",
+      "preview": "Aperçu · rien n'est envoyé",
+      "hardware": "Effet matériel · aperçu approximatif"
+    },
+    "solo": "Ce calque seul",
+    "rules": {
+      "title": "Ajouté par vos règles",
+      "drawn": "affiché en ce moment",
+      "waiting": "attend un effet de Candeo",
+      "idle": "pas en ce moment",
+      "openGames": "Ouvrir dans Jeux",
+      "openAutomations": "Ouvrir dans Automatisations"
+    },
+    "card": {
+      "base": "Base",
+      "baseHardware": "Base · effet matériel",
+      "layer": "Calque {n} sur {total}",
+      "new": "Nouveau calque",
+      "newFrom": "Nouveau calque · depuis « {name} »",
+      "replacedBy": "Calque {n} sur {total} · remplacé par « {name} »",
+      "choose": "Choisissez un effet",
+      "chooseHint": "Un effet ou un de vos calques, dans la galerie.",
+      "saveLayer": "Enregistrer le calque…",
+      "duringMatch": "L'afficher pendant une partie"
+    },
+    "look": {
+      "title": "Masque et mélange",
+      "mask": "Masque",
+      "blend": "Mélange",
+      "opacity": "Opacité",
+      "follows": "Ce que suit l'opacité",
+      "sound": "Son suivi par l'opacité",
+      "system": "Valeur système suivie par l'opacité",
+      "signal": "Signal suivi par l'opacité"
+    },
+    "blends": {
+      "cover": "Couvrir",
+      "add": "Additionner",
+      "screen": "Éclaircir",
+      "multiply": "Teinter"
+    },
+    "blendSentences": {
+      "cover": "Ses couleurs remplacent ce qui est dessous.",
+      "add": "Ajoute sa lumière à ce qui est dessous. Le noir ne change rien.",
+      "screen": "Éclaircit ce qui est dessous, plus doucement qu'Additionner. Le noir ne change rien.",
+      "multiply": "Teinte ou assombrit ce qui est dessous. Le blanc ne change rien."
+    },
+    "effect": {
+      "title": "Effet",
+      "builtin": "Intégré",
+      "user": "À vous",
+      "hardware": "Matériel",
+      "modified": "{origin} · modifié"
+    },
+    "mask": {
+      "whole": "Tout l'appareil",
+      "wholeRegion": "Toute la région",
+      "keys": "{name} · {n} touche | {name} · {n} touches",
+      "zones": "{name} · {n} zone | {name} · {n} zones",
+      "chosenKeys": "Touches choisies · {n} touche | Touches choisies · {n} touches",
+      "chosenZones": "Zones choisies · {n} zone | Zones choisies · {n} zones",
+      "chooseKeys": "Choisir les touches…",
+      "chooseZones": "Choisir les zones…",
+      "unknown": "Masque supprimé",
+      "actions": "Actions du masque « {name} »",
+      "actionsChosen": "Actions des touches choisies",
+      "usedBy": "Utilisé par {n} calque | Utilisé par {n} calques",
+      "editKeys": "Modifier les touches…",
+      "editZones": "Modifier les zones…",
+      "rename": "Renommer…",
+      "delete": "Supprimer",
+      "saveAs": "Enregistrer comme masque…",
+      "deleted": "« {name} » supprimé · {n} calque garde ses touches | « {name} » supprimé · {n} calques gardent ses touches",
+      "undo": "Annuler"
+    },
+    "groups": {
+      "escape": "Échap",
+      "wasd": "Touches de déplacement",
+      "arrows": "Flèches",
+      "functionRow": "Touches de fonction",
+      "numberRow": "Touches des chiffres",
+      "numpad": "Pavé numérique",
+      "modifiers": "Maj, Ctrl, Alt et Windows",
+      "navigation": "Touches de navigation",
+      "space": "Barre d'espace"
+    },
+    "select": {
+      "bar": "Choisir les touches",
+      "board": "Touches à éclairer",
+      "hintKeys": "Cliquez les touches à éclairer :",
+      "hintZones": "Cliquez les zones à éclairer :",
+      "editing": "Modifier « {name} », utilisé par {n} calque : | Modifier « {name} », utilisé par {n} calques :",
+      "countKeys": "{n} touche | {n} touches",
+      "countZones": "{n} zone | {n} zones",
+      "none": "Tout désélectionner",
+      "cancel": "Annuler",
+      "done": "Valider",
+      "update": "Mettre à jour le masque",
+      "key": "Touche {n}",
+      "zone": "Zone {n}"
+    },
+    "apply": {
+      "toLayer": "Appliquer à ce calque",
+      "add": "Ajouter le calque",
+      "cancelPreview": "Annuler l'aperçu"
+    },
+    "save": {
+      "layerTitle": "Enregistrer le calque",
+      "maskTitle": "Enregistrer comme masque",
+      "renameLayerTitle": "Renommer le calque « {name} »",
+      "renameMaskTitle": "Renommer le masque « {name} »",
+      "name": "Nom",
+      "whatIsSaved": "Ce qui est enregistré",
+      "effect": "Effet",
+      "effectValue": "{effect}, avec ses réglages",
+      "mask": "Masque",
+      "linked": "Lié : il suivra les modifications du masque.",
+      "blend": "Mélange",
+      "opacity": "Opacité",
+      "opacityValue": "{opacity} %",
+      "opacityFollows": "{opacity} %, suit {source}",
+      "keys": "Touches",
+      "zones": "Zones",
+      "layerNote": "Il apparaîtra dans la galerie, sous « Vos calques ».",
+      "maskNote": "Il apparaîtra parmi les masques, avec son nom, et ce calque l'utilisera.",
+      "renameMaskNote": "Utilisé par {n} calque : il garde le masque. | Utilisé par {n} calques : ils gardent le masque.",
+      "cancel": "Annuler",
+      "save": "Enregistrer",
+      "rename": "Renommer",
+      "taken": "Ce nom est déjà pris.",
+      "sources": {
+        "sound": "le son",
+        "system": "l'ordinateur",
+        "signal": "le signal « {name} »"
+      }
+    },
+    "saved": {
+      "title": "Vos calques",
+      "line": "{effect} · {mask} · {blend} {opacity}",
+      "actions": "Actions du calque « {name} »",
+      "rename": "Renommer…",
+      "delete": "Supprimer",
+      "deleted": "« {name} » supprimé",
+      "undo": "Annuler"
+    },
+    "announce": {
+      "added": "Calque ajouté en haut",
+      "replaced": "Calque modifié",
+      "moved": "Calque déplacé en position {n} sur {total}",
+      "swapped": "« {name} » est maintenant la base",
+      "swappedUp": "« {name} » est maintenant un calque",
+      "removed": "Calque retiré",
+      "restored": "Calque rétabli",
+      "layerSaved": "« {name} » enregistré dans Vos calques",
+      "maskSaved": "Masque « {name} » enregistré",
+      "maskUpdated": "Masque mis à jour : {n} calque suit | Masque mis à jour : {n} calques suivent",
+      "maskDeleted": "Masque supprimé",
+      "maskRestored": "Masque rétabli",
+      "renamed": "Renommé « {name} »",
+      "savedDeleted": "Calque enregistré supprimé",
+      "savedRestored": "Calque enregistré rétabli"
+    }
+  },
+  "scenes": {
+    "title": "Vos scènes",
+    "actions": "Actions de la scène « {name} »",
+    "update": "Mettre à jour avec l'éclairage actuel…",
+    "deleted": "« {name} » supprimée",
+    "save": "Enregistrer la scène…",
+    "saveTitle": "Enregistrer la scène",
+    "saveNote": "Elle apparaîtra dans la galerie, sous « Vos scènes ».",
+    "updateTitle": "Mettre à jour la scène « {name} »",
+    "updateNote": "Ce que la scène contenait est remplacé.",
+    "updateConfirm": "Mettre à jour",
+    "renameTitle": "Renommer la scène « {name} »",
+    "card": "Scène",
+    "layers": "Calques",
+    "layer": "Calque {n}",
+    "readOnly": "Les réglages enregistrés dans la scène.",
+    "missingKeys": "{n} de ses touches n'est pas sur cet appareil. | {n} de ses touches ne sont pas sur cet appareil.",
+    "applied": "« {name} » appliquée",
+    "undone": "L'éclairage d'avant est rétabli",
+    "savedWithout": "« {name} » enregistrée sans :",
+    "saved": "« {name} » enregistrée dans Vos scènes",
+    "updated": "« {name} » mise à jour",
+    "restored": "Scène rétablie",
+    "export": "Exporter…",
+    "import": "Importer…",
+    "importTitle": "Importer une scène",
+    "importConfirm": "Importer",
+    "importNote": "Elle sera ajoutée à « Vos scènes ». Vos lumières ne changent que lorsque vous l'appliquez.",
+    "importNamed": "« {name} » est déjà pris : elle s'appellera « {free} ».",
+    "base": "Effet",
+    "yours": "{effect} (effet personnel)",
+    "exported": "« {name} » exportée : {file} est dans votre dossier Téléchargements.",
+    "imported": "« {name} » ajoutée à Vos scènes"
+  },
   "editor": {
     "back": "Retour",
     "name": "Nom de l'effet",
@@ -225,6 +537,11 @@
     "compileErrors": "{n} erreur dans l'effet — ligne {line} : {message} | {n} erreurs dans l'effet — ligne {line} : {message}",
     "savedButBroken": "L'effet est enregistré, mais il ne se charge pas",
     "saveTitle": "Mettre en forme et enregistrer (Ctrl+S)",
+    "fileChanged": "Le fichier a changé depuis que vous l'avez ouvert.",
+    "fileGone": "Le fichier n'existe plus.",
+    "loadVersion": "Charger la nouvelle version",
+    "replaceVersion": "La remplacer par ce texte",
+    "createAgain": "Recréer l'effet",
     "shortcuts": {
       "title": "Raccourcis clavier",
       "save": "Mettre en forme et enregistrer",
@@ -258,11 +575,12 @@
     "pauseAutomations": "Mettre en pause les automatisations",
     "notOpenTitle": "{name} — non ouvert",
     "notOpenReason": "Branché mais non ouvert — voir la fenêtre",
-    "unpluggedTitle": "{name} — débranché"
+    "unpluggedTitle": "{name} — débranché",
+    "withLayers": "{effect} + {n} calque | {effect} + {n} calques"
   },
   "automations": {
     "title": "Automatisations",
-    "lead": "Une règle interrompt l'effet appliqué sur un appareil pendant un temps, puis le lui rend.",
+    "lead": "Une règle affiche un effet pendant un temps, par-dessus votre éclairage ou à sa place, puis vous le rend.",
     "pause": "Mettre en pause les automatisations",
     "noDevice": "Aucun appareil piloté : pilotez-en un dans Appareils, puis choisissez-le dans une règle.",
     "dragHint": "Glisser pour changer l'ordre",
@@ -305,6 +623,14 @@
     "idleUnavailable": "Indisponible sur ce système.",
     "idleRuleUnavailable": "Ce système n'indique pas quand l'ordinateur est inactif : cette règle ne fait rien.",
     "untilBack": "jusqu'au retour de quelqu'un",
+    "app": "quand {name} est au premier plan",
+    "appField": "Quand une application est au premier plan",
+    "appName": "Programme",
+    "appUse": "Choisir",
+    "appInvalid": "Ce n'est pas le nom du fichier d'un programme, comme Code.exe.",
+    "appRuleUnavailable": "Ce système n'indique pas quelle application est au premier plan : cette règle ne fait rien.",
+    "whileInFront": "tant qu'elle y reste",
+    "untilPressed": "jusqu'à l'appui sur une de ses touches",
     "signal": "quand « {name} » vaut « {value} »",
     "signalField": "Quand un signal",
     "signalName": "Nom",
@@ -322,6 +648,101 @@
     "expressionHelp": "Cinq champs : minute heure jour-du-mois mois jour-de-la-semaine (0 est dimanche), ou six avec les secondes en premier. * veut dire n'importe lequel, */15 tous les 15, 1-5 une plage, 1,3,5 une liste.\nExemples : 0 * * * * toutes les heures · 30 12 * * 1-5 à 12:30 en semaine · 0 9-18 * * * toutes les heures de 9 h à 18 h · */30 * * * * * toutes les 30 secondes.",
     "signalSet": "quand « {name} » est présent",
     "signalAny": "n’importe quelle valeur"
+  },
+  "assistantRequest": {
+    "askedBy": "Demandé par",
+    "anAssistant": "Un assistant",
+    "final": "Ce changement est définitif.",
+    "refuse": "Refuser",
+    "always": "Ne plus demander pour appliquer ou arrêter un effet",
+    "uses": "Où il sert",
+    "goes": "Ce qui est supprimé avec lui",
+    "settings": "Réglages",
+    "code": "Nouveau code",
+    "setting": "Réglage",
+    "before": "Avant",
+    "after": "Après",
+    "follows": "suit {source}",
+    "signal": "le signal « {signal} »",
+    "preset": "Préréglage « {preset} »",
+    "rule": "Règle « {rule} »",
+    "unnamedRule": "Une règle sans nom",
+    "ruleEnds": "Ce qu'une règle y montre prend fin : {rule}.",
+    "othersReturn": "Les autres régions reprennent leur propre effet, si celui-ci peut encore démarrer.",
+    "use": {
+      "applied": "Appliqué sur {place}",
+      "layer": "Dans un calque sur {place}",
+      "runs": "En cours sur {place}",
+      "ruleLayer": "Calque de la règle « {rule} »",
+      "unnamedRuleLayer": "Calque d'une règle sans nom"
+    },
+    "applyEffect": {
+      "title": "Appliquer un effet ?",
+      "what": "« {effect} » démarre sur {place}.",
+      "replaces": "Il remplace « {effect} ».",
+      "action": "Appliquer"
+    },
+    "stopEffect": {
+      "title": "Arrêter un effet ?",
+      "what": "« {effect} » s'arrête sur {place}.",
+      "forgets": "« {effect} », appliqué à cet endroit, ne revient pas.",
+      "action": "Arrêter"
+    },
+    "replaceEffect": {
+      "title": "Remplacer un effet ?",
+      "what": "Le code de « {effect} » est remplacé.",
+      "action": "Remplacer"
+    },
+    "deleteEffect": {
+      "title": "Supprimer un effet ?",
+      "what": "« {effect} » est supprimé.",
+      "rulesStay": "Les règles qui le nomment restent, et ne montrent rien.",
+      "savedLayer": "Calque enregistré « {layer} »",
+      "keptSettings": "Les réglages gardés pour lui",
+      "action": "Supprimer"
+    },
+    "replacePreset": {
+      "title": "Remplacer un préréglage ?",
+      "what": "Le préréglage « {preset} » de « {effect} » est remplacé.",
+      "action": "Remplacer"
+    },
+    "deletePreset": {
+      "title": "Supprimer un préréglage ?",
+      "what": "Le préréglage « {preset} » de « {effect} » est supprimé.",
+      "action": "Supprimer"
+    }
+  },
+  "activity": {
+    "title": "Activité",
+    "lead": "Ce qui a changé votre éclairage, du plus récent au plus ancien. Oublié quand Candeo est quitté.",
+    "empty": "Rien n'a changé depuis le démarrage de Candeo.",
+    "when": "Quand",
+    "device": "Appareil",
+    "change": "Changement",
+    "cause": "Par",
+    "stopped": "{effect} arrêté",
+    "deleted": "{effect} supprimé",
+    "back": "Retour à {effect}",
+    "backToLighting": "Retour à votre éclairage",
+    "scene": "Scène « {name} »",
+    "layerAdded": "Calque {effect} ajouté",
+    "layerChanged": "Calque {effect} modifié",
+    "layerRemoved": "Calque {effect} retiré",
+    "layersReordered": "Ordre des calques modifié",
+    "brightness": "Luminosité {n} %",
+    "split": "Scindé en régions",
+    "whole": "De nouveau entier",
+    "outputOn": "Envoyé à l'appareil",
+    "outputOff": "N'est plus envoyé à l'appareil",
+    "controlled": "Piloté",
+    "released": "Libéré",
+    "byWindow": "Vous",
+    "byTray": "Vous, depuis la zone de notification",
+    "byResumed": "Candeo, à la reprise",
+    "byRule": "Règle « {rule} »",
+    "byTry": "Vous, en essayant la règle « {rule} »",
+    "byEnd": "Règle « {rule} » terminée",
+    "bySignal": "Règle « {rule} », sur le signal « {signal} »"
   },
   "devices": {
     "title": "Périphériques",
@@ -426,12 +847,50 @@
     "presetNameTooLong": "Un nom de préréglage compte {max} caractères au plus.",
     "presetExists": "Cet effet a déjà un préréglage nommé « {name} » : choisissez un autre nom.",
     "presetNotFound": "Cet effet n'a plus de préréglage nommé « {name} ».",
+    "sceneNameEmpty": "Une scène doit avoir un nom.",
+    "sceneNameTooLong": "Un nom de scène compte {max} caractères au plus.",
+    "sceneExists": "Une scène s'appelle déjà « {name} » : choisissez un autre nom.",
+    "sceneNotFound": "Aucune scène ne s'appelle plus « {name} ».",
+    "sceneNoBase": "Aucun effet n'est appliqué ici : appliquez-en un d'abord.",
+    "sceneNotHere": "« {name} » ne peut pas tourner sur ces lumières.",
+    "sceneEffectMissing": "L'effet « {name} » n'est plus dans la bibliothèque.",
+    "sceneEffectNotReady": "L'effet « {name} » n'est pas prêt : ouvrez la bibliothèque, puis réessayez.",
+    "sceneUndoOver": "L'éclairage a changé depuis : il n'y a plus rien à annuler.",
+    "sceneRestoreOver": "Les scènes ont changé depuis : celle-ci ne peut plus être remise.",
+    "sceneFileInvalid": "Ce fichier n'est pas une scène Candeo.",
+    "sceneFileNotRead": "Ce fichier n'a pas pu être lu : vérifiez qu'il est toujours là, puis choisissez-le à nouveau.",
+    "sceneFileNewer": "Cette scène vient d'un Candeo plus récent : mettez Candeo à jour, puis réessayez.",
+    "sceneFileTooLarge": "Un fichier de scène fait 1 Mo au plus.",
+    "sceneFileNotWritten": "Le fichier n'a pas pu être écrit dans votre dossier Téléchargements : vérifiez que Candeo peut y écrire, puis réessayez.",
+    "sceneFileNoFolder": "Aucun dossier Téléchargements n'a été trouvé sur cet ordinateur.",
+    "sceneFileUnknown": "« {name} » contient des réglages que cette version de Candeo ne connaît pas : mettez Candeo à jour, puis réessayez.",
+    "sceneEffectUnreadable": "L'effet « {name} » ne peut pas être lu pour le moment.",
+    "layerTooMany": "{max} effets au plus tournent sur un appareil ou une région, base comprise : retirez d'abord un calque.",
+    "layerNotFound": "Ce calque n'est plus là : choisissez-en un autre.",
+    "layerNotHere": "« {name} » ne peut pas tourner sur ces lumières : choisissez un autre effet ou un autre masque.",
+    "layerBlendUnknown": "« {blend} » n'est pas un mélange : choisissez Couvrir, Additionner, Éclaircir ou Teinter.",
+    "layerOpacityInvalid": "Une opacité de {opacity} sort de 0 à 100 : choisissez-en une entre les deux.",
+    "layerNameEmpty": "Un calque enregistré doit avoir un nom.",
+    "layerNameTooLong": "Un nom de calque enregistré compte {max} caractères au plus.",
+    "layerNameTaken": "Un calque enregistré s'appelle déjà « {name} » : choisissez un autre nom.",
+    "layerSavedNotFound": "Aucun calque enregistré ne s'appelle plus « {name} ».",
+    "maskLightsNothing": "Ce masque n'éclaire rien sur cet appareil : choisissez-en un autre.",
+    "maskGroupUnknown": "Aucun groupe de touches ne s'appelle « {group} » : choisissez-en un dans la liste.",
+    "maskRegionUnknown": "Cet appareil n'a pas de région « {region} » : choisissez-en une dans la liste.",
+    "maskKeyInvalid": "« {key} » n'est pas un code de touche : choisissez les touches sur le clavier.",
+    "maskSavedNotAlone": "Un masque qui nomme un masque enregistré ne nomme rien d'autre : gardez l'un ou l'autre.",
+    "maskUnknown": "Ce masque vient d'un Candeo plus récent : mettez Candeo à jour pour l'utiliser.",
+    "maskNotFound": "Ce masque enregistré n'existe plus : choisissez-en un autre.",
+    "maskNameEmpty": "Un masque doit avoir un nom.",
+    "maskNameTooLong": "Un nom de masque compte {max} caractères au plus.",
+    "maskNameTaken": "Un masque s'appelle déjà « {name} » : choisissez un autre nom.",
     "builtinNotSaved": "« {name} » est un effet intégré : dupliquez-le pour le modifier.",
     "builtinNotRenamed": "« {name} » est un effet intégré : dupliquez-le pour le renommer.",
     "builtinNotDeleted": "« {name} » est un effet intégré : il ne se supprime pas depuis Candeo.",
     "notBuiltin": "« {name} » n'est pas un effet intégré.",
     "builtinNameTaken": "Un effet à vous s'appelle déjà « {name} » : renommez-le pour restaurer l'intégré.",
     "effectChanged": "« {name} » a changé pendant sa compilation : actualisez la bibliothèque.",
+    "effectFileChanged": "« {name} » a changé depuis sa lecture : chargez la nouvelle version ou remplacez-la.",
     "effectNotCompiled": "« {name} » n'est pas encore compilé : actualisez la bibliothèque.",
     "effectBroken": "« {name} » ne se charge pas : {error}",
     "effectNotStarted": "« {name} » n'a pas démarré : {error}",
@@ -446,7 +905,18 @@
     "deviceWrite": "Écriture impossible vers cet appareil : {detail}",
     "deviceClosed": "Appareil refermé après trop d'écritures refusées : reconnectez-le depuis Périphériques, et éteignez puis rallumez la machine s'il persiste.",
     "mcpInvalidArguments": "Les arguments ne conviennent pas à l'outil : {detail}",
-    "mcpTooManyCalls": "Trop d'appels : {max} par seconde au plus."
+    "mcpTooManyCalls": "Trop d'appels : {max} par seconde au plus.",
+    "mcpEffectNotReady": "« {name} » ne se charge pas, ou n'est pas encore compilé : get_effect dit lequel.",
+    "mcpEffectFails": "« {name} » ne fonctionne pas à cet endroit : ses diagnostics disent pourquoi.",
+    "mcpEffectNotStarted": "« {name} » n'a pas démarré. L'éclairage est resté le même.",
+    "mcpConfirmationPending": "La demande précédente attend encore sa réponse : attendez-la avant de demander un autre changement.",
+    "mcpDeclined": "Demande refusée. Ne la refaites que si la personne le dit.",
+    "mcpNotConfirmed": "Personne n'a répondu à temps dans la fenêtre de Candeo : rien n'a changé.",
+    "mcpChangedMeanwhile": "Ce qui était accepté a changé avant la réponse : rien n'a été fait. Relisez l'état, puis redemandez.",
+    "mcpPartlyDone": "Le changement n'a été fait qu'en partie : relisez l'état avant toute autre chose.",
+    "mcpCallEnded": "L'appel s'est terminé avant le changement : rien n'a été fait.",
+    "effectNameInUse": "« {name} » est un effet absent du dossier, encore utilisé par un périphérique ou une règle. Choisissez un autre nom.",
+    "effectInvalid": "« {name} » n'a pas été enregistré : il ne se charge pas. Corrigez ce que disent ses diagnostics."
   },
   "settings": {
     "title": "Réglages",
@@ -456,8 +926,18 @@
       "system": "Système ({language})",
       "names": {
         "en": "English",
-        "fr": "Français"
+        "fr": "Français",
+        "es": "Español",
+        "de": "Deutsch",
+        "pt": "Português (Brasil)",
+        "zh": "简体中文",
+        "ja": "日本語"
       }
+    },
+    "help": {
+      "title": "Aide",
+      "guide": "Revoir le guide",
+      "tour": "Refaire la visite"
     },
     "startup": {
       "title": "Démarrage",
@@ -535,7 +1015,8 @@
     "assistants": {
       "title": "Assistants",
       "allow": "Permettre aux assistants d'utiliser Candeo",
-      "allowDetail": "Les assistants de cet ordinateur qui parlent MCP, comme Claude ou Cursor, lisent les périphériques, les dispositions, les effets, les préréglages et les règles. Ils ne changent rien.",
+      "allowDetail": "Les assistants de cet ordinateur qui parlent MCP, comme Claude ou Cursor, lisent les périphériques, les dispositions, les effets, les préréglages et les règles, et ajoutent des effets et des préréglages. Candeo vous demande votre accord avant que l'un d'eux remplace ou supprime quoi que ce soit et, sauf si vous désactivez cette demande, avant qu'il applique ou arrête un effet.",
+      "ask": "Demander avant qu'un assistant applique ou arrête un effet",
       "none": "Aucun assistant connecté.",
       "connected": "Connectés en ce moment",
       "unnamed": "Un assistant qui n'a pas donné de nom",
@@ -610,6 +1091,7 @@
       "forgetParams": "Les réglages retenus pour chaque effet, sur chaque appareil, sont oubliés.",
       "forgetRules": "Les règles d'automatisation sont supprimées.",
       "forgetPresets": "Les préréglages sont supprimés.",
+      "forgetScenes": "Les scènes sont supprimées.",
       "forgetSignals": "Les signaux ne sont plus reçus, et leur jeton est oublié.",
       "forgetAssistants": "Les assistants ne peuvent plus se connecter.",
       "effectsKept": "Vos effets ne sont pas touchés.",
@@ -617,6 +1099,17 @@
       "confirm": "Remettre au défaut",
       "cancel": "Annuler"
     }
+  },
+  "place": {
+    "question": "Mon éclairage",
+    "keep": "Garder mon éclairage dessous",
+    "replace": "Remplacer mon éclairage",
+    "where": "Où l'effet s'affiche",
+    "topKeys": "Touches de fonction et des chiffres",
+    "byHand": "Réglé à la main",
+    "dark": "Rien ne s'y allume sur : {names}.",
+    "over": "par-dessus mon éclairage",
+    "inPlace": "à la place de mon éclairage"
   },
   "games": {
     "title": "Jeux",
@@ -642,6 +1135,6 @@
     "unchanged": "Votre éclairage reste tel quel pendant une partie.",
     "useEffect": "Utiliser son effet",
     "ruleName": "Pendant une partie de {game}",
-    "ruleNote": "Une règle, listée dans Automatisations : votre effet revient après la partie."
+    "ruleNote": "Une règle, listée dans Automatisations : votre éclairage revient après la partie."
   }
 }

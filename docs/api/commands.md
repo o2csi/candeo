@@ -491,12 +491,16 @@ Listing reads and hashes files, and **runs nothing**. A file that cannot be read
 or whose name the application would refuse, is skipped rather than failing the
 whole list. The swatch travels with the entry, not behind a second call.
 
-### `save_effect_source(key, source, create) -> string`
+### `save_effect_source(key, source, expected) -> string`
 
 Writes `<name>.ts` in the user's folder, for a `user:<name>` key, and returns the
-SHA-256 of what was written. `create` names the gesture, so that neither can do
-the other's job by accident: creating refuses a name one of the user's effects
-already has, in any case; saving again refuses a name none has. A `shipped:` key
+SHA-256 of what was written. `expected` is the source being replaced, or `null` to
+create the effect, so that neither gesture can do the other's job by accident:
+creating refuses a name one of the user's effects already has, in any case
+(`effectExists`); saving again refuses a name none has (`effectNotFound`), and a
+file that no longer holds `expected` (`effectFileChanged`), changed by an
+assistant or another program. Nothing is then written, and the editor offers to
+load that version, to replace it, or to create the effect again. A `shipped:` key
 is refused: a built-in is not saved over. The file is written through a temporary
 file and a rename, so that a Refresh never compiles half a file.
 
@@ -520,7 +524,7 @@ a file over 1 MiB or not UTF-8 text.
 Rust loads the module **once**, under the time budget swatch sampling uses, and
 reads what it declares: `description`, `params`, `apiVersion`. `description`,
 each parameter's `label` and each `choice` option's label are a string or a map
-of languages (`{ en, fr }`), kept
+of languages (`{ en, fr, … }`), kept
 as is: the window shows its language, then English, then the first entry. A
 description that is neither is dropped. The parameters are
 stored **as is**: their shape is that of `ParamSpec` in `@candeo/effects-api`, and
@@ -664,7 +668,8 @@ folder, so restoring never touches them.
 
 Renames one of the user's effects, `from` being its key and `to` its new name, and
 returns its new key. Renames the file and its cache, then moves every reference:
-the settings on all devices, and the loops running the effect, preview included.
+the settings on all devices, the rules that show or draw it, and the loops running
+the effect, preview included.
 A running effect **keeps running**: the loops keep the code they loaded, only the
 id they report changes. Refused for a built-in, and when `to` is not a valid name
 or is already the name of one of the user's effects — except the same effect under
@@ -753,6 +758,15 @@ without duplicating an effect.
 
 ---
 
+## Masks
+
+### `mask_choices(device, region) -> MaskChoices` · `resolve_mask(device, region, mask) -> number[]`
+
+What a mask can name on a target, and the positions one lights there, ascending.
+`MaskChoices` holds `groups`, `regions` and `savedMasks`, those lighting nothing
+left out. Without `region`, the target is the whole device, a split one included:
+a rule draws over all of it. Neither command writes anything.
+
 ## Settings
 
 ### `get_settings() -> Settings` · `set_settings(settings)`
@@ -761,7 +775,7 @@ without duplicating an effect.
 {
   preferences: {
     logLevel?: 'error' | 'warn' | 'info' | 'debug' | 'trace',
-    language?: 'en' | 'fr',       // absent : la langue du système
+    language?: Language,          // absent: the system's; one this version does not know reads as absent
     resumeEffects?: false,        // absent: a device that opens resumes its applied effect
     logFilesKept?: number,        // absent: 7; 0 keeps every log file
     theme?: 'light' | 'dark',     // absent: the system's
@@ -1207,10 +1221,12 @@ just been erased from the file, leaving it applied would make the screen lie.
 
 ```ts
 {
-  setting: 'system' | 'en' | 'fr',   // ce qui a été choisi
-  language: 'en' | 'fr',             // ce que l'interface affiche
-  system: 'en' | 'fr'                // la langue du système, pour le choix « Système »
+  setting: 'system' | Language,   // what was chosen
+  language: Language,             // what the interface shows
+  system: Language                // the system's, which the *System* choice names
 }
+
+type Language = 'en' | 'fr' | 'es' | 'de' | 'pt' | 'zh' | 'ja'
 ```
 
 `system`, the default, is not written to `settings.json`. It resolves in Rust, so
@@ -1300,7 +1316,7 @@ failing thirty frames in a row stops alone, its lights black. The device is
 turned off only when no region runs anything any more after failing; a region
 stopped by hand is dark, and the loop keeps it so.
 
-### `start_effect(device, region, id, params, bindings?)`
+### `start_effect(device, region, id, params, bindings?, expected?)`
 
 With a region, on a split device: starts the effect on that region, the others
 untouched, and remembers it as the region's applied effect. A region's effect
@@ -1314,6 +1330,10 @@ Loads the JavaScript compiled from the effect file's current bytes, refused whil
 starts the loop **of this device**. The engine makes
 no difference between the two: a shipped effect is a module loaded
 exactly like the one you just wrote.
+
+`expected` is the source someone means to start: a file that holds something else
+is refused with `effectFileChanged`, and nothing starts. The editor gives the
+version it read or saved; without it, whatever the file holds starts.
 
 Replaces the running effect **on this device**, if there was one — the previous
 stop is **awaited**, otherwise two loops would briefly write to the
@@ -1491,6 +1511,12 @@ previous one, without any error saying so.
       effect: string,              // the effect it shows
       until?: number               // epoch ms; absent for a rule that never stops
     },
+    overlays?: {                   // what rules draw over it, the first on top
+      rule: string, name: string,  // as in interruption
+      effect: string,              // the effect it draws
+      until?: number,              // epoch ms; absent when nobody knows
+      drawn: boolean               // false: waiting for an effect Candeo draws
+    }[],
     regions?: {                    // while the loop runs a split device's regions
       region: string,              // one per region of the definition, in its order
       running: boolean,
@@ -1522,8 +1548,8 @@ While a split device's loop runs its regions, `regions` says what each runs, and
 the device's own `running` is true while one of them does, its `effectId` and
 `error` null. During an interruption the loop runs the rule's effect over the
 whole device: `regions` is absent, and the device's fields describe that effect.
-`deviceError`, `reachingKeyboard`, `toKeyboard` and `interruption` are always the
-device's: one frame leaves per device.
+`deviceError`, `reachingKeyboard`, `toKeyboard`, `interruption` and `overlays` are
+always the device's: one frame leaves per device.
 
 `preview` carries neither `toKeyboard`, nor `reachingKeyboard`, nor `deviceError`:
 a preview loop has no hardware output, and those fields set to false would describe
@@ -1552,10 +1578,10 @@ tell them apart. The order is stable, sorted by VID then PID.
 Polled rather than pushed: an error that occurred while the window was closed must be
 readable on reopening, which a one-off event does not allow.
 
-`interruption` is added from the automations when the report is built; the engine
-itself knows nothing of rules. A device a firmware effect interrupts may have no
-loop, hence no line yet: it gets one, `running` false, so the window can still say
-what happens to it. While a rule interrupts a device, `effectId` is the rule's
+`interruption` and `overlays` are added from the automations when the report is
+built. A device a firmware effect interrupts, or where a rule's layer waits, may
+have no loop, hence no line yet: it gets one, `running` false, so the window can
+still say what happens to it. While a rule interrupts a device, `effectId` is the rule's
 effect — what the LEDs show — and `activeEffects` still names the applied one.
 
 An exception in an effect **does not bring down the application**: it is
@@ -1569,8 +1595,9 @@ the other devices carry on.
 ## Automations
 
 Rules that interrupt the effect applied on a device for a while, then give it back
-(#106). The design, and why it is shaped this way, is
-[`inputs-and-automations.md`](../design/inputs-and-automations.md) §3.
+(#106), or draw a layer over it (#360). The design, and why it is shaped this way,
+is [`inputs-and-automations.md`](../design/inputs-and-automations.md) §3, and
+[`composition.md`](../design/composition.md) §3.6 for layers.
 
 ```ts
 Rule = {
@@ -1581,11 +1608,19 @@ Rule = {
   when:
     | { kind: 'cron', expr: string }    // 5 fields, or 6 with seconds first, local time
     | { kind: 'idle', minutes: number } // nobody has used the computer for that long
-    | { kind: 'signal', name: string, equals: string, hold: boolean }, // absent hold: true
-  show: { effect: string, params: Record<string, ParamValue>,
-          bindings?: Record<string, string> },  // a setting reading a signal
-  for: { seconds: number }              // absent: 10; an idle or held signal rule's
+    | { kind: 'signal', name: string, equals: string, hold: boolean } // absent hold: true
+    | { kind: 'app', name: string },    // a program's file name, while it is in front
+  // Exactly one of the two; null is absent.
+  show?: { effect: string, params: Record<string, ParamValue>,
+           bindings?: Record<string, string> },  // a setting reading a signal
+  layer?: { effect, params, bindings?,  // as in show, but no firmware effect
+            mask?: { group?: string, keys?: string[] },  // absent: the whole device
+            blend?: 'cover' | 'add' | 'screen' | 'multiply',  // absent: screen
+            opacity?: number },         // 0 to 100, whole; absent: 100
+  for: { seconds: number,               // absent: 10; an idle, app or held signal rule's
                                         // applies to Try only
+         untilPressed?: boolean }       // absent: false; with layer only, and a cron
+                                        // trigger or a signal whose hold is false
 }
 ```
 
@@ -1608,13 +1643,37 @@ holds, like idle; without, it starts at **each receipt** of the value and lasts
 `for` seconds, so a doorbell rung again flashes again, and rung during the flash
 lengthens it. An expired or erased value applies no more.
 
+An app occurrence lasts while the program `name` — `Code.exe`, whatever its case or
+its folder — is in front (#476). An application counts once it has been in front
+for a second without another between, and until another one, or none, has been:
+one crossed for less changes nothing. *Resume* ends the rule until its next visit
+there; so does an effect applied by hand, for a rule with `show`. The name is 1 to 255 characters, none of those
+Windows refuses in a file name, with no blank around it; where the system does not say what is in front, the rule does
+nothing. Its `until` is absent from `engine_status`. No name read is logged, and
+window titles are never read ([`inputs-and-automations.md`](../design/inputs-and-automations.md) §3.7).
+
+With `untilPressed`, the layer stays after `for` seconds, whatever becomes of the
+signal, until a key it lights is pressed on a keyboard it is shown on, each press
+being compared and not kept; `until` is absent from `engine_status`. `seconds` is
+then what *Try* lasts, and the rule where no key can end it
+(`docs/design/composition.md` §3.6).
+
 Rules live in Rust and run with the window closed. A scheduler thread decides every
 second, on the second, and at once when a rule is saved, tried, or the pause
 toggled. **An interruption never writes `activeEffects`**: when it ends, the device
 goes back to what someone applied.
 
-- **Priority is the order of the list.** When two rules apply to a device at once,
-  the first runs; when it ends, the next one, or the applied effect.
+- **Priority is the order of the list.** When two rules with `show` apply to a
+  device at once, the first runs; when it ends, the next one, or the applied effect.
+- **A rule with `layer` interrupts nothing.** While it applies, its effect is drawn
+  over whatever Candeo draws on the device — the applied effect with its layers,
+  every region of a split device, or the effect of a rule with `show` listed below
+  it — which goes on without restarting. One listed below the rule that interrupts
+  is hidden. Four at most are drawn on a device, the first in the list on top; one
+  whose effect fails, or whose `mask` has none of the device's lights, takes no
+  place. With nothing to draw over, a firmware effect included, it waits. `mask` is
+  a key group and keys by scancode, together. What it draws is written nowhere:
+  neither `activeEffects` nor `layers` changes.
 - **Back-to-back occurrences are one run**: an occurrence starting before the last
   one ended — every second for a second — continues it without restarting the
   effect, and `until` is then absent from `engine_status`, since no one knows when
@@ -1628,14 +1687,14 @@ goes back to what someone applied.
 - **A gesture always wins**: `start_effect`, `stop_effect`, `set_effect` and the
   tray's actions end an interruption on that device. Every run under way there is
   dismissed, including one a higher rule was hiding, and not the rules: each comes
-  back after a gap — the next hour, the next night.
+  back after a gap — the next hour, the next night. Rules with `layer` go on.
 - `rules` stay raw JSON in `settings.json`, read one by one: a rule edited by hand
   into something unreadable costs that rule, stays as written, and does nothing.
 
 ### `set_rules(rules: Rule[])`
 
 Replaces the rules, in the order given. Each is checked first — its expression
-parsed — and refused with `ruleInvalid { name, error }`, except a broken rule
+parsed, its `layer` well formed, whether or not its effect exists — and refused with `ruleInvalid { name, error }`, except a broken rule
 already in the file and sent back unchanged, which passes, so it never blocks
 saving the others.
 
@@ -1649,16 +1708,56 @@ Runs a rule once, now, for its duration — switched on or not, paused or not.
 Whether this system says how long the computer has been idle: `true` on Windows,
 `false` elsewhere for now. The Automations tab disables the idle choice when not.
 
+### `front_available() → boolean`
+
+Whether this system says which application is in front: `true` on Windows, `false`
+elsewhere. Reads no window. The Automations tab disables the choice when not.
+
+### `open_applications() → string[]`
+
+The file names of the programs that have a window someone can switch to now, about
+those Alt+Tab shows, once each, Candeo left out; empty where the system does not say. The Automations tab
+reads them when someone opens the choice of an application.
+
+### `keys_available() → boolean`
+
+Whether this system reads key presses: `true` on Windows, `false` elsewhere for
+now. The Automations tab offers *until one of its keys is pressed* only when so.
+
 ### `resume_device(device)`
 
-Ends the interruption on a device now and gives it back what it goes back to.
-Every run under way on the device is dismissed; each rule comes back after a gap.
+Ends the interruption on a device now and gives it back what it goes back to, and
+ends what rules draw over it. Every run under way on the device is dismissed; each
+rule comes back after a gap.
 Also in the tray, under the device.
+
+### `list_activity() -> ActivityLine[]`
+
+The last hundred changes to the lighting of the open devices, the newest first
+(#427), kept in memory until Candeo quits.
+
+```ts
+ActivityLine = {
+  id: number, at: number,       // epoch milliseconds
+  device: string, region?: Text, // names, never a serial
+  change:
+    | { kind: 'effect' | 'stopped' | 'deleted' | 'layerAdded' | 'layerChanged' | 'layerRemoved', effect: string }
+    | { kind: 'back', effect: string | null } // null: its regions, or its layers alone
+    | { kind: 'brightness', level: number }   // 0 to 255
+    | { kind: 'output', on: boolean }
+    | { kind: 'layersReordered' | 'split' | 'whole' | 'controlled' | 'released' },
+  cause:
+    | { kind: 'window' | 'tray' | 'resumed' }
+    | { kind: 'rule', part: 'runs' | 'tried' | 'ended', name: string, effect: string, signal?: string },
+}
+```
+
+`candeo://activity-changed` is emitted when a line is added.
 
 ### `set_automations_paused(paused: boolean)`
 
-Pause automations: no scheduled rule applies until it is turned back on; a rule
-tried by hand still runs. Written in `preferences.automationsPaused`, so it survives
+Pause automations: no scheduled rule applies until it is turned back on, layers
+included; a rule tried by hand still runs. Written in `preferences.automationsPaused`, so it survives
 a restart. Also a check item in the tray, above *Open window*, once a rule exists.
 
 ---
@@ -1736,7 +1835,7 @@ sender that is gone.
 listen('candeo://etat-change', () => { /* empty payload */ })
 ```
 
-Everything else on this page is **polled**, `candeo://signals-changed` aside. This one is pushed, and it is pushed
+Everything else on this page is **polled**, `candeo://signals-changed` and `candeo://activity-changed` aside. This one is pushed, and it is pushed
 for a precise reason: from the system tray icon
 ([`src/tray.rs`](../../apps/desktop/src-tauri/src/tray.rs)), the state can change
 **without the window** — an effect started, an output cut, a keyboard turned off — and

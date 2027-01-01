@@ -28,6 +28,19 @@ export function refreshLibrary(): Promise<EffectEntry[]> {
   return running
 }
 
+/**
+ * The library as it stands now, compiling nothing: after an effect was added,
+ * already compiled. Compiling here could start an applied effect that waits for
+ * it, which adding another one must not do.
+ *
+ * A pass under way may have listed the folder before: it ends first, so that
+ * what it returns does not replace this.
+ */
+export async function relistLibrary(): Promise<EffectEntry[]> {
+  await running?.catch(() => null)
+  return listEffects()
+}
+
 async function compileStale(): Promise<EffectEntry[]> {
   const entries = await listEffects()
   const compiled = new Map<string, EffectEntry>()

@@ -48,6 +48,9 @@ jobs:
           ref: ${{ inputs.ref || inputs.tag }}
           persist-credentials: false
 
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24 }
+
       - name: Freeze the commit and check every version
         id: resolve
         env:
@@ -70,26 +73,7 @@ jobs:
             exit 1
           fi
 
-          lock_version() {
-            grep -A1 -x "name = \"$1\"" Cargo.lock | sed -n 's/^version = "\(.*\)"$/\1/p'
-          }
-          {
-            echo "package.json $(jq -r .version package.json)"
-            echo "apps/desktop/package.json $(jq -r .version apps/desktop/package.json)"
-            echo "packages/effects-api/package.json $(jq -r .version packages/effects-api/package.json)"
-            echo "tauri.conf.json $(jq -r .version apps/desktop/src-tauri/tauri.conf.json)"
-            echo "Cargo.toml $(sed -n '/^\[workspace\.package\]/,/^\[/s/^version = "\(.*\)"$/\1/p' Cargo.toml)"
-            # Updated by a JSONPath that depends on how release-please parses
-            # TOML: checked here rather than trusted.
-            for crate in candeo-desktop candeo-device candeo-protocol; do
-              echo "Cargo.lock:$crate $(lock_version "$crate")"
-            done
-          } > "$RUNNER_TEMP/versions"
-          cat "$RUNNER_TEMP/versions"
-          if awk -v v="$VERSION" '$2 != v { bad = 1 } END { exit !bad }' "$RUNNER_TEMP/versions"; then
-            echo "::error::Every version file must say $VERSION"
-            exit 1
-          fi
+          node packaging/release/versions.mjs "$VERSION"
 
           echo "sha=$SHA" >> "$GITHUB_OUTPUT"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
@@ -169,12 +153,14 @@ jobs:
       # No cache in this workflow: a release is rare, and what ships is built
       # from nothing another run could have left behind.
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: 24 }
       - run: pnpm install --frozen-lockfile
       # The executable alone: Windows ships the package the Store signs (#305),
       # no installer of its own.
       - run: pnpm --filter @candeo/desktop exec tauri build --no-bundle
+        # The window title says the version alone.
+        env: { CANDEO_RELEASE: true }
 
       # The Store package, from the executable just built (docs/design/msix.md).
       # Not attached to the release: outside the Store, an unsigned MSIX does not
@@ -216,12 +202,13 @@ jobs:
             libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev \
             libudev-dev build-essential pkg-config file rpm
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: 24 }
       - run: pnpm install --frozen-lockfile
       # No AppImage: it cannot install the udev rule, and without it the
       # keyboard is unreachable.
       - run: pnpm --filter @candeo/desktop exec tauri build --bundles deb,rpm
+        env: { CANDEO_RELEASE: true }
       - name: Check the udev rule and attach the packages
         env:
           GH_TOKEN: ${{ github.token }}
@@ -253,8 +240,11 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      # To sign the packages' provenance.
+      id-token: write
+      attestations: write
     steps:
-      - name: Checksums, last checks, publish
+      - name: Checksums and last checks
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -303,6 +293,23 @@ jobs:
             fi
           fi
 
+      # Before publishing: when signing fails, the release stays a draft. Not
+      # SHA256SUMS, which store-package.ps1 rewrites when the signed Windows
+      # package joins the release; that package carries the Store's signature.
+      - name: Sign where the packages come from
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: |
+            installers/*.deb
+            installers/*.rpm
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
           gh release edit "$TAG" --draft=false
           if [ "$(gh release view "$TAG" --json isDraft --jq .isDraft)" != "false" ]; then
             echo "::error::Release $TAG is still a draft"
@@ -316,6 +323,16 @@ jobs:
   store:
     needs: [prepare, windows, publish]
     if: vars.STORE_PRODUCT_ID != ''
+    # Waits for a maintainer's approval, and runs from main only. The
+    # environment must exist with its rules (docs/releasing.md): GitHub creates a
+    # missing one without any.
+    environment: microsoft-store
+    # Shared with store-listing.yml: the Store holds one draft at a time. Every
+    # run waits its turn, where a newer one would replace one still waiting.
+    concurrency:
+      group: candeo-store
+      cancel-in-progress: false
+      queue: max
     runs-on: windows-latest
     permissions:
       contents: read
@@ -326,7 +343,7 @@ jobs:
           # Every tag: What's new counts from the previous release.
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: 24 }
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: { name: msix, path: msix }
@@ -348,21 +365,18 @@ jobs:
           # Uploaded as a draft first: `publish` rebuilds the draft from the last
           # published submission, so the listing can only be written after it.
           msstore publish "msix/Candeo_${VERSION}_x64.msix" --appId "$PRODUCT_ID" --noCommit
-          msstore submission get "$PRODUCT_ID" > "$RUNNER_TEMP/submission.json"
 
           # What's new is gathered from the lines added to packaging/store/news/
           # since the previous release. With none, Store users would be told
           # nothing: the draft waits for someone to write it instead.
           status=0
-          node packaging/store/listing.mjs "$VERSION" "$RUNNER_TEMP/submission.json" \
-            > "$RUNNER_TEMP/updated.json" || status=$?
+          node packaging/store/submit-listing.mjs --release "$VERSION" || status=$?
           if [ "$status" -eq 3 ]; then
             echo "::warning::No line added to packaging/store/news/ since the previous release. The package is uploaded and the submission waits in Partner Center as a draft: write its What's new there, then submit it."
             exit 0
           fi
           [ "$status" -eq 0 ] || exit "$status"
 
-          msstore submission update "$PRODUCT_ID" "$(cat "$RUNNER_TEMP/updated.json")"
           msstore submission publish "$PRODUCT_ID"
           echo "Submitted $VERSION to the Store for certification." >> "$GITHUB_STEP_SUMMARY"
           # What only a maintainer can do: the Store gives its signed package to a

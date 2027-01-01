@@ -537,6 +537,20 @@ impl Template {
 }
 
 impl Lighting for Template {
+    fn frame_wait(&self) -> Duration {
+        let Some((gap, _)) = self.pace else {
+            return Duration::ZERO;
+        };
+        let last = self.last.lock().expect("no panic holds this lock");
+        last.1
+            .map_or(Duration::ZERO, |at| gap.saturating_sub(at.elapsed()))
+    }
+
+    fn forget_frame(&self) {
+        let mut last = self.last.lock().expect("no panic holds this lock");
+        last.0.clear();
+    }
+
     fn frame(&self, layout: &Layout, frame: &[Rgb]) -> Vec<Outgoing> {
         if let Some((gap, skip_unchanged)) = self.pace {
             let (sent, when) = &mut *self.last.lock().expect("no panic holds this lock");
@@ -1246,8 +1260,12 @@ mod tests {
             .unwrap();
         let name = breathing.name.as_ref().unwrap();
         assert_eq!(name.get("fr"), "Respiration");
+        let partial = Text::Many(std::collections::BTreeMap::from([
+            ("en".into(), "Breathing".into()),
+            ("fr".into(), "Respiration".into()),
+        ]));
         assert_eq!(
-            name.get("de"),
+            partial.get("de"),
             "Breathing",
             "English where a language is missing"
         );
@@ -1279,6 +1297,48 @@ mod tests {
             .collect();
         files.sort();
         files
+    }
+
+    /// Every text a definition of this repository gives by language is given in
+    /// each language of the interface: a name in one language alone stays a
+    /// plain string.
+    #[test]
+    fn a_text_given_by_language_has_every_one_of_the_interface() {
+        fn check(at: &str, value: &serde_json::Value, found: &mut usize) {
+            match value {
+                serde_json::Value::Object(fields) => {
+                    // Texts alone, under two-letter keys: languages.
+                    if !fields.is_empty()
+                        && fields.iter().all(|(k, v)| k.len() == 2 && v.is_string())
+                    {
+                        *found += 1;
+                        for language in ["en", "fr", "es", "de", "pt", "zh", "ja"] {
+                            assert!(
+                                fields
+                                    .get(language)
+                                    .and_then(|t| t.as_str())
+                                    .is_some_and(|t| !t.is_empty()),
+                                "{at}: no {language} in {value}"
+                            );
+                        }
+                    }
+                    for field in fields.values() {
+                        check(at, field, found);
+                    }
+                }
+                serde_json::Value::Array(items) => {
+                    for item in items {
+                        check(at, item, found);
+                    }
+                }
+                _ => {}
+            }
+        }
+        let mut found = 0;
+        for (name, json) in BUILTIN.iter().chain(UNVERIFIED) {
+            check(name, &serde_json::from_str(json).unwrap(), &mut found);
+        }
+        assert!(found >= 50, "{found} texts by language");
     }
 
     /// Every unverified definition in the folder is embedded, and loads: the
@@ -1555,6 +1615,12 @@ mod tests {
         assert!(e.starts_with("/report/command: "), "{e}");
         assert!(parse(&positional).is_ok(), "serde alone takes it");
 
+        // Turning the lights off may wait as long.
+        assert!(load(&with("\"atLeastMs\": 100", "\"atLeastMs\": 1000")).is_ok());
+        let e = load(&with("\"atLeastMs\": 100", "\"atLeastMs\": 1001"));
+        let e = e.err().expect("refused");
+        assert!(e.starts_with("/frame/pace/atLeastMs: "), "{e}");
+
         let e = load(&with("\"name\"", "\"nom\"")).err().expect("refused");
         assert!(!e.starts_with(':'), "no path for the root: {e}");
     }
@@ -1717,7 +1783,7 @@ mod tests {
         let lid = r5.region("lid").unwrap();
         assert_eq!(lid.name.get("fr"), "Capot");
         assert_eq!(
-            lid.name.get("de"),
+            lid.name.get("it"),
             "Lid",
             "English where a language is missing"
         );

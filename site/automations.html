@@ -27,15 +27,15 @@
           Every hour · on weekdays · on DeathStalker V2 Pro · show Clock · for 10 seconds
         </blockquote>
         <p>
-          Each part is a choice in the <strong>Automations</strong> tab: when — a time, or nobody at
-          the computer — on which devices, which effect, for how long. The effect can be any of them — one that ships with Candeo,
+          Each part is a choice in the <strong>Automations</strong> tab: when — a time, nobody at
+          the computer, an application in front, a signal — on which devices, which effect, for how long. The effect can be any of them — one that ships with Candeo,
           one of yours, or one the device's firmware runs, <em>Off</em> included — with settings of
           its own, so the hourly clock need not look like the clock you apply by hand.
         </p>
         <p>
-          A switch turns a rule on. <strong>Try</strong> runs it once, now, for its duration, so
+          A new rule is on; its switch turns it off. <strong>Try</strong> runs it once, now, for its duration, so
           you see what it does without waiting for the hour. Two examples, <em>Hourly clock</em>
-          and <em>Night off</em>, are there to start from.
+          and <em>Night off</em>, are there to start from, switched off until you want them.
         </p>
       </section>
 
@@ -111,6 +111,24 @@
       </section>
 
       <section>
+        <h2>When: an application is in front</h2>
+        <blockquote class="sentence">
+          When Code is in front · on DeathStalker V2 Pro · show Gradient · as long as it stays there
+        </blockquote>
+        <p>
+          One lighting for a game, another for your editor, your usual one the rest of the time. Pick
+          the application among those open now, or type its program's name. The rule applies once the
+          application has been in front for a second, so crossing a window changes nothing. Windows
+          only: elsewhere the choice is shown unavailable.
+        </p>
+        <p>
+          While such a rule is on, Candeo reads which program is in front — its file name, never a
+          window's title — and writes none in its log. An AI assistant sees that a rule waits for an
+          application, not which one.
+        </p>
+      </section>
+
+      <section>
         <h2>When: another program says so</h2>
         <p>
           A rule can wait for a <strong>signal</strong>: a value another program sends —
@@ -126,6 +144,32 @@
           names a device or an effect — it says what happened, and the rule decides what that
           lights. The API is off until you turn it on; how to send, and how a setting can follow a
           signal too, is on <a href="signals.html">the signals page</a>.
+        </p>
+      </section>
+
+      <section>
+        <h2>Until you press one of its keys</h2>
+        <blockquote class="sentence">
+          When build is failed · on DeathStalker V2 Pro · keep my lighting underneath · show Breathing
+          on Escape · until one of its keys is pressed
+        </blockquote>
+        <p>
+          For something you must not miss: the keys stay lit until you press one of them, even once
+          the signal has changed or the minute has passed. Offered for a rule that keeps your lighting
+          underneath, at a time or on a signal, on Windows. The key still types.
+        </p>
+        <p>
+          While such keys are lit, Candeo compares each press with them and keeps none; it reads no key
+          otherwise, unless an effect reacts to typing.
+        </p>
+      </section>
+
+      <section>
+        <h2>Why is my keyboard showing this?</h2>
+        <p>
+          The <strong>Activity</strong> tab lists what changed on each device, the
+          newest first: when, what, and by whom — you, or the rule by its name, with the signal it
+          waited for. It keeps the last hundred in memory and forgets them when you quit Candeo.
         </p>
       </section>
 

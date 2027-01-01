@@ -12,27 +12,32 @@ use candeo_protocol::Rgb;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, State};
 
+use activity::{Cause, Change};
 use failure::Failure;
 use storage::{DeviceState, Settings};
 
+mod activity;
 mod audio;
 mod automations;
 mod autostart;
 mod catalog;
 mod controlled_folders;
 mod failure;
+mod front;
 mod hotplug;
 mod i18n;
 mod idle;
 mod journal;
 mod keys;
 mod language;
+mod layers;
 mod machine;
 mod mcp;
 mod msix;
 mod paths;
 mod presets;
 mod runtime;
+mod scenes;
 mod shipped;
 mod signals;
 mod single_instance;
@@ -74,7 +79,19 @@ pub(crate) fn layouts() -> &'static [&'static Layout] {
 /// A type rather than two integers carried side by side: it appears as a
 /// command argument **and** in the state the engine returns, and swapping them
 /// would only show at runtime.
-#[derive(Serialize, Deserialize, schemars::JsonSchema, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(
+    Serialize,
+    Deserialize,
+    schemars::JsonSchema,
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+)]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceRef {
     pub vid: u16,
@@ -503,9 +520,18 @@ impl AppState {
         guard.as_ref().map(|kb| kb.inspection().clone())
     }
 
-    /// Opens — or closes, with `None` — this device.
+    /// Opens — or closes, with `None` — this device. Closed, it has nothing
+    /// rules draw left: what ended while it was away must not show when it opens
+    /// again, and the next look at the rules fills it.
     fn set_open(&self, device: DeviceRef, keyboard: Option<Keyboard>) {
-        *self.handle(device).lock().unwrap() = keyboard;
+        let handle = self.handle(device);
+        let mut open = handle.lock().unwrap();
+        // Under the handle's lock: whoever sees it closed, or opens it again,
+        // comes after.
+        if keyboard.is_none() {
+            self.engine.overlays().clear(device);
+        }
+        *open = keyboard;
     }
 
     /// The devices actually open right now.
@@ -527,6 +553,13 @@ impl AppState {
             .filter(|(_, h)| h.lock().unwrap().is_some())
             .map(|(d, _)| d)
             .collect()
+    }
+
+    /// Whether this one is open, without waiting for what is written to the
+    /// others.
+    pub(crate) fn is_open(&self, device: DeviceRef) -> bool {
+        let handle = self.devices.lock().unwrap().get(&device).cloned();
+        handle.is_some_and(|h| h.lock().unwrap().is_some())
     }
 }
 
@@ -825,7 +858,7 @@ fn migrate_effects(app: &AppHandle) -> BTreeMap<String, String> {
     renames
 }
 
-/// What [`apply_adoptions`] did.
+/// What [`keep_openings`] did.
 #[derive(Default)]
 struct Adoptions {
     opened: Vec<DeviceRef>,
@@ -835,31 +868,41 @@ struct Adoptions {
     retry: bool,
 }
 
-/// Applies the stored decisions: at application startup, and when a device is
-/// plugged in (#81). Devices in `already_open` are left alone.
+/// A device just opened, before the settings of that instant say whether it is
+/// still to be controlled.
+struct Opening<K> {
+    layout: &'static Layout,
+    /// The handle.
+    keyboard: K,
+    /// The unit's serial, when one was read: see [`known_serial`].
+    serial: Option<String>,
+}
+
+/// Opens the devices the stored decisions name: at application startup, and when
+/// a device is plugged in (#81). Devices in `already_open` are left alone.
+///
+/// Writes nothing and hands nothing over: opening takes as long as the device
+/// does, on the thread that hears it plugged in, and what was read to do it may
+/// be old by the end. [`keep_openings`] goes on from there.
 ///
 /// Cannot fail: unreadable settings or a missing HID must not stop the window
 /// from opening — it is what would let the situation be fixed.
 fn apply_adoptions(
     app: &AppHandle,
-    state: &AppState,
     already_open: &HashSet<DeviceRef>,
-) -> Adoptions {
-    let (store, settings) = match storage::store(app).and_then(|s| {
-        let settings = s.read_settings()?;
-        Ok((s, settings))
-    }) {
-        Ok(loaded) => loaded,
+) -> (Vec<Opening<Keyboard>>, Vec<OpenOutcome>) {
+    let settings = match storage::store(app).and_then(|s| s.read_settings()) {
+        Ok(settings) => settings,
         Err(e) => {
             tracing::error!("adoption abandoned, no device opened: {e}");
-            return Adoptions::default();
+            return Default::default();
         }
     };
     let api = match hid() {
         Ok(api) => api,
         Err(e) => {
             tracing::error!("adoption abandoned, no device opened: {e}");
-            return Adoptions::default();
+            return Default::default();
         }
     };
 
@@ -882,46 +925,65 @@ fn apply_adoptions(
         },
     );
 
-    // What the openings learn, to be stored once the loop is done.
-    let mut learned = settings.clone();
+    let openings = newly_opened
+        .into_iter()
+        .map(|(layout, keyboard)| {
+            // The second `plugged` enumerates nothing again — it reads back the
+            // list `api` already holds — and it avoids making [`OpenOutcome`]
+            // carry the serial, which reports an attempt and has no business
+            // describing the device.
+            let usb = plugged(&api, layout).flatten();
+            let serial = known_serial(Some(keyboard.inspection()), usb.clone());
+            log_opening(
+                DeviceRef::of(layout),
+                &keyboard,
+                usb,
+                "adopted device opened",
+            );
+            Opening {
+                layout,
+                keyboard,
+                serial,
+            }
+        })
+        .collect();
+    (openings, outcomes)
+}
+
+/// Hands over the devices [`apply_adoptions`] opened, and keeps what opening them
+/// taught. **On the main thread**, where every command writes the settings:
+/// nothing decides about a device between the reading here and its handle being
+/// handed over (#484).
+fn keep_openings(
+    app: &AppHandle,
+    state: &AppState,
+    (openings, outcomes): (Vec<Opening<Keyboard>>, Vec<OpenOutcome>),
+) -> Adoptions {
     let mut done = Adoptions::default();
-
-    // Handles first, failures next: two tables, never locked together.
-    for (layout, keyboard) in newly_opened {
-        let device = DeviceRef::of(layout);
-        done.opened.push(device);
-        // The second `plugged` enumerates nothing again — it reads back the
-        // list `api` already holds — and it avoids making [`OpenOutcome`]
-        // carry the serial, which reports an attempt and has no business
-        // describing the device.
-        let usb = plugged(&api, layout).flatten();
-        let serial = known_serial(Some(keyboard.inspection()), usb.clone());
-        log_opening(device, &keyboard, usb, "adopted device opened");
-        // A decision taken without a serial **is completed** as soon as it is
-        // known: that is the rule of [`storage::Settings::set_device_state`].
-        // Without it, an adoption older than protocol reads would stay matched
-        // on the model alone, and the first unit to come along would always
-        // pass.
-        learned.set_device_state(
-            layout.vid,
-            layout.pid,
-            serial.as_deref(),
-            DeviceState::Adopted,
-        );
-        // **Before** handing over the handle: brightness is reapplied on the
-        // keyboard just opened, while we still hold it.
-        reapply_brightness(&keyboard, &settings, layout, serial.as_deref());
-        state.set_open(device, Some(keyboard));
-    }
-
-    // Only if something was learned: rewriting an unchanged file at every
-    // startup would only multiply the chances of truncating it.
-    if learned != settings {
-        match store.write_settings(&learned) {
-            Ok(()) => tracing::info!("serial read over the protocol, stored for matching"),
-            // `warn`: the device is open and works. Only the distinction
-            // between two units is lost, until the next startup.
-            Err(e) => tracing::warn!("serial read but not stored: {e}"),
+    if !openings.is_empty() {
+        match storage::store(app).and_then(|store| still_adopted(&store, openings)) {
+            Ok((settings, openings)) => {
+                // Handles first, failures next: two tables, never locked together.
+                for opening in openings {
+                    let device = DeviceRef::of(opening.layout);
+                    done.opened.push(device);
+                    // **Before** handing over the handle: brightness is reapplied
+                    // on the keyboard just opened, while we still hold it.
+                    reapply_brightness(
+                        &opening.keyboard,
+                        &settings,
+                        opening.layout,
+                        opening.serial.as_deref(),
+                    );
+                    state.set_open(device, Some(opening.keyboard));
+                }
+            }
+            // Nothing says they are still to be controlled: they are let go, and
+            // tried again.
+            Err(e) => {
+                tracing::error!("adoption abandoned, devices closed again: {e}");
+                done.retry = true;
+            }
         }
     }
 
@@ -941,6 +1003,68 @@ fn apply_adoptions(
         }
     }
     done
+}
+
+/// The openings whose device the settings **of now** still say to control, with
+/// those settings, in which the serials read are kept.
+///
+/// A device ignored while it was opening, or whose decision a reset erased, is
+/// dropped, its handle with it, and no decision comes back for it. The rest of
+/// the file is as this reading found it: writing back the settings read before
+/// opening undid whatever was decided in between (#484).
+///
+/// A decision taken without a serial **is completed** as soon as it is known:
+/// that is the rule of [`storage::Settings::set_device_state`]. Without it, an
+/// adoption older than protocol reads would stay matched on the model alone, and
+/// the first unit to come along would always pass.
+fn still_adopted<K>(
+    store: &storage::Store,
+    openings: Vec<Opening<K>>,
+) -> CmdResult<(Settings, Vec<Opening<K>>)> {
+    let read = store.read_settings()?;
+    let mut settings = read.clone();
+    let mut kept = Vec::new();
+    for opening in openings {
+        let (vid, pid) = (opening.layout.vid, opening.layout.pid);
+        let serial = opening.serial.as_deref();
+        if settings.device_state(vid, pid, serial) != DeviceState::Adopted {
+            tracing::info!(
+                device = %DeviceRef::of(opening.layout),
+                "device no longer controlled, closed again"
+            );
+            continue;
+        }
+        settings.set_device_state(vid, pid, serial, DeviceState::Adopted);
+        kept.push(opening);
+    }
+
+    // Only if something was learned: rewriting an unchanged file at every
+    // startup would only multiply the chances of truncating it.
+    if settings != read {
+        match store.write_settings(&settings) {
+            Ok(()) => tracing::info!("serial read over the protocol, stored for matching"),
+            // `warn`: the device is open and works. Only the distinction
+            // between two units is lost, until the next startup.
+            Err(e) => tracing::warn!("serial read but not stored: {e}"),
+        }
+    }
+    Ok((settings, kept))
+}
+
+/// Runs `run` on the main thread, where every command runs, and waits for its
+/// answer; at once when called from there. `None` when the application is
+/// leaving, and nothing will run it.
+fn on_main_thread<T: Send + 'static>(
+    app: &AppHandle,
+    run: impl FnOnce(&AppHandle) -> T + Send + 'static,
+) -> Option<T> {
+    let (tell, told) = std::sync::mpsc::channel();
+    let handle = app.clone();
+    app.run_on_main_thread(move || {
+        let _ = tell.send(run(&handle));
+    })
+    .ok()?;
+    told.recv().ok()
 }
 
 /// Brings the open devices in line with what is plugged in (#81): a device that
@@ -975,7 +1099,11 @@ pub(crate) fn reconcile_devices(app: &AppHandle) -> bool {
         }
     }
 
-    let adoptions = apply_adoptions(app, &state, &state.open_devices());
+    let openings = apply_adoptions(app, &state.open_devices());
+    let adoptions = on_main_thread(app, move |app| {
+        keep_openings(app, &app.state::<AppState>(), openings)
+    })
+    .unwrap_or_default();
     for device in &adoptions.opened {
         runtime::resume_applied(app, *device);
     }
@@ -1433,6 +1561,7 @@ fn adopt_device(
             // choice made in place of the others.
             state.set_open(device, Some(kb));
             state.failures.lock().unwrap().remove(&device);
+            activity::record(&app, device, None, Change::Controlled, Cause::Window);
             runtime::resume_applied(&app, device);
             Ok(Some(LayoutInfo::from(layout)))
         }
@@ -1475,6 +1604,8 @@ fn ignore_device(app: AppHandle, state: State<'_, AppState>, vid: u16, pid: u16)
 
     tracing::info!(device = %device, "device ignored and closed");
 
+    // Before closing it: a device that is not open has no change to tell.
+    activity::record(&app, device, None, Change::Released, Cause::Window);
     // "Left alone": we do not keep open what we commit to no longer touching.
     // The handle is emptied, not removed: the loop that fed it holds a copy,
     // notices at the next frame and stops writing — without the other devices
@@ -1487,7 +1618,7 @@ fn ignore_device(app: AppHandle, state: State<'_, AppState>, vid: u16, pid: u16)
 /// Brings **all** devices back to a known state: nothing running, nothing lit,
 /// nothing open.
 ///
-/// The counterpart of [`apply_adoptions`], and what lets
+/// The counterpart of [`keep_openings`], and what lets
 /// [`storage::reset_settings`] keep its promise: after it, no loop or handle
 /// depends any longer on decisions the file no longer carries.
 ///
@@ -1713,7 +1844,15 @@ fn remember_brightness(
     if !settings.set_brightness(device.vid, device.pid, serial.as_deref(), level) {
         return Ok(());
     }
-    store.write_settings(&settings)
+    store.write_settings(&settings)?;
+    activity::record(
+        &app,
+        device,
+        None,
+        Change::Brightness { level },
+        Cause::Window,
+    );
+    Ok(())
 }
 
 /// Puts a firmware effect on a device. Refused on a split device: the firmware
@@ -1733,9 +1872,14 @@ fn set_effect(
         )));
     }
     let colours = triplets(&colours);
+    // A firmware effect sets the layers aside, kept in the file and not run
+    // (`docs/design/composition.md` §3.2): the loop stops, and is awaited, or
+    // its next frame would light again what the firmware was just told to do.
+    state.engine.stop(device);
     with_keyboard(&state, device, |kb| Ok(kb.set_effect(&effect, &colours)?))?;
     // A firmware effect chosen by hand ends an interruption, like any gesture.
     automations::dismiss(&app, device);
+    activity::record(&app, device, None, Change::Effect { effect }, Cause::Window);
     Ok(())
 }
 
@@ -1796,6 +1940,8 @@ fn set_split(
             with_keyboard(&state, device, |kb| Ok(kb.set_effect(OFF, &[])?))?;
         }
     }
+    let change = if split { Change::Split } else { Change::Whole };
+    activity::record(&app, device, None, change, Cause::Window);
     tray::refresh(&app);
     tray::notify_state_changed(&app);
     Ok(())
@@ -1919,8 +2065,11 @@ pub fn run() {
             }
             // Before `manage`: the state is afterwards only reachable through
             // the manager, and adoption needs nothing but the state.
-            apply_adoptions(app.handle(), &state, &HashSet::new());
+            let openings = apply_adoptions(app.handle(), &HashSet::new());
+            keep_openings(app.handle(), &state, openings);
             app.manage(state);
+            app.manage(activity::Activity::default());
+            app.manage(scenes::Scenes::default());
             // Before anything starts an effect: starting one asks whether a
             // rule interrupts the device.
             app.manage(automations::Automations::default());
@@ -2005,6 +2154,7 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            activity::list_activity,
             list_devices,
             adopt_device,
             ignore_device,
@@ -2058,7 +2208,13 @@ pub fn run() {
             signals::disconnect_game,
             mcp::get_mcp,
             mcp::set_mcp,
+            mcp::set_mcp_lighting,
+            mcp::request::mcp_request,
+            mcp::request::answer_mcp_request,
             idle::idle_available,
+            front::front_available,
+            front::open_applications,
+            runtime::presses::keys_available,
             storage::list_effects,
             storage::save_effect_source,
             storage::compile_effect,
@@ -2100,6 +2256,45 @@ pub fn run() {
             presets::update_preset,
             presets::rename_preset,
             presets::delete_preset,
+            scenes::files::export_scene,
+            scenes::files::review_scene_file,
+            scenes::files::import_scene,
+            scenes::list_scenes,
+            scenes::scene_content,
+            scenes::save_scene,
+            scenes::update_scene,
+            scenes::rename_scene,
+            scenes::delete_scene,
+            scenes::restore_scene,
+            scenes::start_preview_scene,
+            scenes::apply_scene,
+            scenes::scene_undo,
+            scenes::undo_scene,
+            layers::mask_choices,
+            layers::resolve_mask,
+            layers::mask_of_positions,
+            layers::add_layer,
+            layers::replace_layer,
+            layers::remove_layer,
+            layers::order_layers,
+            layers::set_layer_look,
+            layers::remember_layer_look,
+            layers::set_layer_params,
+            layers::remember_layer_params,
+            layers::set_layer_bindings,
+            layers::start_preview_stack,
+            layers::set_preview_layer_params,
+            layers::set_preview_layer_bindings,
+            layers::set_preview_look,
+            layers::save_layer,
+            layers::rename_saved_layer,
+            layers::delete_saved_layer,
+            layers::restore_saved_layer,
+            layers::save_mask,
+            layers::update_mask,
+            layers::rename_mask,
+            layers::delete_mask,
+            layers::undelete_mask,
             journal::get_journal,
             journal::set_log_level,
             journal::set_log_files_kept,
@@ -2179,6 +2374,91 @@ mod tests {
         );
         let en = warning_text(language::Language::En, &warning);
         assert!(en.contains("“effect”"), "{en}");
+
+        // Both warnings that name a command, in the five other languages.
+        let differs = Warning::ReadBackDiffers {
+            name: "brightness",
+            command: candeo_protocol::SET_EFFECT,
+            wrote: "a".into(),
+            read: "b".into(),
+        };
+        use language::Language;
+        for (language, begins, effect, brightness) in [
+            (Language::Es, "Este firmware", "«efecto»", "«brillo»"),
+            (Language::De, "Diese Firmware", "„Effekt“", "„Helligkeit“"),
+            (Language::Pt, "Este firmware", "“efeito”", "“brilho”"),
+            (Language::Zh, "此固件", "“灯效”", "“亮度”"),
+            (
+                Language::Ja,
+                "このファームウェア",
+                "「エフェクト」",
+                "「明るさ」",
+            ),
+        ] {
+            let refused = warning_text(language, &warning);
+            assert!(
+                refused.starts_with(begins) && refused.contains(effect),
+                "{refused}"
+            );
+            let other = warning_text(language, &differs);
+            assert!(other.contains(brightness), "{other}");
+        }
+
+        // The other sentences, from their first word.
+        let surveyed = candeo_protocol::Firmware { major: 1, minor: 5 };
+        let read = candeo_protocol::Firmware { major: 1, minor: 6 };
+        let firmware = Warning::FirmwareDiffers { read, surveyed };
+        let not_read = Warning::FirmwareNotRead {
+            reason: "timeout".into(),
+            surveyed,
+        };
+        for (language, differ, unread, reads_back) in [
+            (
+                Language::Fr,
+                "Micrologiciel v1.6, alors que",
+                "Version du micrologiciel non lue (timeout)",
+                "Commande « luminosité »",
+            ),
+            (
+                Language::Es,
+                "Firmware v1.6, mientras que",
+                "Versión del firmware no leída (timeout)",
+                "El comando «brillo»",
+            ),
+            (
+                Language::De,
+                "Firmware v1.6, dieses Layout",
+                "Firmware-Version nicht gelesen (timeout)",
+                "Der Befehl „Helligkeit“",
+            ),
+            (
+                Language::Pt,
+                "Firmware v1.6, mas este layout",
+                "Versão do firmware não lida (timeout)",
+                "O comando “brilho”",
+            ),
+            (
+                Language::Zh,
+                "固件为 v1.6，而此布局",
+                "未能读取固件版本（timeout）",
+                "“亮度”命令",
+            ),
+            (
+                Language::Ja,
+                "ファームウェアは v1.6 ですが",
+                "ファームウェアのバージョンを取得できませんでした（timeout）",
+                "「明るさ」コマンド",
+            ),
+        ] {
+            for (warning, begins) in [
+                (&firmware, differ),
+                (&not_read, unread),
+                (&differs, reads_back),
+            ] {
+                let said = warning_text(language, warning);
+                assert!(said.starts_with(begins), "{said}");
+            }
+        }
     }
 
     /// A stored level goes back to a device that has a brightness command, and
@@ -2513,6 +2793,82 @@ mod tests {
         assert!(outcomes[0].error.is_none());
     }
 
+    /// A handle that says when it is let go.
+    struct Handle(std::rc::Rc<std::cell::Cell<u32>>);
+
+    impl Drop for Handle {
+        fn drop(&mut self) {
+            self.0.set(self.0.get() + 1);
+        }
+    }
+
+    /// *First* controlled for the whole model, opened from that reading, its
+    /// serial read; `meanwhile` is what someone changes before it is kept.
+    fn opened_while(
+        meanwhile: impl FnOnce(&storage::Store),
+    ) -> (tempfile::TempDir, storage::Store, usize, u32) {
+        let folder = tempfile::tempdir().unwrap();
+        let at = |part: &str| folder.path().join(part);
+        let store = storage::Store::new(&at("data"), &at("effects"), &at("config"), &at("cache"));
+        store.write_settings(&controlled_for(None)).unwrap();
+        let closed = std::rc::Rc::new(std::cell::Cell::new(0));
+        let opening = Opening {
+            layout: &FIRST,
+            keyboard: Handle(closed.clone()),
+            serial: Some("XY01".into()),
+        };
+        meanwhile(&store);
+        let (_, kept) = still_adopted(&store, vec![opening]).unwrap();
+        let (kept_open, let_go) = (kept.len(), closed.get());
+        // The folder goes once the test has read it.
+        (folder, store, kept_open, let_go)
+    }
+
+    /// #484: what was decided while a device was opening stands, and the serial
+    /// read over the protocol is still learned.
+    #[test]
+    fn a_choice_made_while_a_device_opens_is_kept() {
+        let (_folder, store, open, closed) = opened_while(|store| {
+            let mut settings = store.read_settings().unwrap();
+            settings.mcp.enabled = true;
+            settings.mcp.lighting_without_asking = true;
+            store.write_settings(&settings).unwrap();
+        });
+        assert_eq!((open, closed), (1, 0));
+        let settings = store.read_settings().unwrap();
+        assert!(settings.mcp.enabled);
+        assert!(settings.mcp.lighting_without_asking);
+        let of = |serial| settings.device_state(FIRST.vid, FIRST.pid, Some(serial));
+        assert_eq!(of("XY01"), DeviceState::Adopted);
+        assert_ne!(
+            of("XY02"),
+            DeviceState::Adopted,
+            "the serial was not learned"
+        );
+    }
+
+    /// A device ignored, or whose decision a reset erased, while it was opening
+    /// is let go, and no decision comes back for it.
+    #[test]
+    fn a_device_no_longer_controlled_when_it_has_opened_is_let_go() {
+        let (_folder, store, open, closed) = opened_while(|store| {
+            let mut settings = store.read_settings().unwrap();
+            settings.set_device_state(FIRST.vid, FIRST.pid, None, DeviceState::Ignored);
+            store.write_settings(&settings).unwrap();
+        });
+        assert_eq!((open, closed), (0, 1));
+        let state = |store: &storage::Store| {
+            let settings = store.read_settings().unwrap();
+            settings.device_state(FIRST.vid, FIRST.pid, Some("XY01"))
+        };
+        assert_eq!(state(&store), DeviceState::Ignored);
+
+        let (_folder, store, open, closed) =
+            opened_while(|store| store.write_settings(&Settings::default()).unwrap());
+        assert_eq!((open, closed), (0, 1));
+        assert_eq!(store.read_settings().unwrap(), Settings::default());
+    }
+
     /// An adoption older than protocol reads carries no serial: it must not
     /// refuse the unit at hand — it will learn it.
     #[test]
@@ -2562,6 +2918,38 @@ mod tests {
             ..inspection
         };
         assert_eq!(known_serial(Some(&unreadable), None), None);
+    }
+
+    /// A device that closes has nothing rules draw left, nor will it from what
+    /// was read before.
+    #[test]
+    fn a_closed_device_forgets_what_rules_draw() {
+        let state = AppState::default();
+        let layout = default_layout();
+        let device = DeviceRef::of(layout);
+        let overlays = state.engine.overlays();
+        let start = runtime::composition::LayerStart {
+            id: "rule".into(),
+            start: runtime::EffectStart {
+                effect_id: "a".into(),
+                js: String::new(),
+                params: "{}".into(),
+                bindings: runtime::Bindings::new(),
+            },
+            mask: runtime::composition::Mask::default(),
+            look: runtime::composition::Look {
+                blend: runtime::composition::Blend::Cover,
+                opacity: 100,
+                follows: None,
+            },
+            unreadable: None,
+        };
+        let drawn = runtime::overlays::Overlay::new(layout, start).expect("lights");
+        let before = overlays.epoch();
+        assert!(overlays.set(before, device, vec![Arc::clone(&drawn)]));
+        state.set_open(device, None);
+        assert!(overlays.of(device).is_empty());
+        assert!(!overlays.set(before, device, vec![drawn]));
     }
 
     /// The table is keyed on VID/PID: two devices from the same vendor must

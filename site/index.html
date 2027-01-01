@@ -6,7 +6,7 @@
     <title>Candeo — your keyboard's lights, your way</title>
     <meta
       name="description"
-      content="Light your keyboard your way: twenty-six effects, lights that follow your music, rules and signals from your other tools — without the maker's software, an account or anything sent anywhere. Free and open source."
+      content="Light your keyboard your way: twenty-seven effects, lights that follow your music, rules and signals from your other tools — without the maker's software, an account or anything sent anywhere. Free and open source."
     />
     <link rel="icon" href="assets/icon.png" />
     <link rel="stylesheet" href="style.css" />
@@ -45,7 +45,7 @@
           <a href="install.html">Other ways to install →</a>
         </div>
         <ul class="facts">
-          <li>Twenty-six effects</li>
+          <li>Twenty-seven effects</li>
           <li>No account</li>
           <li>No administrator rights</li>
           <li>Nothing sent anywhere</li>
@@ -71,17 +71,17 @@
             <span><strong>Install Candeo</strong> from the Microsoft Store.</span>
           </li>
           <li>
-            <span><strong>Open Devices</strong> and click <em>Control</em> next to your keyboard.</span>
+            <span><strong>Open it</strong>: a short guide has you control your keyboard and choose a
+            first effect. It keeps running when you close the window.</span>
           </li>
           <li>
-            <span><strong>Pick an effect</strong> and <em>Apply</em> it. It keeps running when you close
-            the window.</span>
+            <span><strong>Take the tour</strong> offered at the end: it shows what each tab does.</span>
           </li>
         </ol>
       </section>
 
       <section>
-        <h2>Twenty-six effects, ready to go</h2>
+        <h2>Twenty-seven effects, ready to go</h2>
         <div class="ways">
           <div class="way" style="--tint: linear-gradient(90deg, #ff3b3b, #ffb13b, #f5ff3b, #3bff6e, #3bd5ff, #6b3bff, #ff3bd5)">
             <h3>Colour and motion</h3>
@@ -104,7 +104,10 @@
           </div>
           <div class="way" style="--tint: linear-gradient(90deg, #22c55e 0 34%, #f2a33c 34% 67%, #ef4444 67%)">
             <h3>Your other tools</h3>
-            <p>Status row: a key per thing you watch, green, amber or red</p>
+            <p>
+              Status row: a key per thing you watch, green, amber, blue or red. Gauge: a bar as long as
+              the value it follows, your processor's load for one
+            </p>
           </div>
           <div class="way" style="--tint: linear-gradient(90deg, #ff2d95, #8b5cf6, #22d3ee, #8b5cf6, #ff2d95)">
             <h3>Your music</h3>
@@ -119,6 +122,15 @@
           Tune each one while you watch it, and keep the settings you like as presets: one click
           brings them back, on any device or region. Your keyboard's own built-in effects are there
           too, under their usual names.
+        </p>
+        <p>
+          Put a second effect over the one you run, on the keys you choose: a spectrum along the
+          number keys, the movement keys in red over your waves. Save a layer, or a set of keys, and
+          use it again on any keyboard.
+        </p>
+        <p>
+          Keep the whole of it as a scene, and bring it back in one click. Export a scene as a file
+          to give it to someone: Candeo shows what a file brings before adding it.
         </p>
       </section>
 
@@ -155,7 +167,7 @@
             <h3>Games</h3>
             <p>
               Your health, your ammo, your mana: Counter-Strike 2 and Dota 2 tell Candeo what
-              happens in your game.
+              happens in your game, over your own lighting during a match.
             </p>
             <a href="games.html">Connect a game →</a>
           </div>
@@ -240,9 +252,9 @@ export default defineEffect({
           <figcaption>The editor: the code on the left, your keyboard on the right.</figcaption>
         </figure>
         <p>
-          Or ask your AI assistant: Claude, Codex, GitHub Copilot, Cursor or VS Code can read your
-          devices and effects through MCP, and write one for your keyboard. Off until you turn it
-          on.
+          Or describe it to your AI assistant: Claude, Codex, GitHub Copilot, Cursor or VS Code
+          can write it through MCP, look at it on a drawing of your keyboard, add it to your
+          effects, and light your keyboard with it once you agree. Off until you turn it on.
           <a href="assistants.html">Connect an assistant →</a>
         </p>
       </section>
@@ -296,9 +308,16 @@ export default defineEffect({
             <summary>Does it work on Linux?</summary>
             <p>
               Candeo runs on Linux and ships as <code>.deb</code> and <code>.rpm</code> packages,
-              but support for real devices there is still being finished. Sound, key presses and
-              idle rules are Windows only today.
+              but support for real devices there is still being finished. Sound, key presses,
+              and rules for an idle computer or an application in front are Windows only today.
               <a href="install.html">Install on Linux →</a>
+            </p>
+          </details>
+          <details>
+            <summary>Which languages does it speak?</summary>
+            <p>
+              English, French, Spanish, German, Brazilian Portuguese, simplified Chinese and Japanese.
+              It follows your system's language, or the one you choose in <em>Settings</em>.
             </p>
           </details>
           <details>

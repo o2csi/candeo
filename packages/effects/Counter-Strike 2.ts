@@ -1,8 +1,8 @@
 import { BLACK, defineEffect, mix } from '@candeo/effects-api'
 
 // What Counter-Strike 2 says of your game, once connected in the Games tab
-// (`docs/design/game-state-integration.md`): your health on the number row, the
-// clip of the weapon in hand on the function row, a flashbang turning the
+// (`docs/design/game-state-integration.md`): your health on the number keys, the
+// clip of the weapon in hand on the function keys, a flashbang turning the
 // keyboard white, fire turning it orange, and the whole keyboard pulsing while
 // the bomb is planted. Tried on 2026-09-26 against the game, through the same
 // signals. Before the game says anything, both bars glow faintly: waiting, not
@@ -19,20 +19,77 @@ export default defineEffect({
   description: {
     en: 'Your health, ammo, flashes and the bomb in Counter-Strike 2, once connected in Games',
     fr: 'Votre vie, vos munitions, les flashs et la bombe dans Counter-Strike 2, une fois connecté dans Jeux',
+    es: 'Tu vida, munición, cegadoras y la bomba en Counter-Strike 2, una vez conectado en Juegos',
+    de: 'Gesundheit, Munition, Blendgranaten und die Bombe in Counter-Strike 2, sobald unter Spiele verbunden',
+    pt: 'Sua vida, munição, clarões e a bomba no Counter-Strike 2, depois de conectado em Jogos',
+    zh: '显示《Counter-Strike 2》中的生命值、弹药、闪光和炸弹，需先在“游戏”中连接',
+    ja: 'Counter-Strike 2 の体力、弾薬、フラッシュ、爆弾を表示（「ゲーム」で接続後）',
   },
   kinds: 'all',
   requires: ['matrix'],
   inputs: ['signals'],
   game: 'cs2',
   params: {
-    healthFull: { kind: 'color', label: { en: 'Full health', fr: 'Vie pleine' }, default: HEALTH_FULL },
-    healthLow: { kind: 'color', label: { en: 'Low health', fr: 'Vie basse' }, default: HEALTH_LOW },
-    ammo: { kind: 'color', label: { en: 'Ammo', fr: 'Munitions' }, default: AMMO },
-    bomb: { kind: 'color', label: { en: 'Bomb planted', fr: 'Bombe posée' }, default: BOMB },
-    fire: { kind: 'color', label: { en: 'On fire', fr: 'En feu' }, default: FIRE },
+    healthFull: {
+      kind: 'color',
+      label: {
+        en: 'Full health',
+        fr: 'Vie pleine',
+        es: 'Vida completa',
+        de: 'Volle Gesundheit',
+        pt: 'Vida cheia',
+        zh: '满生命值',
+        ja: '体力満タン',
+      },
+      default: HEALTH_FULL,
+    },
+    healthLow: {
+      kind: 'color',
+      label: {
+        en: 'Low health',
+        fr: 'Vie basse',
+        es: 'Vida baja',
+        de: 'Wenig Gesundheit',
+        pt: 'Vida baixa',
+        zh: '低生命值',
+        ja: '体力わずか',
+      },
+      default: HEALTH_LOW,
+    },
+    ammo: {
+      kind: 'color',
+      label: { en: 'Ammo', fr: 'Munitions', es: 'Munición', de: 'Munition', pt: 'Munição', zh: '弹药', ja: '弾薬' },
+      default: AMMO,
+    },
+    bomb: {
+      kind: 'color',
+      label: {
+        en: 'Bomb planted',
+        fr: 'Bombe posée',
+        es: 'Bomba colocada',
+        de: 'Bombe gelegt',
+        pt: 'Bomba plantada',
+        zh: '炸弹已安放',
+        ja: '爆弾設置',
+      },
+      default: BOMB,
+    },
+    fire: {
+      kind: 'color',
+      label: { en: 'On fire', fr: 'En feu', es: 'En llamas', de: 'In Flammen', pt: 'Em chamas', zh: '着火', ja: '炎上中' },
+      default: FIRE,
+    },
     flash: {
       kind: 'number',
-      label: { en: 'Flash strength (%)', fr: 'Force du flash (%)' },
+      label: {
+        en: 'Flash strength (%)',
+        fr: 'Force du flash (%)',
+        es: 'Intensidad de la cegadora (%)',
+        de: 'Stärke des Blitzes (%)',
+        pt: 'Intensidade do clarão (%)',
+        zh: '闪光强度 (%)',
+        ja: 'フラッシュの強さ (%)',
+      },
       min: 0,
       max: 100,
       default: 100,
@@ -53,29 +110,36 @@ export default defineEffect({
     const full = params.healthFull ?? HEALTH_FULL
     const low = params.healthLow ?? HEALTH_LOW
 
-    // The two top rows carry the bars: the function row, then the numbers.
-    const rows = [...new Set(layout.keys.map((key) => key.row))].sort((a, b) => a - b)
-    const bars = new Map()
-    bars.set(rows[0], { level: ammo, colour: params.ammo ?? AMMO })
-    if (rows.length > 1) {
-      bars.set(rows[1], { level: health, colour: health === null ? full : mix(low, full, health) })
+    // The keys highest on the keyboard carry the bars: the function keys, then
+    // the numbers under them. By where they sit, not by how the board is wired:
+    // some keyboards put keys of one line on several wiring rows.
+    const lines = new Map()
+    let top = -Infinity
+    for (const key of [...layout.keys].sort((a, b) => (a.y ?? a.row) - (b.y ?? b.row))) {
+      const y = key.y ?? key.row
+      if (y - top >= (key.h ?? 1) / 2) {
+        top = y
+        lines.set(lines.size, [])
+      }
+      lines.get(lines.size - 1).push(key)
     }
-    const inRow = new Map()
-    for (const key of [...layout.keys].sort((a, b) => a.col - b.col)) {
-      inRow.set(key.row, [...(inRow.get(key.row) ?? []), key.index])
-    }
+    const bars = [
+      { level: ammo, colour: params.ammo ?? AMMO },
+      { level: health, colour: health === null ? full : mix(low, full, health) },
+    ]
+    const lit = new Map()
+    bars.forEach((bar, i) => {
+      const keys = [...(lines.get(i) ?? [])].sort((a, b) => (a.x ?? a.col) - (b.x ?? b.col))
+      keys.forEach((key, at) => {
+        const on = bar.level !== null && (at + 1) / keys.length <= bar.level
+        lit.set(key.index, on ? bar.colour : mix(BLACK, bar.colour, 0.08))
+      })
+    })
 
     const pulse = 0.35 + 0.35 * Math.sin(time * Math.PI * 2)
     const ground = planted ? mix(BLACK, params.bomb ?? BOMB, pulse) : BLACK
     for (const key of layout.keys) {
-      let colour = ground
-      const bar = bars.get(key.row)
-      if (bar) {
-        const row = inRow.get(key.row) ?? []
-        const at = (row.indexOf(key.index) + 1) / row.length
-        const lit = bar.level !== null && at <= bar.level
-        colour = lit ? bar.colour : mix(BLACK, bar.colour, 0.08)
-      }
+      let colour = lit.get(key.index) ?? ground
       colour = mix(colour, params.fire ?? FIRE, burning * 0.6)
       colour = mix(colour, WHITE, flashed)
       frame.set(key, colour)

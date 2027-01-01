@@ -10,22 +10,25 @@
  * holds the rule at a time; the other is shown disabled. Or when is "after 10 min
  * idle" (#179), which lasts until someone is back: no days, no duration. Or when
  * is a signal equal to a value (#108), shown while it holds or flashed for a
- * duration at each receipt.
+ * duration at each receipt. Or when an application is in front (#476), for as
+ * long as it stays there.
  *
  * Rules are saved as soon as a gesture ends: there is no Save button to forget,
  * and the scheduler, in Rust, sees the change within a second, window closed or
  * not. Their order is their priority, changed by dragging a rule, or with its
  * arrows from the keyboard.
  */
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import type { UnlistenFn } from '@tauri-apps/api/event'
-import type { ParamValue } from '@candeo/effects-api'
+import { useRouter } from 'vue-router'
 
 import {
   getLayout,
   getSettings,
   getSignalsApi,
+  frontAvailable,
   idleAvailable,
+  keysAvailable,
   listDevices,
   listEffects,
   listSignals,
@@ -36,21 +39,26 @@ import {
   tryRule,
   type Bindings,
   type EffectEntry,
-  type EffectParams,
   type HeldSignal,
   type Rule,
   type SignalTrigger,
 } from '../api/candeo'
 import { message } from '../api/journal'
-import type { DeviceInfo, LayoutInfo } from '../api/types'
+import type { DeviceInfo, DeviceRef, LayoutInfo } from '../api/types'
 import DaysChip from '../components/DaysChip.vue'
+import DevicesChip from '../components/DevicesChip.vue'
 import DurationChip from '../components/DurationChip.vue'
-import EffectParamsForm from '../components/EffectParamsForm.vue'
 import FailureNote from '../components/FailureNote.vue'
 import FrequencyChip from '../components/FrequencyChip.vue'
-import { offeredFor } from '../composables/applies'
-import { declaredBindings, ruleReadsSignal, withBinding } from '../composables/bindings'
-import { hardwareEffectsFor, named, type HardwareEffect } from '../composables/useEffects'
+import PlaceChip from '../components/PlaceChip.vue'
+import ReorderControls from '../components/ReorderControls.vue'
+import RuleSettings from '../components/RuleSettings.vue'
+import { applies, listedDevices, offeredFor, wants } from '../composables/applies'
+import { declaredBindings, ruleReadsSignal } from '../composables/bindings'
+import { useBoards } from '../composables/boards'
+import { setOnItsCard, valveGames } from '../composables/games'
+import { withPlace, withRuleLook } from '../composables/place'
+import { hardwareEffectsFor, hardwareEffectsForAll, named, type HardwareEffect } from '../composables/useEffects'
 import {
   EVERY_DAY,
   FOR_PRESETS,
@@ -60,18 +68,25 @@ import {
   expression,
   flashedFor,
   holds,
+  lastingUntilPressed,
   moved,
+  offersPress,
   readSimple,
-  ruleValues,
+  ruleEffect,
   switchedOn,
+  untilPressed,
   whileItHolds,
-  withoutSettings,
+  withRuleEffect,
+  withTrigger,
   writeSimple,
   type Days,
   type Frequency,
   type Simple,
 } from '../composables/rules'
-import { t } from '../i18n'
+import { joinNames, t } from '../i18n'
+
+const router = useRouter()
+const { readBoards, boardsOf } = useBoards()
 
 /** The rules as the file holds them: a hand-edited one may not be a `Rule`. */
 const rules = ref<unknown[]>([])
@@ -89,6 +104,10 @@ const problem = ref<string | null>(null)
 const loaded = ref(false)
 /** Whether this system says how long the computer has been idle. */
 const idleHere = ref(false)
+/** Whether this system says which application is in front. */
+const frontHere = ref(false)
+/** Whether this system reads key presses. */
+const keysHere = ref(false)
 /** The signals held now: their names are suggested to a signal rule. */
 const held = ref<HeldSignal[]>([])
 /**
@@ -98,13 +117,6 @@ const held = ref<HeldSignal[]>([])
 const receiving = ref(true)
 
 /**
- * Settings being dragged, per rule, before the gesture ends: the form streams
- * values while a slider moves, and writing the file on each would be dozens of
- * writes for one gesture.
- */
-const drafts = reactive<Record<string, EffectParams>>({})
-
-/**
  * Which rules someone switched to the advanced field, or back. Unset, a rule
  * opens where its expression can be shown: chips when they can say it.
  */
@@ -112,6 +124,7 @@ const advancedChosen = reactive<Record<string, boolean>>({})
 
 let unlisten: UnlistenFn | null = null
 let unlistenSignals: UnlistenFn | null = null
+let gone = false
 
 /**
  * What the signals add to the tab: suggestions and a warning. Neither is needed
@@ -128,17 +141,21 @@ async function loadSignals(): Promise<void> {
 
 async function load(): Promise<void> {
   try {
-    const [settings, effects, found, idle] = await Promise.all([
+    const [settings, effects, found, idle, keys, front] = await Promise.all([
       getSettings(),
       listEffects(),
       listDevices(),
       idleAvailable(),
+      keysAvailable(),
+      frontAvailable(),
     ])
     rules.value = settings.rules
     paused.value = settings.preferences.automationsPaused ?? false
     library.value = effects
     devices.value = found.filter((d) => d.state === 'adopted')
     idleHere.value = idle
+    keysHere.value = keys
+    frontHere.value = front
     // A layout that cannot be read is not a failure here: the whole catalogue is
     // then offered, as it was before a device said what it runs.
     for (const d of devices.value) {
@@ -155,13 +172,20 @@ async function load(): Promise<void> {
 onMounted(async () => {
   await Promise.all([load(), loadSignals()])
   // The tray pauses automations too: what this screen shows follows.
-  unlisten = await onStateChanged(() => void Promise.all([load(), loadSignals()])).catch(
+  if (gone) return
+  const stop = await onStateChanged(() => void Promise.all([load(), loadSignals()])).catch(
     () => null,
   )
-  unlistenSignals = await onSignalsChanged(() => void loadSignals()).catch(() => null)
+  // Left while it was subscribing: nobody would unsubscribe.
+  if (gone) return stop?.()
+  unlisten = stop
+  const stopSignals = await onSignalsChanged(() => void loadSignals()).catch(() => null)
+  if (gone) return stopSignals?.()
+  unlistenSignals = stopSignals
 })
 
 onBeforeUnmount(() => {
+  gone = true
   unlisten?.()
   unlistenSignals?.()
 })
@@ -191,7 +215,10 @@ function plain(rule: Rule): Rule {
 function update(index: number, change: (rule: Rule) => Rule): void {
   const current = rules.value[index]
   if (!editable(current)) return
-  void save(rules.value.map((r, i) => (i === index ? change(plain(current)) : r)))
+  const copy = plain(current)
+  const changed = change(copy)
+  // Chosen again, what a rule has already writes nothing.
+  if (changed !== copy) void save(rules.value.map((r, i) => (i === index ? changed : r)))
 }
 
 function remove(index: number): void {
@@ -259,24 +286,30 @@ function advanced(rule: Rule): boolean {
 
 function chooseFrequency(index: number, rule: Rule, frequency: Frequency): void {
   const expr = writeSimple({ frequency, days: simple(rule).days })
-  update(index, (r) => ({ ...r, when: { kind: 'cron', expr } }))
+  update(index, (r) => withTrigger(r, { kind: 'cron', expr }))
 }
 
 function chooseIdle(index: number, rule: Rule, minutes: number): void {
   // Back to a time later, the rule opens in the chips, not in an old advanced field.
   delete advancedChosen[rule.id]
-  update(index, (r) => ({ ...r, when: { kind: 'idle', minutes } }))
+  update(index, (r) => withTrigger(r, { kind: 'idle', minutes }))
 }
 
 function chooseSignal(index: number, rule: Rule, trigger: SignalTrigger): void {
   // Back to a time later, the rule opens in the chips, not in an old advanced field.
   delete advancedChosen[rule.id]
-  update(index, (r) => ({ ...r, when: trigger }))
+  update(index, (r) => withTrigger(r, trigger))
+}
+
+function chooseApp(index: number, rule: Rule, name: string): void {
+  // Back to a time later, the rule opens in the chips, not in an old advanced field.
+  delete advancedChosen[rule.id]
+  update(index, (r) => withTrigger(r, { kind: 'app', name }))
 }
 
 function chooseDays(index: number, rule: Rule, days: Days): void {
   const expr = writeSimple({ frequency: simple(rule).frequency, days })
-  update(index, (r) => ({ ...r, when: { kind: 'cron', expr } }))
+  update(index, (r) => withTrigger(r, { kind: 'cron', expr }))
 }
 
 /**
@@ -289,98 +322,101 @@ function chooseAdvanced(index: number, rule: Rule, event: Event): void {
   advancedChosen[rule.id] = on
   if (!on && readSimple(expression(rule) ?? '') === null) {
     const expr = writeSimple(simple(rule))
-    update(index, (r) => ({ ...r, when: { kind: 'cron', expr } }))
+    update(index, (r) => withTrigger(r, { kind: 'cron', expr }))
   }
 }
 
 function typeExpression(index: number, event: Event): void {
   const expr = (event.target as HTMLInputElement).value.trim()
-  update(index, (r) => ({ ...r, when: { kind: 'cron', expr } }))
+  update(index, (r) => withTrigger(r, { kind: 'cron', expr }))
 }
 
 // ---------------------------------------------------------------- what and where
 
 const deviceKey = (d: { vid: number; pid: number }) => `${d.vid}:${d.pid}`
 
-function chooseDevice(index: number, event: Event): void {
-  const [vid, pid] = (event.target as HTMLSelectElement).value.split(':').map(Number)
-  update(index, (r) => ({ ...r, devices: [{ vid, pid }] }))
+function chooseDevices(index: number, devices: DeviceRef[]): void {
+  update(index, (r) => ({ ...r, devices }))
 }
 
 function chooseEffect(index: number, event: Event): void {
   const effect = (event.target as HTMLSelectElement).value
   // Another effect's settings mean nothing to this one.
-  update(index, (r) => ({ ...r, show: { effect, params: {} } }))
+  update(index, (r) => withRuleEffect(r, () => ({ effect, params: {} })))
 }
 
 const builtins = computed(() => library.value.filter((e) => e.kind === 'builtin'))
 const yours = computed(() => library.value.filter((e) => e.kind === 'user'))
 
 function manifest(rule: Rule): EffectEntry | undefined {
-  return library.value.find((e) => e.id === rule.show.effect)
+  return library.value.find((e) => e.id === ruleEffect(rule).effect)
 }
 
 /** An effect the rule names that is neither firmware nor in the library any more. */
 function missing(rule: Rule): boolean {
-  return !rule.show.effect.startsWith('hardware:') && manifest(rule) === undefined
+  return !ruleEffect(rule).effect.startsWith('hardware:') && manifest(rule) === undefined
 }
 
 function effectLabel(rule: Rule): string {
-  if (rule.show.effect.startsWith('hardware:')) return named(rule.show.effect).name
-  return manifest(rule)?.name ?? rule.show.effect
+  if (ruleEffect(rule).effect.startsWith('hardware:')) return named(ruleEffect(rule).effect).name
+  return manifest(rule)?.name ?? ruleEffect(rule).effect
 }
 
 /**
- * The firmware effects of the rule's **first device**: a mode its firmware does
- * not know has no place in the sentence.
- */
-/**
- * The library effects offered for a rule: those that apply to its device, as
- * the gallery offers them (#288), and the one it shows.
+ * The library effects offered for a rule: those that apply to each of its
+ * devices, as the gallery offers them (#288), and the one it shows.
  */
 function offered(rule: Rule, list: readonly EffectEntry[]): EffectEntry[] {
-  const target = rule.devices[0]
-  const layout = target ? layouts[deviceKey(target)] : undefined
-  return offeredFor(list, layout ? [layout] : [], rule.show.effect)
+  const known = rule.devices.map((d) => layouts[deviceKey(d)]).filter((l) => l !== undefined)
+  return offeredFor(list, known, ruleEffect(rule).effect)
 }
 
+/** Its firmware effects: a mode one of its devices does not know is not offered. */
 function hardwareFor(rule: Rule): readonly HardwareEffect[] {
-  const target = rule.devices[0]
-  return hardwareEffectsFor(target ? layouts[deviceKey(target)] : null)
+  return hardwareEffectsForAll(
+    rule.devices.map((d) => layouts[deviceKey(d)]),
+    ruleEffect(rule).effect,
+  )
+}
+
+/** The devices offered for a rule: the controlled ones its effect goes to, as its game's card does. */
+function devicesOffered(rule: Rule): DeviceInfo[] {
+  const { effect } = ruleEffect(rule)
+  if (effect.startsWith('hardware:')) {
+    return devices.value.filter((d) => hardwareEffectsFor(layouts[deviceKey(d)]).some((e) => e.id === effect))
+  }
+  const entry = manifest(rule)
+  return entry ? devices.value.filter((d) => applies(wants(entry), d)) : devices.value
 }
 
 function hasSettings(rule: Rule): boolean {
   return Object.keys(manifest(rule)?.params ?? {}).length > 0
 }
 
-function values(rule: Rule): EffectParams {
-  return ruleValues(manifest(rule), drafts[rule.id] ?? rule.show.params)
-}
-
-function onParam(rule: Rule, id: string, value: ParamValue): void {
-  drafts[rule.id] = { ...(drafts[rule.id] ?? rule.show.params), [id]: value }
-}
-
-function onParamsCommit(index: number, rule: Rule): void {
-  const params = drafts[rule.id]
-  delete drafts[rule.id]
-  if (params) update(index, (r) => ({ ...r, show: { ...r.show, params } }))
-}
-
 /** The rule's settings reading a signal, among those its effect still declares. */
 function bindings(rule: Rule): Bindings {
-  return declaredBindings(manifest(rule)?.params ?? {}, rule.show.bindings ?? {})
+  return declaredBindings(manifest(rule)?.params ?? {}, ruleEffect(rule).bindings ?? {})
 }
 
-/** Saved at once, like the end of a gesture: a binding changes on a click or a name written. */
-function onBind(index: number, id: string, source: string | null): void {
-  update(index, (r) => ({ ...r, show: withBinding(r.show, id, source) }))
+/**
+ * Whether the rule's effect, devices, place and settings are set on its game's
+ * card: here it says them, and keeps its order, its trigger and its name.
+ */
+function onCard(rule: Rule): boolean {
+  return valveGames.value && setOnItsCard(rules.value, rule)
 }
 
-function onParamsReset(index: number, rule: Rule): void {
-  delete drafts[rule.id]
-  update(index, (r) => ({ ...r, show: withoutSettings(r.show) }))
+/** Whether a rule may last until a press here. */
+function pressOffered(rule: Rule): boolean {
+  return keysHere.value && offersPress(rule, boardsOf(rule.devices))
 }
+
+function devicesText(rule: Rule): string {
+  return joinNames(listedDevices([], rule.devices, boardsOf(rule.devices)).map((d) => d.name))
+}
+
+// The places are drawn on each keyboard of a rule, controlled now or not.
+watch(rules, (now) => void readBoards(now.filter(editable).flatMap((r) => r.devices)))
 
 // ---------------------------------------------------------------- dragging
 
@@ -413,6 +449,7 @@ function onDrop(to: number): void {
         v-for="(raw, index) in rules"
         :key="editable(raw) ? raw.id : index"
         class="rule"
+        data-tour="rule"
         :class="{ off: editable(raw) && !switchedOn(raw) }"
         @dragover.prevent
         @drop="onDrop(index)"
@@ -420,15 +457,6 @@ function onDrop(to: number): void {
         <template v-if="editable(raw)">
           <div class="line">
             <div class="sentence">
-            <span
-              class="grip"
-              draggable="true"
-              :title="t('automations.dragHint')"
-              aria-hidden="true"
-              @dragstart="dragging = index"
-              @dragend="dragging = null"
-              >⋮⋮</span
-            >
             <input
               type="checkbox"
               class="switch"
@@ -461,7 +489,10 @@ function onDrop(to: number): void {
                 :signals="held"
                 @change="(f) => chooseFrequency(index, raw, f)"
                 @idle="(m) => chooseIdle(index, raw, m)"
+                :app="raw.when.kind === 'app' ? raw.when.name : null"
+                :app-available="frontHere"
                 @signal="(s) => chooseSignal(index, raw, s)"
+                @app="(name) => chooseApp(index, raw, name)"
               />
               <DaysChip
                 v-if="raw.when.kind === 'cron'"
@@ -472,64 +503,80 @@ function onDrop(to: number): void {
             </template>
 
             <span class="word">{{ t('automations.on') }}</span>
-            <select
-              class="pick"
-              :aria-label="t('automations.on')"
-              :value="raw.devices.length ? deviceKey(raw.devices[0]) : ''"
-              @change="chooseDevice(index, $event)"
-            >
-              <option v-if="!raw.devices.length" value="" disabled>—</option>
-              <option v-for="d in devices" :key="deviceKey(d)" :value="deviceKey(d)">
-                {{ d.name }}
-              </option>
-            </select>
+            <template v-if="onCard(raw)">
+              <span>{{ devicesText(raw) }}</span>
+              <span class="word">{{ t('automations.show') }}</span>
+              <span>{{ effectLabel(raw) }}</span>
+            </template>
+            <template v-else>
+              <DevicesChip
+                :devices="devicesOffered(raw)"
+                :chosen="raw.devices"
+                :known="boardsOf(raw.devices)"
+                @change="(chosen) => chooseDevices(index, chosen)"
+              />
 
-            <span class="word">{{ t('automations.show') }}</span>
-            <select
-              class="pick"
-              :aria-label="t('automations.show')"
-              :value="raw.show.effect"
-              @change="chooseEffect(index, $event)"
-            >
-              <optgroup :label="t('automations.hardware')">
-                <option v-for="h in hardwareFor(raw)" :key="h.id" :value="h.id">
-                  {{ h.name }}
-                </option>
-              </optgroup>
-              <optgroup :label="t('automations.builtin')">
-                <option v-for="e in offered(raw, builtins)" :key="e.id" :value="e.id">
-                  {{ e.name }}
-                </option>
-              </optgroup>
-              <optgroup v-if="offered(raw, yours).length" :label="t('automations.user')">
-                <option v-for="e in offered(raw, yours)" :key="e.id" :value="e.id">
-                  {{ e.name }}
-                </option>
-              </optgroup>
-              <option v-if="missing(raw)" :value="raw.show.effect">{{ raw.show.effect }}</option>
-            </select>
+              <span class="word">{{ t('automations.show') }}</span>
+              <select
+                class="pick"
+                :aria-label="t('automations.show')"
+                :value="ruleEffect(raw).effect"
+                @change="chooseEffect(index, $event)"
+              >
+                <optgroup :label="t('automations.hardware')">
+                  <option v-for="h in hardwareFor(raw)" :key="h.id" :value="h.id">
+                    {{ h.name }}
+                  </option>
+                </optgroup>
+                <optgroup :label="t('automations.builtin')">
+                  <option v-for="e in offered(raw, builtins)" :key="e.id" :value="e.id">
+                    {{ e.name }}
+                  </option>
+                </optgroup>
+                <optgroup v-if="offered(raw, yours).length" :label="t('automations.user')">
+                  <option v-for="e in offered(raw, yours)" :key="e.id" :value="e.id">
+                    {{ e.name }}
+                  </option>
+                </optgroup>
+                <option v-if="missing(raw)" :value="ruleEffect(raw).effect">{{ ruleEffect(raw).effect }}</option>
+              </select>
+              <PlaceChip
+                :rule="raw"
+                :boards="boardsOf(raw.devices)"
+                @place="(place) => update(index, (r) => withPlace(r, place))"
+                @blend="(blend) => update(index, (r) => withRuleLook(r, { blend }))"
+                @opacity="(opacity) => update(index, (r) => withRuleLook(r, { opacity }))"
+              />
+            </template>
 
             <template v-if="raw.when.kind === 'cron'">
-              <span class="word">{{ t('automations.for') }}</span>
+              <span v-if="!untilPressed(raw)" class="word">{{ t('automations.for') }}</span>
               <DurationChip
                 :seconds="raw.for?.seconds ?? 10"
                 :presets="FOR_PRESETS"
                 :label="t('automations.for')"
+                :pressable="pressOffered(raw)"
+                :pressing="untilPressed(raw)"
                 @change="(s) => update(index, (r) => ({ ...r, for: { seconds: s } }))"
+                @press="update(index, lastingUntilPressed)"
               />
             </template>
             <template v-else-if="raw.when.kind === 'signal'">
-              <span v-if="!holds(raw.when)" class="word">{{ t('automations.for') }}</span>
+              <span v-if="!holds(raw.when) && !untilPressed(raw)" class="word">{{ t('automations.for') }}</span>
               <DurationChip
                 :seconds="raw.for?.seconds ?? 10"
                 :presets="FOR_PRESETS"
                 :label="t('automations.for')"
                 holdable
                 :holding="holds(raw.when)"
+                :pressable="pressOffered(raw)"
+                :pressing="untilPressed(raw)"
                 @change="(s) => update(index, (r) => flashedFor(r, s))"
                 @hold="update(index, whileItHolds)"
+                @press="update(index, lastingUntilPressed)"
               />
             </template>
+            <span v-else-if="raw.when.kind === 'app'" class="word">{{ t('automations.whileInFront') }}</span>
             <span v-else class="word">{{ t('automations.untilBack') }}</span>
             </div>
 
@@ -537,26 +584,17 @@ function onDrop(to: number): void {
             <button type="button" class="ghost" @click="attempt(raw)">
               {{ t('automations.try') }}
             </button>
-            <button
-              type="button"
-              class="icon"
-              :disabled="index === 0"
-              :aria-label="t('automations.moveUp')"
-              :title="t('automations.moveUp')"
-              @click="move(index, index - 1)"
-            >
-              ↑
-            </button>
-            <button
-              type="button"
-              class="icon"
-              :disabled="index === rules.length - 1"
-              :aria-label="t('automations.moveDown')"
-              :title="t('automations.moveDown')"
-              @click="move(index, index + 1)"
-            >
-              ↓
-            </button>
+            <ReorderControls
+              :can-up="index > 0"
+              :can-down="index < rules.length - 1"
+              :up-label="t('automations.moveUp')"
+              :down-label="t('automations.moveDown')"
+              :drag-title="t('automations.dragHint')"
+              @up="move(index, index - 1)"
+              @down="move(index, index + 1)"
+              @dragstart="dragging = index"
+              @dragend="dragging = null"
+            />
             <button type="button" class="ghost" @click="remove(index)">
               {{ t('automations.delete') }}
             </button>
@@ -598,32 +636,29 @@ function onDrop(to: number): void {
                 update(index, (r) => ({ ...r, name: ($event.target as HTMLInputElement).value }))
               "
             />
-            <details v-if="hasSettings(raw)" class="settings">
+            <button v-if="onCard(raw)" type="button" class="ghost card" @click="router.push({ name: 'games' })">
+              {{ t('layers.rules.openGames') }}
+            </button>
+            <details v-else-if="hasSettings(raw)" class="settings">
               <summary>{{ t('automations.settingsOf', { effect: effectLabel(raw) }) }}</summary>
-              <!-- Only a library effect has settings here, and every one can
-                   read a signal: a firmware effect has none to show. -->
-              <EffectParamsForm
-                :specs="manifest(raw)?.params ?? {}"
-                :values="values(raw)"
-                :bindings="bindings(raw)"
-                bindable
+              <RuleSettings
+                :rule="raw"
+                :effect="manifest(raw)"
                 :signals="held"
                 :receiving="receiving"
-                :frozen="null"
-                :empty="t('automations.noSettings')"
-                @change="(id, value) => onParam(raw, id, value)"
-                @commit="onParamsCommit(index, raw)"
-                @bind="(id, source) => onBind(index, id, source)"
-                @reset="onParamsReset(index, raw)"
+                @change="(to) => update(index, to)"
               />
             </details>
           </div>
 
           <p v-if="missing(raw)" class="warn">
-            {{ t('automations.missingEffect', { effect: raw.show.effect }) }}
+            {{ t('automations.missingEffect', { effect: ruleEffect(raw).effect }) }}
           </p>
           <p v-if="raw.when.kind === 'idle' && !idleHere" class="warn">
             {{ t('automations.idleRuleUnavailable') }}
+          </p>
+          <p v-if="raw.when.kind === 'app' && !frontHere" class="warn">
+            {{ t('automations.appRuleUnavailable') }}
           </p>
           <p
             v-if="!receiving && ruleReadsSignal(raw, manifest(raw)?.readsSignals, bindings(raw))"
@@ -645,7 +680,7 @@ function onDrop(to: number): void {
       </li>
     </ol>
 
-    <div v-else-if="loaded" class="empty">
+    <div v-else-if="loaded" class="empty" data-tour="rule">
       <p>{{ t('automations.empty') }}</p>
       <button type="button" class="solid" @click="addExamples">
         {{ t('automations.addExamples') }}
@@ -653,7 +688,7 @@ function onDrop(to: number): void {
     </div>
 
     <footer class="foot">
-      <button type="button" class="ghost" @click="addRule">{{ t('automations.newRule') }}</button>
+      <button type="button" class="ghost" data-tour="newRule" @click="addRule">{{ t('automations.newRule') }}</button>
       <p v-if="rules.length > 1" class="note">{{ t('automations.priority') }}</p>
     </footer>
   </section>
@@ -759,13 +794,6 @@ function onDrop(to: number): void {
   cursor: pointer;
 }
 
-.grip {
-  color: var(--text-faint);
-  cursor: grab;
-  user-select: none;
-  letter-spacing: -2px;
-}
-
 .word {
   color: var(--text-muted);
 }
@@ -827,6 +855,10 @@ function onDrop(to: number): void {
   font-size: 13px;
 }
 
+.card {
+  align-self: flex-start;
+}
+
 .settings summary {
   color: var(--text-muted);
   font-size: 13px;
@@ -854,23 +886,6 @@ function onDrop(to: number): void {
 .ghost:hover:not(:disabled) {
   color: var(--text);
   background: var(--raised-2);
-}
-
-.icon {
-  width: 26px;
-  height: 26px;
-  border-radius: var(--r-md);
-  color: var(--text-muted);
-}
-
-.icon:hover:not(:disabled) {
-  color: var(--text);
-  background: var(--raised-2);
-}
-
-.icon:disabled {
-  opacity: 0.35;
-  cursor: not-allowed;
 }
 
 .unreadable {

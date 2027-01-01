@@ -51,7 +51,7 @@ tauri-plugin-notification = "2"
 
 # Effects engine. `loader` resolves `@candeo/effects-api` to an internal
 # module, with no bundler and no `node_modules`.
-rquickjs = { version = "0.14", features = ["loader"] }
+rquickjs = { version = "0.15", features = ["loader"] }
 
 # Log — see `src/journal.rs`. `tracing` rather than `tauri-plugin-log`, which is
 # first-party and would settle most of it in a few lines: there is one render
@@ -83,7 +83,7 @@ chrono = { version = "0.4", default-features = false, features = ["clock", "std"
 # fields or six with seconds, found backwards from now across daylight-saving
 # changes. One trigger that says "the hour", "weekdays at 9" and "at 22:00", rather
 # than a schedule of our own grown one option at a time.
-croner = "4"
+croner = "5"
 # The signals API (#108): a blocking HTTP server in a thread of its own, since
 # nothing else in the application runs on an async runtime; the interfaces it
 # may listen on; and the token's randomness. See `src/signals/`.
@@ -104,17 +104,24 @@ schemars = "1"
 # stdio to the pipe on a runtime of its own.
 tokio = { version = "1", features = ["io-std", "io-util", "macros", "net", "rt", "sync", "time"] }
 tokio-util = "0.7"
+# A preview's contact sheet (`src/mcp/sheet.rs`), and the text a tool's picture
+# travels as. Both already in the tree, through Tauri and rmcp.
+png = "0.18"
+base64 = "0.23"
 
 # Key names in the active keyboard layout (`GetKeyNameTextW`, `src/keys.rs`), key
 # presses through Raw Input (`src/runtime/presses.rs`) and the display language
 # (`src/language.rs`). Already in the tree through Tauri.
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = [
+windows-sys = { version = "0.101", features = [
   # Devices plugged in and unplugged (`src/hotplug.rs`).
   "Win32_Devices_DeviceAndDriverInstallation",
   "Win32_Devices_HumanInterfaceDevice",
   "Win32_Foundation",
   "Win32_Globalization",
+  # The windows the system hides, out of the applications offered
+  # (`src/front.rs`).
+  "Win32_Graphics_Dwm",
   # The icon in this executable's resources (`src/taskbar.rs`).
   "Win32_System_LibraryLoader",
   # The Windows build in the copied diagnostic (`src/journal.rs`), and the
@@ -177,6 +184,9 @@ libc = "0.2"
 # Storage is tested in a temporary folder, never in the user's — and without
 # starting Tauri.
 tempfile = "3"
+# The published schema of a rule is checked against rules (`resolver.rs`), with
+# the validator `candeo-device` reads definitions with.
+jsonschema = { version = "0.61.2", default-features = false }
 # The MCP server is tested through rmcp's own client, over an in-memory stream.
 rmcp = { version = "3.9", default-features = false, features = ["server", "base64", "client"] }
-tokio = { version = "1", features = ["io-std", "io-util", "macros", "net", "rt", "rt-multi-thread", "sync", "time"] }
+tokio = { version = "1", features = ["io-std", "io-util", "macros", "net", "rt", "rt-multi-thread", "sync", "test-util", "time"] }

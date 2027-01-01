@@ -18,7 +18,7 @@ use oxc::span::{SourceType, Span};
 use oxc::transformer::{HelperLoaderMode, TransformOptions, Transformer};
 
 use crate::position::{line_column, sorted};
-use crate::{Compiled, Diagnostic};
+use crate::{Compiled, Diagnostic, Step};
 
 /// The file name given to Oxc: it decides the language, and names the source
 /// in the source map.
@@ -145,6 +145,7 @@ impl Refused {
             .map(|(span, message)| {
                 let (line, column) = line_column(source, span.start as usize);
                 Diagnostic {
+                    step: Step::Unsupported,
                     line,
                     column,
                     message: message.to_owned(),
@@ -215,6 +216,7 @@ pub(crate) fn errors_of(source: &str, diagnostics: &[OxcDiagnostic]) -> Vec<Diag
                 message.push_str(&format!(" ({help})"));
             }
             Diagnostic {
+                step: Step::Syntax,
                 line,
                 column,
                 message,

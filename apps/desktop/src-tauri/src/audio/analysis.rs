@@ -165,6 +165,37 @@ impl Frame {
         pulse: 0.0,
     };
 
+    /// From what is measured, what follows from it: the means of the bands and
+    /// the tone.
+    pub fn new(
+        level: f32,
+        peak: f32,
+        bands: [f32; BANDS],
+        beat: bool,
+        onset: f32,
+        pulse: f32,
+    ) -> Self {
+        let total: f32 = bands.iter().sum();
+        let tone = if total > 0.0 {
+            let weighted: f32 = bands.iter().enumerate().map(|(i, b)| i as f32 * b).sum();
+            weighted / total / (BANDS - 1) as f32
+        } else {
+            0.0
+        };
+        Frame {
+            level,
+            peak,
+            bands,
+            beat,
+            onset,
+            bass: average(&bands[..MIDS_FROM]),
+            mids: average(&bands[MIDS_FROM..HIGHS_FROM]),
+            highs: average(&bands[HIGHS_FROM..]),
+            tone,
+            pulse,
+        }
+    }
+
     /// The value a setting following `source` takes, 0..1.
     pub fn source(&self, source: Source) -> f32 {
         match source {
@@ -220,6 +251,11 @@ pub struct Analyzer {
 }
 
 /// The mean of some bands.
+/// What is left of a beat's pulse `seconds` after it, 1 at the beat.
+pub fn pulse_after(seconds: f32) -> f32 {
+    (-seconds / PULSE_S).exp()
+}
+
 fn average(bands: &[f32]) -> f32 {
     bands.iter().sum::<f32>() / bands.len().max(1) as f32
 }
@@ -332,33 +368,10 @@ impl Analyzer {
         self.pulse = if beat {
             1.0
         } else {
-            self.pulse * (-dt / PULSE_S).exp()
-        };
-        let total: f32 = self.bands.iter().sum();
-        let tone = if total > 0.0 {
-            let weighted: f32 = self
-                .bands
-                .iter()
-                .enumerate()
-                .map(|(i, b)| i as f32 * b)
-                .sum();
-            weighted / total / (BANDS - 1) as f32
-        } else {
-            0.0
+            self.pulse * pulse_after(dt)
         };
 
-        Frame {
-            level,
-            peak: self.peak,
-            bands: self.bands,
-            beat,
-            onset,
-            bass: average(&self.bands[..MIDS_FROM]),
-            mids: average(&self.bands[MIDS_FROM..HIGHS_FROM]),
-            highs: average(&self.bands[HIGHS_FROM..]),
-            tone,
-            pulse: self.pulse,
-        }
+        Frame::new(level, self.peak, self.bands, beat, onset, self.pulse)
     }
 }
 

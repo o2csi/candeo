@@ -13,7 +13,10 @@ const api = vi.hoisted(() => ({
 }))
 vi.mock('../api/candeo', () => api)
 
-import { useSimulatorFeed } from './simulatorFeed'
+const layersApi = vi.hoisted(() => ({ startPreviewStack: vi.fn() }))
+vi.mock('../api/layers', () => layersApi)
+
+import { useSimulatorFeed, type PreviewedStack } from './simulatorFeed'
 
 const keyboard = { vid: 1, pid: 2 }
 
@@ -41,6 +44,7 @@ beforeEach(() => {
   stubWindow()
   vi.resetAllMocks()
   api.startPreview.mockResolvedValue(undefined)
+  layersApi.startPreviewStack.mockResolvedValue(undefined)
   api.stopPreview.mockResolvedValue(undefined)
   api.subscribeFrames.mockResolvedValue(() => {})
   api.subscribePreviewFrames.mockResolvedValue(() => {})
@@ -163,7 +167,7 @@ describe('a region of a split device', () => {
     }
   }
 
-  function regionFeed(loop: string | null) {
+  function regionFeed(loop: string | null, dark = false) {
     const deviceLoop = ref<string | null>(loop)
     const mounted = withSetup(() =>
       useSimulatorFeed({
@@ -171,6 +175,7 @@ describe('a region of a split device', () => {
         device: () => lid,
         showsDevice: () => false,
         focus: () => [1],
+        dark: () => dark,
         deviceLoop: () => deviceLoop.value,
         previewed: () => 'Rain',
         params: () => ({}),
@@ -199,6 +204,18 @@ describe('a region of a split device', () => {
     ])
   })
 
+  it('keeps the other regions as they are when nothing of it can be drawn', async () => {
+    const push = channels()
+    const f = regionFeed('lid=shipped:Breathing|', true)
+    await vi.advanceTimersByTimeAsync(180)
+    push.device([10, 0, 0, 20, 0, 0, 30, 0, 0])
+    expect(f.result.frame.value).toEqual([
+      [10, 0, 0],
+      [0, 0, 0],
+      [30, 0, 0],
+    ])
+  })
+
   it('leaves the other regions black while the device runs nothing', async () => {
     const push = channels()
     const f = regionFeed(null)
@@ -223,5 +240,134 @@ describe('a region of a split device', () => {
     await nextTick()
 
     expect(api.subscribeFrames).toHaveBeenCalledTimes(2)
+  })
+
+  it('previews a stack instead of one effect, and starts it again only when its key changes', async () => {
+    const device = ref<DeviceRef | null>(keyboard)
+    const layers = [{ id: 'a', effect: 'shipped:Rain', mask: { group: 'wasd' } }]
+    const stack = ref<PreviewedStack | null>({
+      key: 'one',
+      base: { effect: 'shipped:Wave', params: { speed: 1 }, bindings: {} },
+      layers,
+    })
+    withSetup(() =>
+      useSimulatorFeed({
+        layout: () => null,
+        device: () => device.value,
+        showsDevice: () => false,
+        previewed: () => null,
+        previewedStack: () => stack.value,
+        params: () => ({}),
+        onError: vi.fn(),
+      }),
+    )
+    await vi.advanceTimersByTimeAsync(180)
+    expect(layersApi.startPreviewStack.mock.calls).toEqual([
+      [keyboard, { effect: 'shipped:Wave', params: { speed: 1 }, bindings: {} }, layers],
+    ])
+    expect(api.startPreview).not.toHaveBeenCalled()
+    expect(api.subscribePreviewFrames).toHaveBeenCalledTimes(1)
+
+    // A look moved: the same key, nothing restarts.
+    stack.value = { ...stack.value!, layers: [{ ...layers[0], opacity: 50 }] }
+    await nextTick()
+    await vi.advanceTimersByTimeAsync(180)
+    expect(layersApi.startPreviewStack).toHaveBeenCalledTimes(1)
+
+    // Only this layer: no base, another key.
+    stack.value = { key: 'solo', base: null, layers }
+    await nextTick()
+    await vi.advanceTimersByTimeAsync(180)
+    expect(layersApi.startPreviewStack).toHaveBeenLastCalledWith(keyboard, null, layers)
+
+    stack.value = null
+    await nextTick()
+    expect(api.stopPreview).toHaveBeenCalled()
+  })
+})
+
+describe('a picked scene', () => {
+  let unmount = () => {}
+  afterEach(() => unmount())
+
+  const board = { name: 'board', rows: 1, cols: 1, frameLen: 1, keys: [] }
+
+  function sceneFeed() {
+    const picked = ref<string | null>(null)
+    const dark = ref(false)
+    const start = vi.fn((_name: string) => Promise.resolve())
+    const mounted = withSetup(() =>
+      useSimulatorFeed({
+        layout: () => board,
+        dark: () => dark.value,
+        device: () => keyboard,
+        // Its base is the effect that runs.
+        showsDevice: () => true,
+        previewed: () => 'Rain',
+        previewedStack: () => ({ key: 'stack', base: null, layers: [] }),
+        previewedScene: () => {
+          const name = picked.value
+          return name === null ? null : { key: name, start: () => start(name) }
+        },
+        params: () => ({}),
+        onError: vi.fn(),
+      }),
+    )
+    const settle = async () => {
+      await nextTick()
+      await vi.advanceTimersByTimeAsync(180)
+    }
+    unmount = mounted.unmount
+    return { picked, dark, start, settle, ...mounted }
+  }
+
+  it('is previewed in the place of the device, the effect and the stack', async () => {
+    const leave = vi.fn()
+    api.subscribeFrames.mockResolvedValue(leave)
+    const f = sceneFeed()
+    await f.settle()
+    expect(f.start).not.toHaveBeenCalled()
+    expect(leave).not.toHaveBeenCalled()
+
+    f.picked.value = 'Calm'
+    await f.settle()
+    expect(f.start.mock.calls).toEqual([['Calm']])
+    // The keyboard's own picture gives way, though its effect is the one running.
+    expect(leave).toHaveBeenCalledTimes(1)
+    expect(api.startPreview).not.toHaveBeenCalled()
+    expect(layersApi.startPreviewStack).not.toHaveBeenCalled()
+    expect(api.subscribePreviewFrames).toHaveBeenCalledTimes(1)
+  })
+
+  it('is black when nothing of it can be drawn, not the scene before', async () => {
+    let send = (_: Uint8Array) => {}
+    api.subscribePreviewFrames.mockImplementation(async (on: typeof send) => {
+      send = on
+      return () => {}
+    })
+    const f = sceneFeed()
+    f.picked.value = 'Calm'
+    await f.settle()
+    send(new Uint8Array([9, 9, 9]))
+    expect(f.result.frame.value).toEqual([[9, 9, 9]])
+    f.dark.value = true
+    expect(f.result.frame.value).toEqual([[0, 0, 0]])
+    // Nor while the next one starts.
+    await nextTick()
+    f.dark.value = false
+    f.picked.value = 'Other'
+    await nextTick()
+    expect(f.result.frame.value).toEqual([[0, 0, 0]])
+  })
+
+  it('is previewed again for another scene, and when what it holds changed', async () => {
+    const f = sceneFeed()
+    f.picked.value = 'Calm'
+    await f.settle()
+    f.picked.value = 'Calm, faster'
+    await f.settle()
+    f.result.restartPreview()
+    await f.settle()
+    expect(f.start.mock.calls).toEqual([['Calm'], ['Calm, faster'], ['Calm, faster']])
   })
 })

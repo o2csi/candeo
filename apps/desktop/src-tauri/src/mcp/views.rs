@@ -92,6 +92,9 @@ pub(crate) struct DeviceView {
     /// The rule showing its effect instead of the applied one, for now.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub interruption: Option<InterruptionView>,
+    /// What rules draw over it, the first on top.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub overlays: Vec<OverlayView>,
     /// Frames actually reach the device.
     pub reaching_keyboard: bool,
     /// Why it could not be opened, as an error code (`errors.<code>`).
@@ -173,6 +176,24 @@ pub(crate) struct InterruptionView {
     pub until: Option<i64>,
 }
 
+/// A rule's effect drawn over what the device runs, which goes on under it.
+#[derive(Serialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct OverlayView {
+    /// The rule's id.
+    pub rule: String,
+    /// Its name, as someone wrote it; empty when they did not.
+    pub name: String,
+    /// The effect it draws.
+    pub effect: String,
+    /// When it ends, in milliseconds since the epoch; absent when nobody knows.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub until: Option<i64>,
+    /// Drawn now; false while it waits for an effect Candeo draws to run on the
+    /// device: it lights nothing alone, nor over a firmware effect.
+    pub drawn: bool,
+}
+
 /// A run's error, unless its effect reads what must not leave the window.
 fn error_of(error: Option<&String>, private: bool) -> (Option<String>, bool) {
     match error {
@@ -243,6 +264,18 @@ pub(crate) fn devices_view(
                     effect: i.effect.clone(),
                     until: i.until,
                 }),
+                overlays: status.map_or_else(Vec::new, |s| {
+                    s.overlays
+                        .iter()
+                        .map(|o| OverlayView {
+                            rule: o.rule.clone(),
+                            name: o.name.clone(),
+                            effect: o.effect.clone(),
+                            until: o.until,
+                            drawn: o.drawn,
+                        })
+                        .collect()
+                }),
                 reaching_keyboard: status.is_some_and(|s| s.reaching_keyboard),
                 open_error: info.error.as_ref().map(|f| f.code.to_owned()),
                 warnings: info.warnings.clone(),
@@ -262,8 +295,9 @@ fn whole_run(
     rule: Option<&resolver::Rule>,
 ) -> Option<RunView> {
     let effect = status.effect_id.clone()?;
-    let (params, bindings) = match rule.filter(|r| r.show.effect == effect) {
-        Some(rule) => (rule.show.params.clone(), rule.show.bindings.clone()),
+    let show = rule.and_then(|r| r.show.as_ref());
+    let (params, bindings) = match show.filter(|s| s.effect == effect) {
+        Some(show) => (show.params.clone(), show.bindings.clone()),
         None => (
             settings
                 .effect_params(device.vid, device.pid, &effect)
@@ -330,6 +364,8 @@ pub(crate) struct DeviceStateView {
     pub region_runs: Vec<RegionRunView>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub interruption: Option<InterruptionView>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub overlays: Vec<OverlayView>,
     pub reaching_keyboard: bool,
 }
 
@@ -343,6 +379,7 @@ pub(crate) fn state_view(devices: DevicesView) -> StateView {
                 runs: d.runs,
                 region_runs: d.region_runs,
                 interruption: d.interruption,
+                overlays: d.overlays,
                 reaching_keyboard: d.reaching_keyboard,
             })
             .collect(),
@@ -501,20 +538,25 @@ pub(crate) struct EffectView {
     pub swatch: Vec<String>,
 }
 
+/// What an effect reads besides time and its settings, as it declares it.
+pub(crate) fn inputs_of(m: &crate::storage::Manifest) -> Vec<String> {
+    [
+        (m.reads_keys, "keys"),
+        (m.reads_clock, "clock"),
+        (m.reads_signals, "signals"),
+        (m.reads_audio, "audio"),
+        (m.reads_system, "system"),
+    ]
+    .into_iter()
+    .filter(|(reads, _)| *reads)
+    .map(|(_, input)| input.to_owned())
+    .collect()
+}
+
 impl From<EffectEntry> for EffectView {
     fn from(e: EffectEntry) -> Self {
         let m = e.manifest;
-        let inputs = [
-            (m.reads_keys, "keys"),
-            (m.reads_clock, "clock"),
-            (m.reads_signals, "signals"),
-            (m.reads_audio, "audio"),
-            (m.reads_system, "system"),
-        ]
-        .into_iter()
-        .filter(|(reads, _)| *reads)
-        .map(|(_, input)| input.to_owned())
-        .collect();
+        let inputs = inputs_of(&m);
         Self {
             id: e.id,
             name: m.name,
@@ -546,6 +588,18 @@ pub(crate) struct EffectSourceView {
     pub effect: EffectView,
     /// Its TypeScript, as the file holds it.
     pub source: String,
+}
+
+/// An effect just added to the library.
+#[derive(Serialize, JsonSchema, Debug, PartialEq)]
+pub(crate) struct SavedEffectView {
+    /// What tools name it by: `user:Northern lights`.
+    pub id: String,
+    /// Of its source, SHA-256.
+    pub hash: String,
+    pub state: EffectStateView,
+    /// What still goes wrong when it renders, where the source says it.
+    pub diagnostics: Vec<crate::runtime::workbench::Diagnostic>,
 }
 
 // ---------------------------------------------------------------- presets
@@ -589,21 +643,58 @@ pub(crate) fn presets_view(settings: &Settings, effect: Option<&str>) -> Presets
 pub(crate) struct AutomationsView {
     /// Paused: no rule applies until they resume; trying one still works.
     pub paused: bool,
-    /// The rules in priority order: the first that applies on a device wins.
+    /// The rules in priority order: on a device, the first with `show` that
+    /// applies takes its place, and the `layer` of those before it are drawn over
+    /// it, the first on top, four at most.
     pub rules: Vec<RuleView>,
 }
 
 #[derive(Serialize, JsonSchema, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct RuleView {
-    /// The rule, in the shape `check_automation` takes; as written when it does
-    /// not read.
+    /// The rule, in the shape `check_automation` takes. One that does not read is
+    /// as written, but for `when`, which only keeps the fields of its kind and is
+    /// empty when the kind is unknown; what is no object is an empty `when` alone. The program an `app` trigger waits for is
+    /// left out: `name` under `when`, which `check_automation` needs.
     pub rule: Value,
     /// Why it does nothing: it does not read, or cannot apply.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
-    /// The devices it interrupts now.
+    /// The devices it interrupts now, or draws its layer on.
     pub applies_now: Vec<DeviceRef>,
+}
+
+/// A rule without the program it waits for, which is the person's to tell: its
+/// trigger keeps the fields of its kind and no other, whatever the file holds. A
+/// kind nobody knows may be a misspelt `app`; of either, the reason it does not
+/// read could say the name again.
+fn no_program(mut rule: Value, error: Option<String>) -> (Value, Option<String>) {
+    let kind = rule.pointer("/when/kind").and_then(Value::as_str);
+    let fields: &[&str] = match kind {
+        Some("cron") => &["kind", "expr"],
+        Some("idle") => &["kind", "minutes"],
+        Some("signal") => &["kind", "name", "equals", "hold"],
+        Some("app") => &["kind"],
+        _ => &[],
+    };
+    let told = matches!(kind, Some("cron" | "idle" | "signal"));
+    if !rule.is_object() {
+        rule = Value::Object(Map::new());
+    }
+    if let Some(rule) = rule.as_object_mut() {
+        let when = rule.entry("when").or_insert(Value::Null);
+        match when.as_object_mut() {
+            Some(when) => when.retain(|field, _| fields.contains(&field.as_str())),
+            None => *when = Value::Object(Map::new()),
+        }
+    }
+    let error = error.map(|error| {
+        if told {
+            return error;
+        }
+        "the rule cannot be used; why is left out, as it could name an application".into()
+    });
+    (rule, error)
 }
 
 pub(crate) fn automations_view(
@@ -622,11 +713,15 @@ pub(crate) fn automations_view(
                 ),
                 Err(error) => (raw.clone(), Some(error)),
             };
+            let (rule, error) = no_program(rule, error);
             let id = rule.get("id").and_then(Value::as_str).unwrap_or_default();
             let applies_now = engine
                 .iter()
                 .filter(|s| {
-                    !id.is_empty() && s.status.interruption.as_ref().is_some_and(|i| i.rule == id)
+                    let status = &s.status;
+                    let interrupts = status.interruption.as_ref().is_some_and(|i| i.rule == id);
+                    let drawn = status.overlays.iter().any(|o| o.drawn && o.rule == id);
+                    !id.is_empty() && (interrupts || drawn)
                 })
                 .map(|s| s.device)
                 .collect();
@@ -901,6 +996,151 @@ mod tests {
         assert_eq!(device.interruption.as_ref().unwrap().until, Some(1_000));
     }
 
+    /// What a rule draws over a device is said beside what runs there, drawn or
+    /// waiting, and the rule applies where it is drawn.
+    #[test]
+    fn an_overlay_is_reported_beside_what_runs() {
+        const OTHER: DeviceRef = DeviceRef {
+            vid: 0x187c,
+            pid: 0x0550,
+        };
+        let mut settings = Settings::default();
+        settings.rules = vec![serde_json::json!({
+            "id": "match", "name": "During a match", "enabled": true,
+            "devices": [KEYBOARD, OTHER],
+            "when": { "kind": "signal", "name": "cs2.phase", "equals": "" },
+            "layer": { "effect": "shipped:Counter-Strike 2", "opacity": 0 }
+        })];
+        let overlay = |drawn| crate::automations::OverlayStatus {
+            rule: "match".into(),
+            name: "During a match".into(),
+            effect: "shipped:Counter-Strike 2".into(),
+            until: None,
+            drawn,
+        };
+        let mut first = running("shipped:Rain", None, false);
+        first.status.overlays = vec![overlay(true)];
+        let second = DeviceEngineStatus {
+            device: OTHER,
+            status: EngineStatus {
+                overlays: vec![overlay(false)],
+                ..EngineStatus::default()
+            },
+        };
+        let engine = [first, second];
+        let mut zones = device("Zones");
+        (zones.vid, zones.pid) = (OTHER.vid, OTHER.pid);
+        let devices = devices_view(&[device("Keyboard"), zones], &engine, &settings);
+
+        let listed = |drawn: bool| {
+            serde_json::json!([{
+                "rule": "match", "name": "During a match",
+                "effect": "shipped:Counter-Strike 2", "drawn": drawn
+            }])
+        };
+        let json = serde_json::to_value(&devices).unwrap();
+        assert_eq!(json["devices"][0]["overlays"], listed(true));
+        assert_eq!(json["devices"][1]["overlays"], listed(false));
+        assert_eq!(json["devices"][0]["runs"]["effect"], "shipped:Rain");
+        let state = serde_json::to_value(state_view(devices)).unwrap();
+        for view in [&json, &state] {
+            assert_eq!(view["devices"][0]["overlays"], listed(true));
+            assert_eq!(view["devices"][1]["overlays"], listed(false));
+            assert!(view["devices"][0].get("interruption").is_none());
+        }
+
+        let rules = automations_view(&settings, &engine);
+        assert_eq!(rules.rules[0].error, None);
+        assert_eq!(rules.rules[0].applies_now, [KEYBOARD]);
+    }
+
+    /// Which program a rule waits for is in no answer, whether the rule reads or
+    /// not, its kind misspelt or changed by hand. A signal keeps its name.
+    #[test]
+    fn the_application_of_a_rule_is_never_told() {
+        let rule = |when: Value| {
+            serde_json::json!({
+                "id": "r", "name": "Mine", "enabled": true, "devices": [KEYBOARD],
+                "when": when, "show": { "effect": "shipped:Rain" }
+            })
+        };
+        let no_device = |when: Value| {
+            let mut rule = rule(when);
+            rule["devices"] = serde_json::json!([]);
+            rule
+        };
+        let app = serde_json::json!({ "kind": "app" });
+        let idle = serde_json::json!({ "kind": "idle" });
+        let none = serde_json::json!({});
+        let named = |kind: Value| serde_json::json!({ "kind": kind, "name": "Zebra.exe" });
+        for (raw, when, reads) in [
+            (rule(named("app".into())), &app, true),
+            (no_device(named("app".into())), &app, false),
+            (rule(named("ap".into())), &none, false),
+            (rule(named("Zebra.exe".into())), &none, false),
+            (rule(named(named("app".into()))), &none, false),
+            (
+                rule(serde_json::json!({ "name": "Zebra.exe" })),
+                &none,
+                false,
+            ),
+            (rule("Zebra.exe".into()), &none, false),
+            (rule(named("idle".into())), &idle, false),
+            (
+                rule(serde_json::json!({ "kind": "app", "name": { "Zebra.exe": 1 } })),
+                &app,
+                false,
+            ),
+        ] {
+            let mut settings = Settings::default();
+            settings.rules = vec![raw.clone()];
+            let view = serde_json::to_value(automations_view(&settings, &[])).unwrap();
+            assert_eq!(&view["rules"][0]["rule"]["when"], when, "{raw}");
+            assert_eq!(view["rules"][0]["rule"]["name"], "Mine");
+            assert_eq!(view["rules"][0].get("error").is_none(), reads, "{raw}");
+            assert!(!view.to_string().contains("ebra"), "{view}");
+            if !reads && when != &idle {
+                assert_eq!(
+                    view["rules"][0]["error"],
+                    "the rule cannot be used; why is left out, as it could name an application"
+                );
+            }
+        }
+
+        let mut without = rule(app.clone());
+        without.as_object_mut().unwrap().remove("when");
+        let mut settings = Settings::default();
+        settings.rules = vec![without];
+        let view = automations_view(&settings, &[]);
+        assert_eq!(view.rules[0].rule["when"], none);
+        let mut settings = Settings::default();
+        settings.rules = vec!["Zebra.exe".into()];
+        let view = serde_json::to_value(automations_view(&settings, &[])).unwrap();
+        assert_eq!(view["rules"][0]["rule"], serde_json::json!({ "when": {} }));
+        assert!(!view.to_string().contains("ebra"), "{view}");
+
+        let signal = rule(serde_json::json!({ "kind": "signal", "name": "done", "equals": 3 }));
+        let mut settings = Settings::default();
+        settings.rules = vec![signal.clone()];
+        let view = automations_view(&settings, &[]);
+        assert_eq!(view.rules[0].rule, signal);
+        assert!(view.rules[0]
+            .error
+            .as_ref()
+            .unwrap()
+            .contains("invalid type"));
+
+        // Checking one needs the name, and refuses without repeating it.
+        let now = chrono::Utc::now();
+        let check = |raw: &Value| check_view(raw, &[KEYBOARD], &now);
+        assert!(check(&rule(named("app".into()))).ok);
+        assert!(!check(&rule(app)).ok);
+        let refused = check(&rule(
+            serde_json::json!({ "kind": "app", "name": "Zebra?.exe" }),
+        ));
+        assert!(!refused.error.unwrap().contains("ebra"));
+    }
+
     #[test]
     fn an_unopened_device_says_why_by_its_code_alone() {
         let mut info = device("Keyboard");
@@ -1011,7 +1251,7 @@ mod tests {
         });
         let view = automations_view(&settings, &[status]);
         assert!(view.paused);
-        assert_eq!(view.rules[0].rule["when"], "soon");
+        assert_eq!(view.rules[0].rule["when"], serde_json::json!({}));
         assert!(view.rules[0].error.is_some());
         assert!(view.rules[0].applies_now.is_empty());
         assert_eq!(view.rules[1].rule["for"]["seconds"], 10, "defaults filled");

@@ -99,10 +99,15 @@ impl Keyboard {
         Ok(layout
             .lighting
             .inspect(&device, &mut accept)
-            .map(|inspection| Self {
-                device,
-                layout,
-                inspection,
+            .map(|inspection| {
+                // The layout outlives the device: unplugged and back, it shows
+                // its own lights, not the last frame it was sent.
+                layout.lighting.forget_frame();
+                Self {
+                    device,
+                    layout,
+                    inspection,
+                }
             }))
     }
 
@@ -124,11 +129,7 @@ impl Keyboard {
     /// write error path the interface already displays. The cost is a lookup in
     /// three entries: nothing is read back.
     fn send(&self, report: &Outgoing) -> Result<(), Error> {
-        if let Some(command) = report.command {
-            if self.inspection.refuses(command) {
-                return Err(Error::Refused { command });
-            }
-        }
+        accepted(&self.inspection, report)?;
         match report.wire {
             Wire::Feature => self.device.send_feature_report(&report.bytes)?,
             Wire::Output => self.device.send_output_report(&report.bytes)?,
@@ -145,15 +146,17 @@ impl Keyboard {
     /// black frame, and anything else is refused rather than approximated, so
     /// that nobody believes the device runs an effect it does not.
     pub fn set_effect(&self, id: &str, colours: &[Rgb]) -> Result<(), Error> {
-        match self.layout.lighting.firmware_effect(id, colours) {
+        match effect_report(self.layout, &self.inspection, id, colours)? {
             Some(report) => self.send(&report),
-            None if id == "hardware:off" => {
-                self.present(&vec![Rgb::default(); self.layout.led_count()])
-            }
-            None => Err(Error::NoFirmwareEffect {
-                device: self.layout.name,
-            }),
+            None => turn_off(self.layout, |report| self.send(report)),
         }
+    }
+
+    /// Whether [`Self::set_effect`] has this effect to set, without writing
+    /// anything: what runs is stopped before a firmware effect is set, and must
+    /// not be for one the device does not have.
+    pub fn check_effect(&self, id: &str, colours: &[Rgb]) -> Result<(), Error> {
+        effect_report(self.layout, &self.inspection, id, colours).map(|_| ())
     }
 
     /// The effect the firmware runs now, read back — the same read the inspection
@@ -221,9 +224,174 @@ impl Keyboard {
             expected,
             "the frame must cover all {expected} positions of the matrix"
         );
-        for report in self.layout.lighting.frame(self.layout, frame) {
-            self.send(&report)?;
+        send_frame(self.layout, frame, |report| self.send(report))
+    }
+}
+
+/// Refuses a report whose command the device declared it does not know.
+fn accepted(inspection: &Inspection, report: &Outgoing) -> Result<(), Error> {
+    match report.command {
+        Some(command) if inspection.refuses(command) => Err(Error::Refused { command }),
+        _ => Ok(()),
+    }
+}
+
+/// What to send for the firmware effect `id`; `None` for *Off* where the
+/// firmware has none, which is a black frame.
+fn effect_report(
+    layout: &Layout,
+    inspection: &Inspection,
+    id: &str,
+    colours: &[Rgb],
+) -> Result<Option<Outgoing>, Error> {
+    match layout.lighting.firmware_effect(id, colours) {
+        Some(report) => accepted(inspection, &report).map(|()| Some(report)),
+        None if id == "hardware:off" => Ok(None),
+        None => Err(Error::NoFirmwareEffect {
+            device: layout.name,
+        }),
+    }
+}
+
+/// Sends one frame, unless the device's pace drops it. One whose write fails is
+/// not taken for what the device shows.
+fn send_frame(
+    layout: &Layout,
+    frame: &[Rgb],
+    send: impl FnMut(&Outgoing) -> Result<(), Error>,
+) -> Result<(), Error> {
+    let sent = layout
+        .lighting
+        .frame(layout, frame)
+        .iter()
+        .try_for_each(send);
+    if sent.is_err() {
+        layout.lighting.forget_frame();
+    }
+    sent
+}
+
+/// Turns off a device whose firmware has no *Off*: a black frame, sent even if
+/// the last one was black, and once the pace allows it. Nothing is written
+/// after it: dropped for following the effect's last frame too closely, it
+/// would leave that one lit (#464).
+fn turn_off(
+    layout: &Layout,
+    send: impl FnMut(&Outgoing) -> Result<(), Error>,
+) -> Result<(), Error> {
+    layout.lighting.forget_frame();
+    std::thread::sleep(layout.lighting.frame_wait());
+    send_frame(layout, &vec![Rgb::default(); layout.led_count()], send)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The zones of the m18 R1, which take ten frames a second, loaded for one
+    /// test alone: the pace is counted per layout.
+    fn zones() -> &'static Layout {
+        let json = definition::builtin_text("alienware-m18-r1-zones.json").expect("built in");
+        definition::load(json).expect("loads")
+    }
+
+    /// The reports `write` sends, without their prefix nor the zeros that pad
+    /// them, `03 21 00 01 ff ff`.
+    fn sent(write: impl FnOnce(&mut dyn FnMut(&Outgoing) -> Result<(), Error>)) -> Vec<String> {
+        let mut log = Vec::new();
+        write(&mut |report| {
+            let end = report.bytes.iter().rposition(|b| *b != 0).unwrap();
+            let bytes = report.bytes[1..=end].iter().map(|b| format!("{b:02x}"));
+            log.push(bytes.collect::<Vec<_>>().join(" "));
+            Ok(())
+        });
+        log
+    }
+
+    /// The three zones in black, from the opening of the image to its closing.
+    const ZONES_OFF: [&str; 4] = [
+        "03 21 00 01 ff ff",
+        "03 23 01 00 03 00 01 02",
+        "03 24 00 07 d0 00 fa",
+        "03 21 00 03 00 ff",
+    ];
+
+    /// *Off* reaches the zones whatever came before: nothing, a frame an
+    /// instant ago, a black one.
+    #[test]
+    fn off_is_never_dropped_by_the_pace() {
+        let zones = zones();
+        let off = || sent(|send| turn_off(zones, send).unwrap());
+        assert_eq!(off(), ZONES_OFF, "the first frame ever");
+
+        std::thread::sleep(zones.lighting.frame_wait());
+        let lit = [Rgb::new(255, 0, 0); 3];
+        assert_eq!(
+            sent(|send| send_frame(zones, &lit, send).unwrap()).len(),
+            4,
+            "lit"
+        );
+        assert_eq!(off(), ZONES_OFF, "right after a frame");
+        assert_eq!(off(), ZONES_OFF, "again");
+    }
+
+    /// A frame cut short by a failed write is sent again, whole, at the next
+    /// slot of the pace; one that got through is not.
+    #[test]
+    fn a_frame_that_failed_is_sent_again() {
+        let zones = zones();
+        let lit = [Rgb::new(255, 0, 0); 3];
+        let mut left = 2;
+        let failed = send_frame(zones, &lit, |_| {
+            left -= 1;
+            if left > 0 {
+                return Ok(());
+            }
+            Err(Error::NoBrightness { device: zones.name })
+        });
+        assert!(failed.is_err());
+
+        let again = || sent(|send| send_frame(zones, &lit, send).unwrap()).len();
+        assert_eq!(again(), 0, "too soon");
+        std::thread::sleep(zones.lighting.frame_wait());
+        assert_eq!(again(), 4);
+        std::thread::sleep(zones.lighting.frame_wait());
+        assert_eq!(again(), 0, "unchanged");
+    }
+
+    fn inspected(verdict: Verdict) -> Inspection {
+        Inspection {
+            firmware: Err("not read".into()),
+            serial: Err("not read".into()),
+            checks: vec![Check {
+                command: candeo_protocol::SET_EFFECT,
+                name: "effect",
+                verdict,
+            }],
         }
-        Ok(())
+    }
+
+    /// A firmware effect is known to fail before anything stops for it: one the
+    /// family does not have, or one the device refuses.
+    #[test]
+    fn a_firmware_effect_a_device_lacks_is_refused() {
+        let keyboard =
+            definition::builtin_layout("razer-deathstalker-v2-pro.json").expect("built in");
+        let zones = definition::builtin_layout("alienware-17-r5-zones.json").expect("built in");
+        let known = inspected(Verdict::Understood);
+        let asked = |layout, inspection: &Inspection, id| {
+            effect_report(layout, inspection, id, &[]).map(|r| r.is_some())
+        };
+
+        assert!(matches!(asked(keyboard, &known, "hardware:wave"), Ok(true)));
+        assert!(matches!(asked(zones, &known, "hardware:off"), Ok(false)));
+        assert!(matches!(
+            asked(zones, &known, "hardware:wave"),
+            Err(Error::NoFirmwareEffect { .. })
+        ));
+        assert!(matches!(
+            asked(keyboard, &inspected(Verdict::Unsupported), "hardware:wave"),
+            Err(Error::Refused { .. })
+        ));
     }
 }

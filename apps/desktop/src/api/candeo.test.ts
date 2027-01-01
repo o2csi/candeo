@@ -2,10 +2,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 // The one module that calls Tauri: what it sends is what Rust reads.
 const invoke = vi.hoisted(() => vi.fn())
+const listen = vi.hoisted(() => vi.fn())
 vi.mock('@tauri-apps/api/core', () => ({ invoke, Channel: class {} }))
-vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn() }))
+vi.mock('@tauri-apps/api/event', () => ({ listen }))
 
 import {
+  listActivity,
+  onActivityChanged,
+  onMcpRequestChanged,
   rememberDimming,
   rememberEffectBindings,
   rememberEffectParams,
@@ -22,8 +26,40 @@ const device = { vid: 0x187c, pid: 0x0550 }
 const lid = { ...device, region: 'lid' }
 
 beforeEach(() => {
+  listen.mockReset()
   invoke.mockReset()
   invoke.mockResolvedValue(undefined)
+})
+
+describe('the recent changes', () => {
+  it('are those Rust kept', async () => {
+    const kept = [{ id: 1 }]
+    invoke.mockResolvedValue(kept)
+    expect(await listActivity()).toBe(kept)
+    expect(invoke).toHaveBeenCalledWith('list_activity')
+  })
+
+  it('call back when Rust says one was added', async () => {
+    const heard = vi.fn()
+    await onActivityChanged(heard)
+    const [event, handler] = listen.mock.calls[0]
+    // The name `activity.rs` emits.
+    expect(event).toBe('candeo://activity-changed')
+    handler()
+    expect(heard).toHaveBeenCalledOnce()
+  })
+})
+
+describe("an assistant's request", () => {
+  it('calls back when Rust says one shows or ends', async () => {
+    const heard = vi.fn()
+    await onMcpRequestChanged(heard)
+    const [event, handler] = listen.mock.calls[0]
+    // The name `mcp/request.rs` emits.
+    expect(event).toBe('candeo://mcp-request')
+    handler()
+    expect(heard).toHaveBeenCalledOnce()
+  })
 })
 
 describe('a command naming a region', () => {
@@ -35,6 +71,19 @@ describe('a command naming a region', () => {
       id: 'shipped:Rain',
       params: { speed: 2 },
       bindings: { hue: 'sound:tone' },
+      expected: null,
+    })
+  })
+
+  it('names the source someone means to start', async () => {
+    await startEffect(lid, 'user:Rain', {}, {}, 'export default 1')
+    expect(invoke).toHaveBeenCalledWith('start_effect', {
+      device,
+      region: 'lid',
+      id: 'user:Rain',
+      params: {},
+      bindings: {},
+      expected: 'export default 1',
     })
   })
 

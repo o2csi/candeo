@@ -1,4 +1,4 @@
-// TypeScript 5.9.3 (Monaco 0.57.0), transpileModule for ES2020, before #381. Source SHA-256: 55b7494604a84f634ad4e84be3ed95038a54077e725cbcf3c403696ba7e62d90
+// TypeScript 6.0.3, transpileModule for ES2020, which gives the output of 5.9.3 (Monaco 0.57.0) byte for byte on the sources of before #381. Source SHA-256: 42701854e9850c707340079c4ae4c02a06fcd283ce182cba9c0285d29eba410c
 // Scrolling text — any words across the keyboard, as Clock shows the time.
 //
 // Typed in the settings, or sent by another program: switch *Text* to a signal
@@ -49,29 +49,93 @@ export default defineEffect({
     description: {
         en: 'Any text across the keyboard, scrolling or still, typed here or sent by a signal',
         fr: "N'importe quel texte sur le clavier, qui défile ou fixe, tapé ici ou envoyé par un signal",
+        es: 'Cualquier texto en el teclado, en movimiento o fijo, escrito aquí o enviado por una señal',
+        de: 'Beliebiger Text auf der Tastatur, laufend oder stehend, hier eingegeben oder per Signal gesendet',
+        pt: 'Qualquer texto no teclado, rolando ou fixo, digitado aqui ou enviado por um sinal',
+        zh: '在键盘上显示任意文字，可滚动或静止，在此输入或由信号发送',
+        ja: '好きな文字をキーボードに表示（スクロールまたは固定、ここで入力またはシグナルで受信）',
     },
     kinds: 'all',
     requires: ['matrix', 'geometry'],
     params: {
         // As long as a signal's value, so a bound message is never cut.
-        text: { kind: 'text', label: { en: 'Text', fr: 'Texte' }, maxLength: 256, default: TEXT },
+        text: {
+            kind: 'text',
+            label: { en: 'Text', fr: 'Texte', es: 'Texto', de: 'Text', pt: 'Texto', zh: '文字', ja: 'テキスト' },
+            maxLength: 256,
+            default: TEXT,
+        },
         display: {
             kind: 'choice',
-            label: { en: 'Display', fr: 'Affichage' },
+            label: {
+                en: 'Display',
+                fr: 'Affichage',
+                es: 'Presentación',
+                de: 'Anzeige',
+                pt: 'Exibição',
+                zh: '显示方式',
+                ja: '表示方法',
+            },
             options: [
-                { value: 'smooth', label: { en: 'Smooth scrolling', fr: 'Défilement lissé' } },
-                { value: 'sharp', label: { en: 'Sharp scrolling', fr: 'Défilement net' } },
-                { value: 'still', label: { en: 'Still, a few words at a time', fr: 'Fixe, mot par mot' } },
+                {
+                    value: 'smooth',
+                    label: {
+                        en: 'Smooth scrolling',
+                        fr: 'Défilement lissé',
+                        es: 'Desplazamiento suave',
+                        de: 'Weiches Laufen',
+                        pt: 'Rolagem suave',
+                        zh: '平滑滚动',
+                        ja: 'なめらかにスクロール',
+                    },
+                },
+                {
+                    value: 'sharp',
+                    label: {
+                        en: 'Sharp scrolling',
+                        fr: 'Défilement net',
+                        es: 'Desplazamiento nítido',
+                        de: 'Scharfes Laufen',
+                        pt: 'Rolagem nítida',
+                        zh: '逐格滚动',
+                        ja: 'くっきりスクロール',
+                    },
+                },
+                {
+                    value: 'still',
+                    label: {
+                        en: 'Still, a few words at a time',
+                        fr: 'Fixe, mot par mot',
+                        es: 'Fijo, unas palabras cada vez',
+                        de: 'Stehend, einige Wörter auf einmal',
+                        pt: 'Fixo, algumas palavras por vez',
+                        zh: '静止，每次显示几个词',
+                        ja: '固定、数語ずつ',
+                    },
+                },
             ],
             default: 'smooth',
         },
-        color: { kind: 'color', label: { en: 'Letters', fr: 'Lettres' }, default: COLOR },
-        background: { kind: 'color', label: { en: 'Background', fr: 'Fond' }, default: BACKGROUND },
+        color: {
+            kind: 'color',
+            label: { en: 'Letters', fr: 'Lettres', es: 'Letras', de: 'Buchstaben', pt: 'Letras', zh: '字母', ja: '文字' },
+            default: COLOR,
+        },
+        background: {
+            kind: 'color',
+            label: { en: 'Background', fr: 'Fond', es: 'Fondo', de: 'Hintergrund', pt: 'Fundo', zh: '背景', ja: '背景' },
+            default: BACKGROUND,
+        },
         speed: {
             kind: 'number',
             label: {
                 en: 'Scrolling speed (keys per second)',
                 fr: 'Vitesse du défilement (touches par seconde)',
+                es: 'Velocidad de desplazamiento (teclas por segundo)',
+                de: 'Laufgeschwindigkeit (Tasten pro Sekunde)',
+                pt: 'Velocidade da rolagem (teclas por segundo)',
+                zh: '滚动速度（按键/秒）',
+                ja: 'スクロールの速さ（キー/秒）',
             },
             min: 1,
             max: 20,
@@ -80,7 +144,15 @@ export default defineEffect({
         },
         hold: {
             kind: 'number',
-            label: { en: 'Seconds per page, when still', fr: 'Secondes par page, en fixe' },
+            label: {
+                en: 'Seconds per page, when still',
+                fr: 'Secondes par page, en fixe',
+                es: 'Segundos por página, en modo fijo',
+                de: 'Sekunden pro Seite, wenn stehend',
+                pt: 'Segundos por página, quando fixo',
+                zh: '静止时每页秒数',
+                ja: '固定時の 1 ページの秒数',
+            },
             min: 0.5,
             max: 5,
             step: 0.5,

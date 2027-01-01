@@ -215,6 +215,19 @@ describe('signalReaders', () => {
     ])
   })
 
+  it('reads the settings of a rule that draws a layer', () => {
+    const { show: _, ...rule } = signalRule({ name: '' })
+    const readers = signalReaders(
+      settings({ rules: [{ ...rule, layer: gradient({ speed: 'signal:volume' }) }] }),
+      devices,
+      library,
+    )
+    expect(readers.get('volume')).toEqual([
+      { kind: 'ruleSetting', rule: 'Fixed gradient', effect: 'Fixed gradient', setting: 'Speed', enabled: true },
+    ])
+    expect(readers.get('build')?.map((r) => r.kind)).toEqual(['rule'])
+  })
+
   it('marks a switched-off rule rather than leaving it out', () => {
     const readers = signalReaders(
       settings({
@@ -365,6 +378,19 @@ describe('readerText', () => {
         enabled: false,
       }),
     ).toBe('Rule “CI failed” · Fixed gradient · Colour')
+  })
+
+  it('separates the devices as the language does', () => {
+    showIn('ja')
+    expect(readerText(rule)).toContain('（DeathStalker V2 Pro、Alienware m18）')
+    showIn('zh')
+    expect(readerText(rule)).toContain('设备：DeathStalker V2 Pro、Alienware m18，')
+    showIn('de')
+    expect(readerText(rule)).toContain('auf DeathStalker V2 Pro, Alienware m18, wenn')
+    for (const language of ['fr', 'es', 'pt'] as const) {
+      showIn(language)
+      expect(readerText(rule)).toContain(' DeathStalker V2 Pro, Alienware m18, ')
+    }
   })
 
   it('says it in French', () => {

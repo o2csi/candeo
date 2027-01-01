@@ -11,17 +11,27 @@ import {
   expression,
   flashedFor,
   holds,
+  lastingUntilPressed,
   moved,
+  offersPress,
+  programLabel,
+  programName,
   readSimple,
+  ruleEffect,
   ruleValues,
   signalTrigger,
   switchedOn,
+  untilPressed,
   validSignalName,
   whileItHolds,
+  withRuleEffect,
+  withTrigger,
   withoutSettings,
   writeSimple,
 } from './rules'
-import type { HeldSignal, Rule } from '../api/candeo'
+import type { HeldSignal, Rule, RuleMask } from '../api/candeo'
+import type { KeyInfo } from '../api/types'
+import type { Board } from './place'
 
 const KEYBOARD = { vid: 0x1532, pid: 0x0292 }
 
@@ -85,9 +95,9 @@ describe('duration', () => {
 })
 
 describe('new rules', () => {
-  it('start switched off, on the given device, every hour for ten seconds', () => {
+  it('start switched on, on the given device, every hour for ten seconds', () => {
     const rule = blankRule(KEYBOARD, 'shipped:Clock')
-    expect(rule.enabled).toBe(false)
+    expect(rule.enabled).toBe(true)
     expect(rule.devices).toEqual([KEYBOARD])
     expect(rule.when).toEqual({ kind: 'cron', expr: '0 * * * *' })
     expect(rule.for).toEqual({ seconds: 10 })
@@ -99,10 +109,10 @@ describe('new rules', () => {
   it('offers the hourly clock and the night off as disabled examples', () => {
     const [hourly, night] = examples(KEYBOARD, names, false)
     expect(hourly.when).toEqual({ kind: 'cron', expr: '0 * * * *' })
-    expect(hourly.show.effect).toBe('shipped:Clock')
+    expect(hourly.show?.effect).toBe('shipped:Clock')
     expect(night.when).toEqual({ kind: 'cron', expr: '0 22 * * *' })
     expect(night.for.seconds).toBe(9 * 3600)
-    expect(night.show.effect).toBe('hardware:off')
+    expect(night.show?.effect).toBe('hardware:off')
     expect([hourly.enabled, night.enabled]).toEqual([false, false])
   })
 
@@ -110,7 +120,7 @@ describe('new rules', () => {
     expect(examples(KEYBOARD, names, false)).toHaveLength(2)
     const away = examples(KEYBOARD, names, true)[2]
     expect(away.when).toEqual({ kind: 'idle', minutes: 10 })
-    expect(away.show.effect).toBe('hardware:off')
+    expect(away.show?.effect).toBe('hardware:off')
     expect(away.enabled).toBe(false)
   })
 })
@@ -123,14 +133,135 @@ describe('expression', () => {
   })
 })
 
+describe('withRuleEffect', () => {
+  const { show: _, ...bare } = blankRule(KEYBOARD, 'x')
+  const look = { mask: { group: 'wasd' }, blend: 'cover' as const, opacity: 40 }
+  const layer = { effect: 'a', params: { speed: 2 }, bindings: { hue: 'signal:x' }, ...look }
+  const drawing: Rule = { ...bare, layer }
+
+  it('reads the effect and changes its settings, a layer staying where and how it draws', () => {
+    expect(ruleEffect(drawing)).toEqual(layer)
+    const slower = withRuleEffect(drawing, (e) => ({ ...e, params: { speed: 1 } }))
+    expect(slower.layer).toEqual({ ...layer, params: { speed: 1 } })
+    // Settings given back to the effect: no binding stays.
+    expect(withRuleEffect(drawing, withoutSettings).layer).toEqual({ effect: 'a', params: {}, ...look })
+    const showing = withRuleEffect(blankRule(KEYBOARD, 'x'), () => ({ effect: 'b', params: {} }))
+    expect(showing.show).toEqual({ effect: 'b', params: {} })
+    expect('layer' in showing).toBe(false)
+  })
+
+  it('shows a firmware effect, which cannot be a layer', () => {
+    const off = withRuleEffect(drawing, () => ({ effect: 'hardware:off', params: {} }))
+    expect(off.show).toEqual({ effect: 'hardware:off', params: {} })
+    expect('layer' in off).toBe(false)
+  })
+})
+
+describe('until one of its keys is pressed', () => {
+  const { show, ...bare } = blankRule(KEYBOARD, 'x')
+  const layer = { ...show!, mask: { group: 'wasd' } }
+  const clock: Rule = { ...bare, layer }
+  const until = { seconds: 10, untilPressed: true }
+  const flash: Rule = { ...clock, when: { kind: 'signal', name: 'build', equals: '', hold: false } }
+
+  it('is written with ten seconds, and a signal that flashes', () => {
+    expect(lastingUntilPressed({ ...clock, for: { seconds: 60 } })).toEqual({ ...clock, for: until })
+    const holding: Rule = { ...flash, when: { kind: 'signal', name: 'build', equals: '' } }
+    expect(lastingUntilPressed(holding)).toEqual({ ...flash, for: until })
+    expect(untilPressed(lastingUntilPressed(holding))).toBe(true)
+    expect(untilPressed(clock)).toBe(false)
+  })
+
+  it('goes with a duration, ten seconds included, or while it holds', () => {
+    const waiting = lastingUntilPressed(flash)
+    expect(flashedFor(waiting, 10)).toEqual({ ...flash, for: { seconds: 10 } })
+    expect(whileItHolds(waiting)).toEqual({
+      ...flash,
+      when: { ...flash.when, hold: true },
+      for: { seconds: 10 },
+    })
+    const never: Rule = { ...flash, for: { seconds: 5, untilPressed: false } }
+    expect(whileItHolds(never).for).toEqual({ seconds: 5 })
+  })
+
+  it('stays from a time to a signal and back, and goes with idleness', () => {
+    const waiting = lastingUntilPressed(clock)
+    // As the picker gives a signal to a rule that had none.
+    const signal = withTrigger(waiting, { kind: 'signal', name: 'build', equals: '', hold: true })
+    expect(signal).toEqual({ ...flash, for: until })
+    expect(withTrigger(signal, clock.when)).toEqual(waiting)
+    const idle = withTrigger(waiting, { kind: 'idle', minutes: 5 })
+    expect(idle).toEqual({ ...clock, when: { kind: 'idle', minutes: 5 }, for: { seconds: 10 } })
+    const app = { kind: 'app', name: 'Code.exe' } as const
+    const lasting: Rule = { ...waiting, for: { seconds: 60, untilPressed: true } }
+    expect(withTrigger(lasting, app)).toEqual({ ...clock, when: app, for: { seconds: 60 } })
+    expect(untilPressed({ ...waiting, when: app })).toBe(false)
+    // Any other rule is only given its trigger.
+    const held = { kind: 'signal', name: 'build', equals: '', hold: true } as const
+    expect(withTrigger(clock, held)).toEqual({ ...clock, when: held })
+  })
+
+  it('goes with a firmware effect, and stays with any other', () => {
+    const waiting = lastingUntilPressed(clock)
+    expect(withRuleEffect(waiting, () => ({ effect: 'hardware:off', params: {} })).for).toEqual({ seconds: 10 })
+    expect(withRuleEffect(waiting, () => ({ effect: 'y', params: {} })).for).toEqual(until)
+  })
+
+  it('is not said of a rule written by hand that cannot wait', () => {
+    const written = { ...blankRule(KEYBOARD, 'x'), for: until }
+    expect(untilPressed(written)).toBe(false)
+    expect(untilPressed({ ...clock, for: until, game: 'cs2' })).toBe(false)
+    expect(untilPressed({ ...flash, for: until, when: { kind: 'signal', name: 'a', equals: '' } })).toBe(false)
+    // Edited, it is a rule Rust accepts.
+    expect(withTrigger(written, { kind: 'cron', expr: '0 9 * * *' }).for).toEqual({ seconds: 10 })
+  })
+
+  it('is offered where one of its keyboards has a key for it', () => {
+    const key = (index: number, scancode?: number) => ({ index, scancode }) as KeyInfo
+    const board = (keys: KeyInfo[]): Board => ({
+      vid: 1,
+      pid: 2,
+      name: '',
+      layout: { keys },
+      groups: [{ id: 'wasd', positions: [3] }],
+    })
+    const keyboard = board([key(0, 0x01), key(3, 0x11), key(4, 0xe046), key(5)])
+    const other = board([key(0, 0x01), key(5)])
+    const lights = board([])
+    const on = (mask: RuleMask | null) => ({ ...clock, layer: { ...layer, mask } })
+    expect(offersPress(clock, [lights, keyboard])).toBe(true)
+    expect(offersPress(clock, [other])).toBe(false)
+    expect(offersPress(on(null), [other])).toBe(true)
+    expect(offersPress(on(null), [board([key(5)]), lights])).toBe(false)
+    expect(offersPress(on({ keys: ['E046'] }), [keyboard])).toBe(true)
+    expect(offersPress(on({ keys: ['1d'] }), [keyboard])).toBe(false)
+    expect(offersPress(clock, [{ ...keyboard, layout: null, groups: null }])).toBe(false)
+    expect(offersPress(blankRule(KEYBOARD, 'x'), [keyboard])).toBe(false)
+    expect(offersPress({ ...clock, when: { kind: 'idle', minutes: 5 } }, [keyboard])).toBe(false)
+    expect(offersPress({ ...clock, when: { kind: 'app', name: 'Code.exe' } }, [keyboard])).toBe(false)
+    expect(offersPress({ ...clock, game: 'cs2' }, [keyboard])).toBe(false)
+  })
+})
+
 describe('editable', () => {
   it('accepts a rule the tab built, and refuses what a hand edit turned into something else', () => {
     expect(editable(blankRule(KEYBOARD, 'shipped:Clock'))).toBe(true)
     expect(editable({ ...blankRule(KEYBOARD, 'x'), when: { kind: 'idle', minutes: 10 } })).toBe(true)
+    expect(editable({ ...blankRule(KEYBOARD, 'x'), when: { kind: 'app', name: 'Code.exe' } })).toBe(true)
+    expect(editable({ ...blankRule(KEYBOARD, 'x'), when: { kind: 'app' } })).toBe(false)
     expect(editable({ id: 'odd', when: 'whenever', show: 12 })).toBe(false)
     expect(editable({ ...blankRule(KEYBOARD, 'x'), when: { kind: 'schedule', every: 60 } })).toBe(false)
     expect(editable({ ...blankRule(KEYBOARD, 'x'), when: { kind: 'idle' } })).toBe(false)
     expect(editable(null)).toBe(false)
+  })
+
+  it('accepts a rule with a layer, and refuses one with both or neither', () => {
+    const { show, ...bare } = blankRule(KEYBOARD, 'x')
+    expect(editable({ ...bare, layer: show })).toBe(true)
+    expect(editable({ ...bare, show: null, layer: show })).toBe(true)
+    expect(editable({ ...bare, show, layer: null })).toBe(true)
+    expect(editable({ ...bare, show, layer: show })).toBe(false)
+    expect(editable(bare)).toBe(false)
   })
 
   it('accepts a signal rule with or without `hold`, as Rust reads it', () => {
@@ -147,10 +278,35 @@ describe('editable', () => {
 
 describe('switchedOn', () => {
   it('follows the switch, except for a game rule, on while its game is connected', () => {
-    const off = blankRule(KEYBOARD, 'shipped:Clock')
+    const off = { ...blankRule(KEYBOARD, 'shipped:Clock'), enabled: false }
     expect(switchedOn(off)).toBe(false)
     expect(switchedOn({ ...off, enabled: true })).toBe(true)
     expect(switchedOn({ ...off, game: 'cs2' })).toBe(true)
+  })
+})
+
+describe('programName', () => {
+  it('keeps a file name, and adds .exe to one without an extension', () => {
+    expect(programName('Code.exe')).toBe('Code.exe')
+    expect(programName('  code ')).toBe('code.exe')
+    expect(programName('Éditeur de l’année.EXE')).toBe('Éditeur de l’année.EXE')
+    expect(programName('saver.scr')).toBe('saver.scr')
+    expect(programName('a'.repeat(251))).toBe(`${'a'.repeat(251)}.exe`)
+    expect(programName(`${'𝒳'.repeat(251)}.exe`)).toBe(`${'𝒳'.repeat(251)}.exe`)
+  })
+
+  it('refuses what Windows gives no file, as Rust does', () => {
+    const odd = [...'<>:"/\\|?*\u0007'].map((c) => `a${c}b.exe`)
+    for (const typed of ['', '  ', 'a'.repeat(252), `${'a'.repeat(252)}.exe`, ...odd]) {
+      expect(programName(typed), typed).toBe(null)
+    }
+  })
+
+  it('is said without .exe', () => {
+    expect(programLabel('Code.exe')).toBe('Code')
+    expect(programLabel('CODE.EXE')).toBe('CODE')
+    expect(programLabel('saver.scr')).toBe('saver.scr')
+    expect(programLabel('.exe')).toBe('.exe')
   })
 })
 
@@ -248,6 +404,10 @@ describe('ruleValues', () => {
 
   it('fills the defaults and keeps what the rule set, for declared settings only', () => {
     expect(ruleValues(manifest, { seconds: true, gone: 3 })).toEqual({ speed: 6, seconds: true })
+  })
+
+  it('fills the defaults for a rule written by hand without settings', () => {
+    expect(ruleValues(manifest, undefined)).toEqual({ speed: 6, seconds: false })
   })
 
   it('has nothing to show for a firmware effect', () => {

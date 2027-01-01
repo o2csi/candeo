@@ -129,6 +129,20 @@ export function hardwareEffectsFor(
 }
 
 /**
+ * Those a picker offers for several devices: what every one of them runs, and
+ * the one already chosen, which the picker must still show.
+ */
+export function hardwareEffectsForAll(
+  layouts: readonly Parameters<typeof hardwareEffectsFor>[0][],
+  chosen: string,
+): readonly HardwareEffect[] {
+  const [first = [], ...others] = layouts.map(hardwareEffectsFor)
+  const common = first.filter((e) => others.every((list) => list.some((o) => o.id === e.id)))
+  const lost = chosen.startsWith('hardware:') && !common.some((e) => e.id === chosen)
+  return lost ? [named(chosen), ...common] : common
+}
+
+/**
  * What this session has set, **device by device**, key "vid:pid".
  *
  * A single global field would mark the same effect active on every device, in a

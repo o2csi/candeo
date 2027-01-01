@@ -24,6 +24,16 @@ const SOUND = 'sound:'
 export const SOUND_SOURCES = ['volume', 'beat', 'bass', 'mids', 'highs', 'tone'] as const
 export type SoundSource = (typeof SOUND_SOURCES)[number]
 
+/** Each source of the sound, as the lists name it. */
+export const SOUND_LABELS = {
+  volume: 'effects.params.sound.volume',
+  beat: 'effects.params.sound.beat',
+  bass: 'effects.params.sound.bass',
+  mids: 'effects.params.sound.mids',
+  highs: 'effects.params.sound.highs',
+  tone: 'effects.params.sound.tone',
+} as const satisfies Record<SoundSource, string>
+
 /** The source that follows `name` of the sound playing. */
 export function soundSource(name: SoundSource): string {
   return `${SOUND}${name}`

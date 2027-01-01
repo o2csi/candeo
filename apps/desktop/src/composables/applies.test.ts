@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { applies, devicesFor, offeredFor, wants } from './applies'
+import { applies, devicesFor, listedDevices, offeredFor, wants, withDeviceToggled } from './applies'
 
 const keyboard = { lights: 'keys' as const, capabilities: ['matrix', 'geometry'] }
 const zones = { lights: 'zones' as const, capabilities: ['geometry'] }
@@ -49,5 +49,32 @@ describe('pickers', () => {
     expect(names(devicesFor(wants(clock), [ring], [board, ring]))).toEqual(['board'])
     expect(names(devicesFor(wants(pulse), [ring], [board, ring]))).toEqual(['ring'])
     expect(names(devicesFor(null, [ring], [board, ring]))).toEqual(['ring'])
+  })
+})
+
+describe('choosing devices', () => {
+  const [a, away, c] = [1, 2, 3].map((pid) => ({ vid: 1, pid }))
+
+  it('changes the one ticked alone, and leaves at least one', () => {
+    expect(withDeviceToggled([a, away], [a, c], c)).toEqual([a, away, c])
+    expect(withDeviceToggled([a, away, c], [a, c], a)).toEqual([away, c])
+    expect(withDeviceToggled([a, away], [a, c], away)).toEqual([a])
+    expect(withDeviceToggled([a], [a, c], a)).toBeNull()
+  })
+
+  it('does not leave a rule on devices offered no more alone', () => {
+    expect(withDeviceToggled([a, away], [a, c], a)).toBeNull()
+  })
+
+  it('lists one chosen and offered no more, so that it can be taken away', () => {
+    const named = [a, c].map((d) => ({ ...d, name: `board ${d.pid}` }))
+    expect(listedDevices(named, [a, away], [{ ...away, name: 'ring' }]).map((d) => d.name)).toEqual([
+      'board 1',
+      'board 3',
+      'ring',
+    ])
+    expect(listedDevices(named, [a, away, away], [])).toHaveLength(3)
+    expect(listedDevices(named, [a, { vid: 1 } as typeof a], [])).toHaveLength(2)
+    expect(listedDevices(named, [a, away], [])[2]).toEqual({ ...away, name: '0001:0002' })
   })
 })

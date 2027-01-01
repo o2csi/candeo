@@ -1,4 +1,4 @@
-// TypeScript 5.9.3 (Monaco 0.57.0), transpileModule for ES2020, before #381. Source SHA-256: 72f1a177da288a082bd986b3d66904a20d922682592729d9343e169d75bab8da
+// TypeScript 6.0.3, transpileModule for ES2020, which gives the output of 5.9.3 (Monaco 0.57.0) byte for byte on the sources of before #381. Source SHA-256: 656dfffd4960339c213eeea99f41327ee7df64179e1fe4b674709dc6a8074803
 // Swirl circles — two glowing circles orbit the center of the keyboard, on
 // opposite sides, changing hue as they turn.
 //
@@ -9,12 +9,47 @@ export default defineEffect({
     description: {
         en: 'Two glowing circles orbit the center of the keyboard',
         fr: 'Deux cercles lumineux tournent autour du centre du clavier',
+        es: 'Dos círculos luminosos giran alrededor del centro del teclado',
+        de: 'Zwei leuchtende Kreise umrunden die Mitte der Tastatur',
+        pt: 'Dois círculos luminosos giram em torno do centro do teclado',
+        zh: '两个发光圆圈围绕键盘中心旋转',
+        ja: '光る 2 つの円がキーボードの中心を回る',
     },
     kinds: 'all',
     requires: ['geometry'],
     params: {
-        speed: { kind: 'number', label: { en: 'Turns per second', fr: 'Tours par seconde' }, min: 0, max: 2, step: 0.05, default: 0.25 },
-        radius: { kind: 'number', label: { en: 'Glow (keys)', fr: 'Halo (touches)' }, min: 1, max: 8, step: 0.5, default: 4.5 },
+        speed: {
+            kind: 'number',
+            label: {
+                en: 'Turns per second',
+                fr: 'Tours par seconde',
+                es: 'Vueltas por segundo',
+                de: 'Umdrehungen pro Sekunde',
+                pt: 'Voltas por segundo',
+                zh: '每秒圈数',
+                ja: '1 秒あたりの回転数',
+            },
+            min: 0,
+            max: 2,
+            step: 0.05,
+            default: 0.25,
+        },
+        radius: {
+            kind: 'number',
+            label: {
+                en: 'Glow (keys)',
+                fr: 'Halo (touches)',
+                es: 'Halo (teclas)',
+                de: 'Schein (Tasten)',
+                pt: 'Halo (teclas)',
+                zh: '光晕（按键）',
+                ja: 'にじみ（キー）',
+            },
+            min: 1,
+            max: 8,
+            step: 0.5,
+            default: 4.5,
+        },
     },
     render({ layout, time, frame, params }) {
         const speed = Number(params.speed ?? 0.25);

@@ -21,6 +21,12 @@ None of it is sent anywhere. There is no account to create, no identifier
 assigned, and no telemetry: the application does not count launches, does not
 report which effects run, and sends nothing it reads about the computer.
 
+**A scene you export is a file for you to give.** It is written in your Downloads
+folder, and Candeo sends it nowhere. It holds the scene's name, the model of the
+device it was saved on, and its effects by name with their settings: the texts
+you typed in them and the names of the signals they follow included. No serial
+number, no path, no computer or user name is added.
+
 **A keyboard's serial number is never written down.** The settings and the log
 identify a unit by a fingerprint derived from it, so two keyboards of the same
 model can be told apart, in the settings or in a bug report, without the serial
@@ -29,8 +35,21 @@ replaced by its fingerprint the next time Candeo saves them.
 
 **Key presses are not read**, except by an effect that declares it reacts to
 typing — and then only as key positions and times, in memory, for the effect
-being drawn. Nothing is written to the log or to disk, and nothing leaves the
-computer.
+being drawn — and while a rule set to last *until one of its keys is pressed*
+is showing: each press is then compared with the keys the rule lights, and not
+kept. What stays in memory meanwhile is which keys are held down, so that a held
+key counts once, and, for each keyboard typed on, its model and the number
+Windows gives it until it is unplugged, since only a press on the rule's models
+of keyboard counts. Nothing is written to the log or to disk, and nothing leaves
+the computer.
+
+**Which application is in front is not read**, except while a rule that waits for
+one is switched on and automations are not paused — and then only its program's
+file name, `Code.exe`, every second or so, compared in memory with the one the rule
+names. Window titles are never read. The programs that have a window open are
+listed only when you open the choice of an application in a rule. The name you
+choose is kept in the settings; none is written to the log, the copied diagnostic
+or the Activity tab, given to an AI assistant, or sent anywhere.
 
 **The sound the computer plays is not captured**, except while an effect that
 reacts to sound runs, a setting follows the sound, or Settings › Sound shows its
@@ -47,6 +66,10 @@ processor's power. They are read without a driver and without administrator
 rights, kept in memory for the effect being drawn, never written to disk and
 never sent anywhere. Which program uses the processor or the graphics card is
 not kept; the log says only when reading starts and stops.
+
+The **Activity** tab lists the last hundred changes to your
+lighting: when, on which device, what, and whether you or a rule made it. The
+list is kept in memory only, and forgotten when you quit Candeo.
 
 ## The one request the application can make
 
@@ -87,13 +110,20 @@ that your automation rules can react to. It is **off** until you turn it on.
 
 Settings offers *Let assistants use Candeo*: an assistant on this computer that
 speaks the Model Context Protocol — Claude, Codex, GitHub Copilot, Cursor,
-VS Code — can then read Candeo. It is **off** until you turn it on, and turning
-it off disconnects every assistant.
+VS Code — can then read Candeo, add effects to it, and ask you to change more. It is **off** until you turn
+it on, and turning it off disconnects every assistant.
 
 - **What an assistant can read**: your devices and what runs on them, their
   layouts, your effects and their source, presets, automation rules, the
-  installed effects API, and the names of the signals held. In this version it
-  can **change nothing**.
+  installed effects API, and the names of the signals held.
+- **What an assistant can add**: effects and presets, under new names. It can
+  also rename a preset.
+- **What it must ask you for**: applying or stopping an effect, and replacing or
+  deleting one of your effects or a preset. Candeo's window says what will change,
+  and nothing does until you agree there. You can let assistants apply and stop
+  effects without being asked; replacing and deleting always ask.
+- **What it previews is made up**: an effect tried by an assistant reads no key
+  press, sound, signal or temperature of your computer.
 - **What it reads goes to the assistant, and to whatever service the assistant
   uses** to answer you — usually a model run by its publisher, under that
   publisher's own policy. Candeo does not choose that service, and sends nothing
@@ -104,7 +134,9 @@ it off disconnects every assistant.
 - **Only your own programs can connect**: assistants reach Candeo through a local
   channel only your account on this computer can open. No network port opens.
 - The log records when an assistant connects and leaves, by the name it gives,
-  and never what it reads.
+  and each change it makes or asks for: the tool, the device, the effect, and
+  whether you agreed. Never what it reads, nor the source, the settings or a
+  preset's name.
 
 ## What you send, if you choose to
 
@@ -113,11 +145,17 @@ needs: versions, the system, the state of the devices and of the engine. It is
 written to be read before it is sent, and paths in it are shortened so the
 account name does not appear. Nothing sends it: you decide where it goes.
 
-**Report**, in Devices, opens a GitHub issue form in your browser, filled in
-with what Candeo knows of a device: its vendor and product ids, its maker, how
-the system lists it, the definition tried and the firmware read, with the
-computer's model, Candeo's version and the system. No serial number and no
-path. Nothing is sent until you submit the form on GitHub yourself.
+**Report**, in Devices, and *Ask for its support*, on the first screen, open a
+GitHub issue form in your browser, filled in with what Candeo knows of a device:
+
+- for one Candeo does not support yet, its vendor and product ids, its maker, how
+  the system lists it and the computer's model;
+- for one lit by a definition you tried, its name, that definition's file and the
+  firmware read.
+
+Both carry Candeo's version and the system. No serial number and no path. Your
+browser gives these details to GitHub when it opens the form, in the
+page's address; they are published only if you submit the form yourself.
 
 ## Children
 

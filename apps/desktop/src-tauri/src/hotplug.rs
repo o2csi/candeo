@@ -77,6 +77,11 @@ pub(crate) fn watch(app: &AppHandle) {
                     );
                 }
                 let retry = crate::reconcile_devices(&app);
+                // The window lists every device plugged in, controlled or not:
+                // `reconcile_devices` only speaks of those Candeo opens or closes.
+                if notified {
+                    crate::tray::notify_state_changed(&app);
+                }
                 pending = next_retry(retry, notified, pending);
                 if pending == Some(RETRIES.len()) {
                     tracing::warn!(

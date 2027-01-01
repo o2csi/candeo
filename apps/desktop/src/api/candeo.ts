@@ -10,6 +10,7 @@ import { Channel, invoke } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import type { ParamSpec, ParamValue, Text } from '@candeo/effects-api'
 
+import type { Blend, LayerEngineStatus, SavedLayerRecord, SavedMaskRecord, StackRecord } from './layers'
 import { deviceOf, regionOf, type Target } from './target'
 import type {
   DeviceInfo,
@@ -266,12 +267,17 @@ export interface EffectManifest {
  * Writes one of the user's effects, `user:<name>`, to `<name>.ts` in the user's
  * folder, and returns its SHA-256, to hand to {@link compileEffect}.
  *
- * `create` says which gesture this is: creating never overwrites an effect of
- * that name, in any case, and saving again never creates one. A built-in is
- * refused.
+ * `expected` is the version being replaced, or `null` to create the effect:
+ * creating never overwrites an effect of that name, in any case, and a file
+ * that holds something else is refused (`effectFileChanged`), as one that is
+ * gone (`effectNotFound`). A built-in is refused.
  */
-export function saveEffectSource(key: string, source: string, create: boolean): Promise<string> {
-  return invoke('save_effect_source', { key, source, create })
+export function saveEffectSource(
+  key: string,
+  source: string,
+  expected: string | null,
+): Promise<string> {
+  return invoke('save_effect_source', { key, source, expected })
 }
 
 /**
@@ -693,11 +699,11 @@ export function setTheme(theme: ThemeSetting): Promise<void> {
   return invoke('set_theme', { theme })
 }
 
-/** What someone chose for the interface language. */
-export type LanguageSetting = 'system' | 'en' | 'fr'
-
 /** A language the interface is written in. */
-export type Language = 'en' | 'fr'
+export type Language = 'en' | 'fr' | 'es' | 'de' | 'pt' | 'zh' | 'ja'
+
+/** What someone chose for the interface language. */
+export type LanguageSetting = 'system' | Language
 
 /** The setting, the language it resolves to, and the system's. */
 export interface LanguageStatus {
@@ -821,6 +827,12 @@ export interface Settings {
   splitDevices?: SplitDeviceRecord[]
   /** Named settings for one effect, in the order they were saved. Absent when there is none. */
   presets?: PresetRecord[]
+  /** Each target's layers, over the base `activeEffects` or its region keeps. Absent when none has any. */
+  layers?: StackRecord[]
+  /** Named layers, in the order they were saved. Absent when there is none. */
+  savedLayers?: SavedLayerRecord[]
+  /** Named masks, in the order they were saved. Absent when there is none. */
+  savedMasks?: SavedMaskRecord[]
   /**
    * Automation rules, in their order, which is their priority. Kept here even by
    * code that does not read them: writing `Settings` back without them would
@@ -830,8 +842,9 @@ export interface Settings {
 }
 
 /**
- * A rule interrupting the effect applied on a device for a while (#106). Mirror
- * of `Rule`, in `src-tauri/src/automations/resolver.rs`.
+ * A rule, for a while (#106): it carries one of `show`, which takes the place of
+ * what a device runs, and `layer`, drawn over it. Mirror of `Rule`, in
+ * `src-tauri/src/automations/resolver.rs`.
  */
 export interface Rule {
   id: string
@@ -839,8 +852,9 @@ export interface Rule {
   /** Off until someone switches it on. */
   enabled: boolean
   devices: DeviceRef[]
-  when: CronTrigger | IdleTrigger | SignalTrigger
-  show: RuleShow
+  when: CronTrigger | IdleTrigger | SignalTrigger | AppTrigger
+  show?: RuleShow | null
+  layer?: RuleLayer | null
   /** Named `for` in the file, as the sentence reads: show Clock *for* 10 seconds. */
   for: RuleDuration
   /** The game whose *while playing* this rule is, made on its card in Games. */
@@ -879,6 +893,17 @@ export interface SignalTrigger {
   hold?: boolean
 }
 
+/**
+ * Under way while a window of the program `name` is in front, once it has been
+ * read there for a second and until another, or none, has: one to two seconds
+ * after each change (#476). The rule's `for` only applies to Try.
+ */
+export interface AppTrigger {
+  kind: 'app'
+  /** The program's file name, `Code.exe`, whatever its case. */
+  name: string
+}
+
 /** The effect a rule shows, with its own settings rather than the device's. */
 export interface RuleShow {
   effect: string
@@ -886,8 +911,33 @@ export interface RuleShow {
   bindings?: Bindings
 }
 
+/** What a rule draws over a device's lighting, on top of its layers. */
+export interface RuleLayer {
+  /** An effect Candeo draws: never a firmware one. */
+  effect: string
+  params: EffectParams
+  bindings?: Bindings
+  /** Where it draws; absent, the whole device. */
+  mask?: RuleMask | null
+  /** Absent: `screen`. */
+  blend?: Blend | null
+  /** 0 to 100; absent, 100. */
+  opacity?: number | null
+}
+
+/** A key group and keys by scancode, together: at least one of the two. */
+export interface RuleMask {
+  group?: string
+  keys?: string[]
+}
+
 export interface RuleDuration {
   seconds: number
+  /**
+   * The layer stays until one of the keys it lights is pressed: `seconds` is then
+   * what *Try* lasts, and the rule where no key can be read.
+   */
+  untilPressed?: boolean
 }
 
 /**
@@ -999,6 +1049,10 @@ export interface EngineStatus {
   toKeyboard: boolean
   /** The rule interrupting this device, when one does (#106). */
   interruption?: InterruptionStatus
+  /** What rules draw over it, the first on top. Absent when none does. */
+  overlays?: OverlayStatus[]
+  /** The layers over its effect, bottom to top. Absent when it has none. */
+  layers?: LayerEngineStatus[]
 }
 
 /**
@@ -1011,6 +1065,8 @@ export interface RegionEngineStatus {
   effectId: string | null
   /** Error coming from the region's effect. Already readable. */
   error: string | null
+  /** The layers over its effect, bottom to top. Absent when it has none. */
+  layers?: LayerEngineStatus[]
 }
 
 /** A rule interrupting a device, as the engine reports it. */
@@ -1025,7 +1081,24 @@ export interface InterruptionStatus {
   until?: number
 }
 
-/** Ends the interruption on a device now, and gives it its effect back. */
+/** A rule drawing its effect over a device, as the engine reports it. */
+export interface OverlayStatus {
+  /** The rule's id. */
+  rule: string
+  /** The rule's name; empty when it has none. */
+  name: string
+  /** The effect it draws. */
+  effect: string
+  /** When it ends, in epoch milliseconds; absent when nobody knows. */
+  until?: number
+  /** False while it waits for an effect Candeo draws to run there. */
+  drawn: boolean
+}
+
+/**
+ * Ends what rules do on a device now, what they draw over it included, and gives
+ * it its effect back.
+ */
 export function resumeDevice(device: DeviceRef): Promise<void> {
   return invoke('resume_device', { device })
 }
@@ -1048,6 +1121,21 @@ export function tryRule(id: string): Promise<void> {
 /** Whether this system says how long the computer has been idle (#179, #183). */
 export function idleAvailable(): Promise<boolean> {
   return invoke('idle_available')
+}
+
+/** Whether this system says which application is in front (#476). */
+export function frontAvailable(): Promise<boolean> {
+  return invoke('front_available')
+}
+
+/** The programs that have a window open now, by file name, Candeo left out. */
+export function openApplications(): Promise<string[]> {
+  return invoke('open_applications')
+}
+
+/** Whether this system reads key presses, for a rule that lasts until one. */
+export function keysAvailable(): Promise<boolean> {
+  return invoke('keys_available')
 }
 
 /** A device's state, and whom it belongs to. */
@@ -1089,6 +1177,8 @@ export interface PreviewStatus {
   effectId: string | null
   /** Error coming from the effect's code. Already readable: to be shown as it is. */
   error: string | null
+  /** The layers of a previewed stack, bottom to top. Absent when it has none. */
+  layers?: LayerEngineStatus[]
 }
 
 /**
@@ -1122,12 +1212,17 @@ export interface EngineReport {
  *
  * `bindings` are not read from the file: an effect started without them reads
  * no signal, whatever is remembered for it.
+ *
+ * `expected` is the source someone means to start: a file that holds something
+ * else is refused (`effectFileChanged`), and nothing starts. `null`: whatever
+ * the file holds.
  */
 export function startEffect(
   target: Target,
   id: string,
   params: EffectParams = {},
   bindings: Bindings = {},
+  expected: string | null = null,
 ): Promise<void> {
   return invoke('start_effect', {
     device: deviceOf(target),
@@ -1135,6 +1230,7 @@ export function startEffect(
     id,
     params,
     bindings,
+    expected,
   })
 }
 
@@ -1319,6 +1415,59 @@ const STATE_CHANGED = 'candeo://etat-change'
  */
 export function onStateChanged(handler: () => void): Promise<UnlistenFn> {
   return listen(STATE_CHANGED, () => {
+    handler()
+  })
+}
+
+// ---------------------------------------------------------------- activity
+
+/**
+ * What changed a device's lighting (#427). Mirror of `Change`, in
+ * `src-tauri/src/activity.rs`; effects are named by their key.
+ */
+export type ActivityChange =
+  | { kind: 'effect' | 'stopped' | 'deleted' | 'layerAdded' | 'layerChanged' | 'layerRemoved'; effect: string }
+  /** Back to what the device had before a rule; `null` for its regions, or its layers alone. */
+  | { kind: 'back'; effect: string | null }
+  | { kind: 'scene'; name: string }
+  | { kind: 'brightness'; level: number }
+  | { kind: 'output'; on: boolean }
+  | { kind: 'layersReordered' | 'split' | 'whole' | 'controlled' | 'released' }
+
+/** Why it changed. Mirror of `Cause`. */
+export type ActivityCause =
+  | { kind: 'window' | 'tray' | 'resumed' }
+  /**
+   * `name` is empty when nobody named the rule: the effect it shows names it.
+   * `ended` says what it showed is over, whatever ended the rule.
+   */
+  | { kind: 'rule'; part: 'runs' | 'tried' | 'ended'; name: string; effect: string; signal?: string }
+  /** `name` is the one it gave, empty for none. */
+  | { kind: 'assistant'; name: string }
+
+/** One change. Mirror of `Line`. */
+export interface ActivityLine {
+  id: number
+  /** When, in epoch milliseconds. */
+  at: number
+  device: string
+  /** The region that changed, when one alone did. */
+  region?: Text
+  change: ActivityChange
+  cause: ActivityCause
+}
+
+/** The last changes, the newest first: kept in memory, forgotten when Candeo quits. */
+export function listActivity(): Promise<ActivityLine[]> {
+  return invoke('list_activity')
+}
+
+/** Emitted by Rust when a change is added: `CHANGED` in `src-tauri/src/activity.rs`. */
+const ACTIVITY_CHANGED = 'candeo://activity-changed'
+
+/** Tells when a change is added, so the list follows without polling. */
+export function onActivityChanged(handler: () => void): Promise<UnlistenFn> {
+  return listen(ACTIVITY_CHANGED, () => {
     handler()
   })
 }
@@ -1563,6 +1712,8 @@ export interface McpStatus {
   assistants: string[]
   /** The program an assistant starts with `--mcp`, at a path that survives updates; `null` when Candeo cannot tell. */
   command: string | null
+  /** Whether assistants apply and stop effects without Candeo asking. */
+  lightingWithoutAsking: boolean
 }
 
 export function getMcp(): Promise<McpStatus> {
@@ -1574,9 +1725,15 @@ export function setMcp(enabled: boolean): Promise<McpStatus> {
   return invoke('set_mcp', { enabled })
 }
 
+/** Whether assistants apply and stop effects without Candeo asking. */
+export function setMcpLighting(withoutAsking: boolean): Promise<McpStatus> {
+  return invoke('set_mcp_lighting', { withoutAsking })
+}
+
 /**
- * Emitted by Rust when MCP is turned on or off and when an assistant connects,
- * names itself or leaves. Written here and as `CHANGED` in
+ * Emitted by Rust when MCP is turned on or off, when an assistant connects,
+ * names itself or leaves, and when Candeo stops asking before one lights.
+ * Written here and as `CHANGED` in
  * `src-tauri/src/mcp/mod.rs`, which a Rust test compares.
  */
 const MCP_CHANGED = 'candeo://mcp-changed'
@@ -1585,6 +1742,122 @@ const MCP_CHANGED = 'candeo://mcp-changed'
 export function onMcpChanged(handler: () => void): Promise<UnlistenFn> {
   return listen(MCP_CHANGED, () => {
     handler()
+  })
+}
+
+/** A setting as a request shows it. */
+export interface AskedSetting {
+  name: string
+  /** What the effect declares for it. */
+  spec: ParamSpec | null
+  value: ParamValue | null
+  /** The source it follows, `sound:bass`; `null` when it holds its value. */
+  follows: string | null
+}
+
+/** Where an effect is used, in what an assistant asks to replace or delete. */
+export type AskedUse =
+  | { kind: 'applied' | 'layer' | 'runs'; device: string; region: Text | null }
+  | { kind: 'rule' | 'ruleLayer'; name: string }
+
+/** What an assistant asks to change. Mirror of the views of `src-tauri/src/mcp/changes.rs`. */
+export type AskedChange =
+  | {
+      kind: 'applyEffect'
+      device: string
+      region: Text | null
+      effect: string
+      replaces: string | null
+      rule: { name: string; effect: string } | null
+      /** A rule held the device: its other regions go back to their own effects. */
+      othersReturn: boolean
+      preset: string | null
+      settings: AskedSetting[]
+    }
+  | {
+      kind: 'stopEffect'
+      device: string
+      region: Text | null
+      effect: string
+      rule: { name: string; effect: string } | null
+      /** The effect applied there, when it is not the one that shows. */
+      forgets: string | null
+      othersReturn: boolean
+    }
+  | { kind: 'replaceEffect'; effect: string; uses: AskedUse[]; source: string }
+  | {
+      kind: 'deleteEffect'
+      effect: string
+      uses: AskedUse[]
+      presets: string[]
+      savedLayers: string[]
+      keptSettings: boolean
+    }
+  | {
+      kind: 'replacePreset'
+      effect: string
+      preset: string
+      changes: { before: AskedSetting; after: AskedSetting }[]
+    }
+  | { kind: 'deletePreset'; effect: string; preset: string }
+
+/** What an assistant asks someone to agree to. */
+export interface McpRequest {
+  id: number
+  /** The name it gave, empty for none. */
+  assistant: string
+  change: AskedChange
+  /** The effect as it would show: frames of flat bytes, one every `every` ms. */
+  drawing: { layout: LayoutInfo; every: number; frames: number[][] } | null
+}
+
+/** The request waiting for an answer, or `null`. */
+export function mcpRequest(): Promise<McpRequest | null> {
+  return invoke('mcp_request')
+}
+
+/**
+ * Answers the request `id`. `always` stops asking before an assistant applies or
+ * stops an effect, once this change is made. False when it no longer waited.
+ */
+export function answerMcpRequest(id: number, agreed: boolean, always: boolean): Promise<boolean> {
+  return invoke('answer_mcp_request', { id, agreed, always })
+}
+
+/**
+ * Emitted by Rust when a request starts or stops waiting. Written here and as
+ * `REQUEST_CHANGED` in `src-tauri/src/mcp/request.rs`, which a Rust test
+ * compares.
+ */
+const MCP_REQUEST_CHANGED = 'candeo://mcp-request'
+
+export function onMcpRequestChanged(handler: () => void): Promise<UnlistenFn> {
+  return listen(MCP_REQUEST_CHANGED, () => {
+    handler()
+  })
+}
+
+/**
+ * What an assistant changed: the effects, an effect's presets, what devices run
+ * and with which settings, or an effect deleted. Mirror of `LibraryChange`.
+ */
+export type LibraryChange =
+  | { part: 'effects' | 'presets' | 'applied' }
+  | { part: 'deleted'; effect: string }
+
+/**
+ * Emitted by Rust when an assistant changed something. Written here
+ * and as `LIBRARY_CHANGED` in `src-tauri/src/mcp/mod.rs`, which a Rust test
+ * compares.
+ */
+const LIBRARY_CHANGED = 'candeo://library-changed'
+
+/** Tells which part of the library to read again: no gesture of the window's led to it. */
+export function onLibraryChanged(
+  handler: (change: LibraryChange) => void,
+): Promise<UnlistenFn> {
+  return listen<LibraryChange>(LIBRARY_CHANGED, (event) => {
+    handler(event.payload)
   })
 }
 

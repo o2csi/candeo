@@ -59,12 +59,14 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::time::SystemTime;
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_opener::OpenerExt;
 
+use crate::activity::{Cause, Change};
 use crate::failure::Failure;
 use crate::journal::LogLevel;
 use crate::language::LanguageSetting;
@@ -88,7 +90,8 @@ const SOURCE_EXTENSION: &str = "ts";
 /// in any directory and whatever its extension.
 const RESERVED_NAMES: &[&str] = &[
     "con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8",
-    "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9",
+    "com9", "com¹", "com²", "com³", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8",
+    "lpt9", "lpt¹", "lpt²", "lpt³",
 ];
 
 // ---------------------------------------------------------------- exposed types
@@ -610,7 +613,10 @@ pub struct Preferences {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub log_level: Option<LogLevel>,
     /// Interface language. `system`, the default, is not written.
-    #[serde(skip_serializing_if = "LanguageSetting::is_system")]
+    #[serde(
+        skip_serializing_if = "LanguageSetting::is_system",
+        deserialize_with = "LanguageSetting::from_file"
+    )]
     pub language: LanguageSetting,
     /// A device that opens starts its applied effect again. On by default, and
     /// written only when turned off. See [`crate::runtime::resume_applied`].
@@ -733,6 +739,24 @@ pub struct Settings {
     /// [`crate::presets::PresetRecord`]; absent while there is none.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub presets: Vec<crate::presets::PresetRecord>,
+    /// Each target's layers, over the base `activeEffects` or its region
+    /// keeps (`docs/design/composition.md` §3.11). A key of its own: an older
+    /// build sees the base alone and runs it, the right way to fall short. See
+    /// [`crate::layers::StackRecord`]; absent while no target has a layer.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub layers: Vec<crate::layers::StackRecord>,
+    /// Named layers, in the order they were saved (`docs/design/layers-ui.md`
+    /// §5.5); absent while there is none.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub saved_layers: Vec<crate::layers::SavedLayerRecord>,
+    /// Named masks, in the order they were saved; absent while there is none.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub saved_masks: Vec<crate::layers::SavedMaskRecord>,
+    /// Named lightings, an effect and its layers, in the order they were
+    /// saved; absent while there is none. **Raw JSON, read one by one**, as
+    /// `rules` are and for the same reason: see [`crate::scenes`].
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub scenes: Vec<serde_json::Value>,
     /// The shipped effects copied into the folder, by name: the hash of the
     /// version copied, or `None` when a file of that name was already there and
     /// was left alone. See [`Store::seed_shipped`].
@@ -813,6 +837,10 @@ impl Default for Settings {
             effect_params: Vec::new(),
             split_devices: Vec::new(),
             presets: Vec::new(),
+            layers: Vec::new(),
+            saved_layers: Vec::new(),
+            saved_masks: Vec::new(),
+            scenes: Vec::new(),
             shipped_effects: BTreeMap::new(),
             rules: Vec::new(),
             signals: crate::signals::SignalsConfig::default(),
@@ -822,6 +850,44 @@ impl Default for Settings {
             unknown: serde_json::Map::new(),
         }
     }
+}
+
+/// A place an effect is used: see [`Settings::uses`].
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum EffectUse {
+    /// Applied on a whole device.
+    Device { device: crate::DeviceRef },
+    /// Applied on a region.
+    Region {
+        device: crate::DeviceRef,
+        region: String,
+    },
+    /// Drawn by a layer of a device, or of its region.
+    Layer {
+        device: crate::DeviceRef,
+        region: Option<String>,
+    },
+    /// Shown by a rule, or drawn over what the device runs.
+    Rule { name: String, over: bool },
+}
+
+/// What goes with a deleted effect: see [`Settings::belongings`].
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Belongings {
+    pub presets: Vec<crate::presets::PresetRecord>,
+    pub saved_layers: Vec<crate::layers::SavedLayerRecord>,
+    pub layers: Vec<crate::layers::LayerRecord>,
+    pub kept: Vec<EffectParamsRecord>,
+    pub kept_on_regions: Vec<RegionEffectParamsRecord>,
+}
+
+/// An effect with the settings it was started with, to keep: see
+/// [`Settings::set_applied`].
+pub(crate) struct Applied<'a> {
+    pub effect: &'a str,
+    /// What departs from the effect's defaults.
+    pub values: serde_json::Map<String, serde_json::Value>,
+    pub bindings: crate::runtime::Bindings,
 }
 
 impl Settings {
@@ -1213,7 +1279,10 @@ impl Settings {
         let Some(regions) = regions else {
             let before = self.split_devices.len();
             self.split_devices.retain(|s| (s.vid, s.pid) != (vid, pid));
-            return self.split_devices.len() != before;
+            // The regions' stacks go with the rest of their records
+            // (`docs/design/composition.md` §3.11).
+            let stacks = self.forget_region_stacks(vid, pid);
+            return self.split_devices.len() != before || stacks;
         };
         if self.split(vid, pid).is_some() {
             return false;
@@ -1376,7 +1445,9 @@ impl Settings {
         }
     }
 
-    /// Forgets an effect **everywhere**: its parameters, and where it is applied.
+    /// Forgets an effect: its parameters, its presets, and where it is applied.
+    /// A scene keeps naming it, and works again once an effect has its name
+    /// (`docs/design/scenes.md` §5).
     ///
     /// Called when the effect is deleted. Without it, its parameters would stay
     /// in `settings.json` for an id nothing designates any more, and the file
@@ -1389,8 +1460,8 @@ impl Settings {
     /// question did not arise; now that `activeEffects` is written, it does, and
     /// the two possible answers do not cost the same:
     ///
-    /// - **purge on delete** — chosen: the file never holds an id the library
-    ///   does not know, and that invariant can be checked without running
+    /// - **purge on delete** — chosen: outside the scenes, the file holds no id
+    ///   the library does not know, and that can be checked without running
     ///   anything;
     /// - silently fall back at startup — rejected *as the only measure*: a silent
     ///   failure at launch is exactly the kind of breakage that costs a debugging
@@ -1419,6 +1490,8 @@ impl Settings {
         // Its presets too: named settings for an effect nothing holds any more
         // (`docs/design/presets.md` §6).
         self.presets.retain(|p| p.effect != effect);
+        // Its layers and saved layers, as its presets.
+        self.forget_effect_layers(effect);
         *self != before
     }
 
@@ -1433,12 +1506,156 @@ impl Settings {
         *self != before
     }
 
+    /// Whether an effect of this id would light something on its own: applied on
+    /// a device or a region, in a device's layers, or what a rule shows. The
+    /// name in any case, as the folder reads it.
+    fn lights_up(&self, id: &str) -> bool {
+        let wanted = id.to_lowercase();
+        !self
+            .uses(|effect| effect.to_lowercase() == wanted)
+            .is_empty()
+    }
+
+    /// Where the effects `named` picks are used: applied on a device or a
+    /// region, in a device's layers, and what a rule shows or draws. A rule is
+    /// read as the file has it, one this version cannot run included.
+    pub(crate) fn uses(&self, named: impl Fn(&str) -> bool) -> Vec<EffectUse> {
+        let device = |vid, pid| crate::DeviceRef { vid, pid };
+        let applied = self.active_effects.iter().filter(|r| named(&r.effect));
+        let applied = applied.map(|r| EffectUse::Device {
+            device: device(r.vid, r.pid),
+        });
+        let regions = self.split_devices.iter().flat_map(|split| {
+            let on = split.regions.iter();
+            on.filter(|r| r.effect.as_deref().is_some_and(&named))
+                .map(|r| EffectUse::Region {
+                    device: device(split.vid, split.pid),
+                    region: r.region.clone(),
+                })
+        });
+        let layers = self.layers.iter().flat_map(|stack| {
+            let drawn = stack.stack.iter().filter(|l| named(&l.spec.effect));
+            drawn.map(|_| EffectUse::Layer {
+                device: device(stack.vid, stack.pid),
+                region: stack.region.clone(),
+            })
+        });
+        let rules = self.rules.iter().flat_map(|rule| {
+            let parts = [("show", false), ("layer", true)].into_iter();
+            parts
+                .filter(|(part, _)| rule[*part]["effect"].as_str().is_some_and(&named))
+                .map(|(_, over)| EffectUse::Rule {
+                    name: rule["name"].as_str().unwrap_or_default().to_owned(),
+                    over,
+                })
+        });
+        applied.chain(regions).chain(layers).chain(rules).collect()
+    }
+
+    /// What [`Self::forget_effect`] would take with this effect, besides where
+    /// it is applied.
+    pub(crate) fn belongings(&self, effect: &str) -> Belongings {
+        let layers = self.layers.iter().flat_map(|s| &s.stack);
+        let regions = self.split_devices.iter().flat_map(|s| &s.effect_params);
+        Belongings {
+            presets: self.presets_of(effect),
+            saved_layers: self
+                .saved_layers
+                .iter()
+                .filter(|l| l.spec.effect == effect)
+                .cloned()
+                .collect(),
+            layers: layers
+                .filter(|l| l.spec.effect == effect)
+                .cloned()
+                .collect(),
+            kept: self
+                .effect_params
+                .iter()
+                .filter(|r| r.effect == effect)
+                .cloned()
+                .collect(),
+            kept_on_regions: regions.filter(|r| r.effect == effect).cloned().collect(),
+        }
+    }
+
+    /// The effect applied on a device, or on its `region`.
+    pub(crate) fn applied(&self, vid: u16, pid: u16, region: Option<&str>) -> Option<&str> {
+        match region {
+            None => self.active_effect(vid, pid),
+            Some(region) => self.region_effect(vid, pid, region),
+        }
+    }
+
+    /// The values and bindings kept for an effect on a device, or on its
+    /// `region`.
+    pub(crate) fn kept(
+        &self,
+        vid: u16,
+        pid: u16,
+        region: Option<&str>,
+        effect: &str,
+    ) -> (
+        Option<&serde_json::Map<String, serde_json::Value>>,
+        crate::runtime::Bindings,
+    ) {
+        match region {
+            None => (
+                self.effect_params(vid, pid, effect),
+                self.effect_bindings(vid, pid, effect),
+            ),
+            Some(region) => (
+                self.region_effect_params(vid, pid, region, effect),
+                self.region_effect_bindings(vid, pid, region, effect),
+            ),
+        }
+    }
+
+    /// Keeps an effect as the one applied on a device, or on its `region`, with
+    /// the values and bindings it was started with there; `None` forgets which
+    /// one is applied, and keeps the settings, as *Stop* does.
+    ///
+    /// Returns true if something changed.
+    pub(crate) fn set_applied(
+        &mut self,
+        vid: u16,
+        pid: u16,
+        region: Option<&str>,
+        effect: Option<Applied<'_>>,
+    ) -> bool {
+        let before = self.clone();
+        let id = effect.as_ref().map(|e| e.effect);
+        match region {
+            None => self.set_active_effect(vid, pid, id),
+            Some(region) => self.set_region_effect(vid, pid, region, id),
+        };
+        if let Some(Applied {
+            effect,
+            values,
+            bindings,
+        }) = effect
+        {
+            match region {
+                None => {
+                    self.set_effect_params(vid, pid, effect, values);
+                    self.set_effect_bindings(vid, pid, effect, bindings);
+                }
+                Some(region) => {
+                    self.set_region_effect_params(vid, pid, region, effect, values);
+                    self.set_region_effect_bindings(vid, pid, region, effect, bindings);
+                }
+            }
+        }
+        *self != before
+    }
+
     /// Every effect this file refers to, once each.
     fn effect_references(&self) -> Vec<String> {
         let regions = self.split_devices.iter().flat_map(|split| {
             let applied = split.regions.iter().filter_map(|r| r.effect.as_deref());
             applied.chain(split.effect_params.iter().map(|r| r.effect.as_str()))
         });
+        let scenes = self.scene_effects();
         let references: BTreeSet<&str> = self
             .active_effects
             .iter()
@@ -1446,6 +1663,8 @@ impl Settings {
             .chain(self.effect_params.iter().map(|r| r.effect.as_str()))
             .chain(regions)
             .chain(self.presets.iter().map(|p| p.effect.as_str()))
+            .chain(self.layer_effects())
+            .chain(scenes.iter().map(String::as_str))
             .collect();
         references.into_iter().map(str::to_owned).collect()
     }
@@ -1470,6 +1689,23 @@ impl Settings {
         {
             if let Some(name) = renames.get(effect.as_str()) {
                 effect.clone_from(name);
+            }
+        }
+        for effect in self.layer_effects_mut() {
+            if let Some(name) = renames.get(effect.as_str()) {
+                effect.clone_from(name);
+            }
+        }
+        self.rename_scene_effects(renames);
+        // Read as [`Self::lights_up`] does: a rule stays as the file has it.
+        for rule in &mut self.rules {
+            for part in ["show", "layer"] {
+                let effect = rule.get_mut(part).and_then(|p| p.get_mut("effect"));
+                if let Some(effect) = effect {
+                    if let Some(name) = effect.as_str().and_then(|e| renames.get(e)) {
+                        *effect = name.as_str().into();
+                    }
+                }
             }
         }
         self.number_twin_presets();
@@ -1527,10 +1763,10 @@ const MAX_NAME_LEN: usize = 64;
 
 /// Characters no Windows file name may hold. Refused on every system, so that a
 /// folder copied between machines means the same thing.
-const FORBIDDEN_CHARS: &[char] = &['<', '>', ':', '"', '/', '\\', '|', '?', '*'];
+pub(crate) const FORBIDDEN_CHARS: &[char] = &['<', '>', ':', '"', '/', '\\', '|', '?', '*'];
 
 /// True if Windows reserves this name as a device: `CON`, and `CON.txt` alike.
-fn is_reserved(name: &str) -> bool {
+pub(crate) fn is_reserved(name: &str) -> bool {
     let stem = name.split('.').next().unwrap_or(name).trim_end();
     RESERVED_NAMES.contains(&stem.to_ascii_lowercase().as_str())
 }
@@ -1884,6 +2120,28 @@ impl Store {
         }
     }
 
+    /// What tells a version of each effect's file from another, without reading
+    /// any: its size and when it was written.
+    pub(crate) fn effect_files(&self) -> CmdResult<BTreeMap<EffectKey, (u64, SystemTime)>> {
+        let mut files = BTreeMap::new();
+        for source in Source::ALL {
+            for name in self.names(source)? {
+                let key = EffectKey { source, name };
+                match fs::metadata(self.source_path(&key))
+                    .and_then(|m| Ok((m.len(), m.modified()?)))
+                {
+                    Ok(read) => {
+                        files.insert(key, read);
+                    }
+                    // Deleted since it was listed.
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(e) => return Err(Failure::unexpected(format!("cannot read “{key}”: {e}"))),
+                }
+            }
+        }
+        Ok(files)
+    }
+
     fn read_cache(&self, key: &EffectKey) -> Option<CacheRecord> {
         fs::read_to_string(self.cache_path(key))
             .ok()
@@ -1905,18 +2163,41 @@ impl Store {
                 if source == Source::Shipped && !matches!(shipped.get(&name), Some(Some(_))) {
                     continue;
                 }
-                let key = EffectKey { source, name };
                 // A file that cannot be read right now — locked by an editor,
                 // say — is skipped for this listing rather than failing all of it.
-                let Ok(bytes) = fs::read(self.source_path(&key)) else {
-                    continue;
-                };
-                let hash = sha256_hex(&bytes);
-                let record = self.read_cache(&key).filter(|r| r.hash == hash);
-                effects.push(library_entry(key, hash, record, &shipped));
+                effects.extend(self.entry(EffectKey { source, name }, &shipped));
             }
         }
         Ok(effects)
+    }
+
+    /// One effect ready to run, as [`Self::list_effects`] gives it, without
+    /// reading the others: `effectNotFound` when the library has none of this
+    /// key, `effectNotCompiled` while what it declares is not known, another
+    /// error when its file cannot be read right now.
+    pub fn effect(&self, key: &EffectKey) -> CmdResult<EffectEntry> {
+        self.require(key)?;
+        let shipped = self.shipped_records();
+        if key.source == Source::Shipped && !matches!(shipped.get(&key.name), Some(Some(_))) {
+            return Err(Failure::new("effectNotFound").with("name", &key.name));
+        }
+        let entry = self
+            .entry(key.clone(), &shipped)
+            .map_err(|e| Failure::unexpected(format!("cannot read “{key}”: {e}")))?;
+        if entry.state == EffectState::Stale {
+            return Err(Failure::new("effectNotCompiled").with("name", &key.name));
+        }
+        Ok(entry)
+    }
+
+    fn entry(
+        &self,
+        key: EffectKey,
+        shipped: &BTreeMap<String, Option<String>>,
+    ) -> std::io::Result<EffectEntry> {
+        let hash = sha256_hex(&fs::read(self.source_path(&key))?);
+        let record = self.read_cache(&key).filter(|r| r.hash == hash);
+        Ok(library_entry(key, hash, record, shipped))
     }
 
     /// An effect's source, to open it in the editor.
@@ -1952,11 +2233,105 @@ impl Store {
             }
             (Some(existing), false) if existing == key.name => {}
             (_, false) => return Err(Failure::new("effectNotFound").with("name", &key.name)),
+            // A file the library does not list, `Tide.TS` say, is still one:
+            // writing would replace it where the system ignores case.
+            (None, true) if self.source_path(key).exists() => {
+                return Err(Failure::new("effectExists").with("name", &key.name));
+            }
             (None, true) => {}
         }
         create_dir(&self.user_dir)?;
         write_atomically(&self.source_path(key), source)?;
         Ok(sha256_hex(source.as_bytes()))
+    }
+
+    /// An effect's file, as bytes: what a gesture replacing or deleting it
+    /// compares with what it showed.
+    pub(crate) fn effect_bytes(&self, key: &EffectKey) -> CmdResult<Vec<u8>> {
+        self.require(key)?;
+        fs::read(self.source_path(key))
+            .map_err(|e| Failure::unexpected(format!("cannot read “{key}”: {e}")))
+    }
+
+    /// Fails unless the effect's file holds `expected`: whoever asks read that
+    /// version, and would act on another without having seen it.
+    pub(crate) fn expect_source(&self, key: &EffectKey, expected: &str) -> CmdResult<()> {
+        if self.effect_bytes(key)? == expected.as_bytes() {
+            Ok(())
+        } else {
+            Err(Failure::new("effectFileChanged").with("name", &key.name))
+        }
+    }
+
+    /// Writes an effect's source over the version `expected`, and returns its
+    /// hash: a file changed since, by an assistant or outside Candeo, is not
+    /// written over unseen (`docs/design/mcp-server.md` §3.2).
+    pub(crate) fn replace_effect_source(
+        &self,
+        key: &EffectKey,
+        source: &str,
+        expected: &str,
+    ) -> CmdResult<String> {
+        self.expect_source(key, expected)?;
+        self.save_effect_source(key, source, false)
+    }
+
+    /// Whether `effect` is one of the person's and its file is gone. A slider's
+    /// late write for it would bring back what deleting it forgot, for the next
+    /// effect of that name to inherit.
+    fn gone(&self, effect: &str) -> bool {
+        EffectKey::parse(effect)
+            .is_ok_and(|key| key.source == Source::User && !self.source_path(&key).exists())
+    }
+
+    /// Keeps an effect's parameters on a device, or on its `region`. Nothing is
+    /// written for one [`Self::gone`].
+    fn remember_params(
+        &self,
+        (vid, pid): (u16, u16),
+        region: Option<&str>,
+        effect: &str,
+        params: serde_json::Map<String, serde_json::Value>,
+    ) -> CmdResult<()> {
+        if self.gone(effect) {
+            return Ok(());
+        }
+        let mut settings = self.read_settings()?;
+        // Nothing new: the file is not rewritten. A slider moved then brought back
+        // comes through here, and so does switching back and forth between two
+        // effects — one disk write per pass would tell nobody anything.
+        let stored = settings.kept(vid, pid, region, effect).0;
+        if stored == Some(&params) || (stored.is_none() && params.is_empty()) {
+            return Ok(());
+        }
+        match region {
+            None => settings.set_effect_params(vid, pid, effect, params),
+            Some(region) => settings.set_region_effect_params(vid, pid, region, effect, params),
+        }
+        self.write_settings(&settings)
+    }
+
+    /// Keeps which parameters read a live value, as [`Self::remember_params`]
+    /// keeps values.
+    fn remember_bindings(
+        &self,
+        (vid, pid): (u16, u16),
+        region: Option<&str>,
+        effect: &str,
+        bindings: crate::runtime::Bindings,
+    ) -> CmdResult<()> {
+        if self.gone(effect) {
+            return Ok(());
+        }
+        let mut settings = self.read_settings()?;
+        if settings.kept(vid, pid, region, effect).1 == bindings {
+            return Ok(());
+        }
+        match region {
+            None => settings.set_effect_bindings(vid, pid, effect, bindings),
+            Some(region) => settings.set_region_effect_bindings(vid, pid, region, effect, bindings),
+        }
+        self.write_settings(&settings)
     }
 
     /// Compiles the version of the file that has `hash`, and records the result.
@@ -1991,12 +2366,17 @@ impl Store {
     }
 
     /// Compiles again, from their file, the cache records written in an older
-    /// [`CACHE_FORMAT`], and returns how many were.
+    /// [`CACHE_FORMAT`], and those of shipped effects this version updated, and
+    /// returns how many were.
     ///
-    /// A record whose file changed since describes no file any more: it is left
-    /// as it is, stale, for the next Refresh. A record that cannot be rewritten
-    /// stays too — it still runs, and shows what it showed before.
+    /// The second are compiled here rather than by the window: what was lit with
+    /// one resumes before the window opens, or without it.
+    ///
+    /// A record whose file somebody else changed since describes no file any more:
+    /// it is left as it is, stale, for the next Refresh. A record that cannot be
+    /// rewritten stays too — it still runs, and shows what it showed before.
     pub fn recompile_cache(&self) -> usize {
+        let shipped = self.shipped_records();
         let mut recompiled = 0;
         for source in Source::ALL {
             let Ok(names) = self.names(source) else {
@@ -2007,16 +2387,22 @@ impl Store {
                 let Some(record) = self.read_cache(&key) else {
                     continue;
                 };
-                if record.format >= CACHE_FORMAT {
+                let old = record.format < CACHE_FORMAT;
+                // Read only for a record that may be out of date.
+                let ours = shipped.get(&key.name).cloned().flatten();
+                let ours = ours.filter(|h| source == Source::Shipped && *h != record.hash);
+                if !old && ours.is_none() {
                     continue;
                 }
                 let Ok(bytes) = fs::read(self.source_path(&key)) else {
                     continue;
                 };
-                if sha256_hex(&bytes) != record.hash {
+                let hash = sha256_hex(&bytes);
+                let updated = ours.as_ref() == Some(&hash);
+                if !updated && !(old && hash == record.hash) {
                     continue;
                 }
-                let written = compile_record(&record.hash, &bytes).and_then(|fresh| {
+                let written = compile_record(&hash, &bytes).and_then(|fresh| {
                     serde_json::to_string(&fresh)
                         .map_err(|e| {
                             Failure::unexpected(format!("cache record not serialisable: {e}"))
@@ -2080,6 +2466,29 @@ impl Store {
         // Refresh: not a reason to undo a rename that succeeded.
         let _ = fs::rename(self.cache_path(from), self.cache_path(&target));
         Ok(target)
+    }
+
+    /// Adds an effect written by an assistant, and compiles it: its entry and
+    /// its version. It lights nothing. An effect whose file is gone may still be
+    /// applied, or shown by a rule, and would start under its name with this
+    /// source: that name is refused.
+    pub(crate) fn add_effect(&self, name: &str, source: &str) -> CmdResult<(EffectEntry, String)> {
+        let key = EffectKey::user(name);
+        if self.existing(Source::User, name)?.is_none()
+            && self.read_settings()?.lights_up(&key.to_string())
+        {
+            return Err(Failure::new("effectNameInUse").with("name", name));
+        }
+        let hash = self.save_effect_source(&key, source, true)?;
+        Ok((self.compile_effect(&key, &hash)?, hash))
+    }
+
+    /// The person's effect of this name in any case, as an assistant replacing
+    /// one names it.
+    pub(crate) fn user_effect(&self, name: &str) -> CmdResult<Option<EffectKey>> {
+        Ok(self
+            .existing(Source::User, name)?
+            .map(|name| EffectKey::user(&name)))
     }
 
     /// Tells whether this effect can be deleted, **without deleting anything**.
@@ -2299,12 +2708,16 @@ impl Store {
     /// | not recorded, no file of that name | copy it, record its hash |
     /// | not recorded, a file of that name exists | leave the file, record it as not ours |
     /// | recorded, file unchanged, shipped version changed | overwrite it, record the new hash |
+    /// | recorded, file already this version's | record the new hash |
     /// | recorded, file modified | leave it |
     /// | recorded, file missing (deleted or renamed) | leave it: never copied again |
     /// | recorded, no longer shipped | forget the record |
     ///
     /// "Unchanged" means the file still has the hash recorded when it was copied:
-    /// an update never overwrites a line someone wrote. A file left without a
+    /// an update never overwrites a line someone wrote. The hashes are recorded
+    /// after the last file, so an update cut short leaves files of this version
+    /// under the former hash: they are recognized by their bytes, or they would
+    /// pass for changed and never be updated again. A file left without a
     /// record is not Candeo's: [`Self::migrate_sources`] moves it to the user's
     /// folder.
     pub fn seed_shipped(&self, shipped: &[Shipped]) -> CmdResult<Seeding> {
@@ -2327,13 +2740,17 @@ impl Store {
                     Some(hash)
                 }
                 (Some(Some(recorded)), Some(existing))
-                    if recorded != hash
-                        && existing == effect.name
-                        && fs::read(&path).is_ok_and(|bytes| sha256_hex(&bytes) == recorded) =>
+                    if recorded != hash && existing == effect.name =>
                 {
-                    write_atomically(&path, effect.source)?;
-                    seeding.updated += 1;
-                    Some(hash)
+                    match fs::read(&path).map(|bytes| sha256_hex(&bytes)) {
+                        Ok(current) if current == hash => Some(hash),
+                        Ok(current) if current == recorded => {
+                            write_atomically(&path, effect.source)?;
+                            seeding.updated += 1;
+                            Some(hash)
+                        }
+                        _ => Some(recorded),
+                    }
                 }
                 (Some(record), _) => record,
             };
@@ -2681,20 +3098,7 @@ fn library_entry(
         hash: Some(hash),
         modified,
         swatch,
-        manifest: Manifest {
-            name: key.name,
-            description: declared.description,
-            params: declared.params,
-            api_version: declared.api_version,
-            reads_keys: declared.reads_keys,
-            reads_clock: declared.reads_clock,
-            reads_signals: declared.reads_signals,
-            reads_audio: declared.reads_audio,
-            reads_system: declared.reads_system,
-            game: declared.game,
-            kinds: declared.kinds,
-            requires: declared.requires,
-        },
+        manifest: declared.into_manifest(key.name),
     }
 }
 
@@ -2835,6 +3239,29 @@ impl Declared {
             requires: Vec::new(),
         }
     }
+
+    fn into_manifest(self, name: String) -> Manifest {
+        Manifest {
+            name,
+            description: self.description,
+            params: self.params,
+            api_version: self.api_version,
+            reads_keys: self.reads_keys,
+            reads_clock: self.reads_clock,
+            reads_signals: self.reads_signals,
+            reads_audio: self.reads_audio,
+            reads_system: self.reads_system,
+            game: self.game,
+            kinds: self.kinds,
+            requires: self.requires,
+        }
+    }
+}
+
+/// The manifest of a module that is in no file yet, so with no name, or why the
+/// library would refuse it.
+pub(crate) fn manifest_of(raw: &str) -> Result<Manifest, String> {
+    declared_fields(raw).map(|declared| declared.into_manifest(String::new()))
 }
 
 /// The fields of a declared manifest the library keeps, and the API version check.
@@ -3013,16 +3440,21 @@ pub fn list_effects(app: AppHandle) -> CmdResult<Vec<EffectEntry>> {
     store(&app)?.list_effects()
 }
 
-/// Writes one of the user's effects, and returns its hash. See
-/// [`Store::save_effect_source`].
+/// Writes one of the user's effects, and returns its hash: a new one, or one
+/// that exists over the version `expected`, the last the editor saw. See
+/// [`Store::save_effect_source`] and [`Store::replace_effect_source`].
 #[tauri::command]
 pub fn save_effect_source(
     app: AppHandle,
     key: String,
     source: String,
-    create: bool,
+    expected: Option<String>,
 ) -> CmdResult<String> {
-    store(&app)?.save_effect_source(&EffectKey::parse(&key)?, &source, create)
+    let (store, key) = (store(&app)?, EffectKey::parse(&key)?);
+    match expected {
+        None => store.save_effect_source(&key, &source, true),
+        Some(expected) => store.replace_effect_source(&key, &source, &expected),
+    }
 }
 
 /// Compiles this version of an effect and records the result. See
@@ -3053,17 +3485,19 @@ pub fn rename_effect(
     let target = store
         .rename_effect(&EffectKey::parse(&from)?, &to)?
         .to_string();
-    state.engine.rename_everywhere(&from, &target);
+    crate::automations::rename_effect(&app, &state.engine, &from, &target);
 
     let mut settings = store.read_settings()?;
     if settings.rename_effect(&from, &target) {
         store.write_settings(&settings)?;
     }
+    crate::scenes::forget_deletion(&app);
     Ok(target)
 }
 
-/// Deletes an effect, **and everything `settings.json` kept about it**: its
-/// parameters, and where it is applied on devices.
+/// Deletes an effect, **and what `settings.json` kept about it**: its
+/// parameters, and where it is applied on devices. A scene keeps naming it
+/// (`docs/design/scenes.md` §5).
 ///
 /// Both go together: leaving the parameters behind would grow `settings.json`
 /// with entries pointing at a name nothing holds any more, and an effect written
@@ -3091,12 +3525,19 @@ pub fn delete_effect(app: AppHandle, state: State<'_, AppState>, id: String) -> 
     let key = EffectKey::parse(&id)?;
     let store = store(&app)?;
     store.check_deletable(&key)?;
-    state.engine.stop_everywhere(&id);
+    let stopped = state.engine.stop_everywhere(&id);
     store.delete_effect(&key)?;
+    // A rule's layer may have been made from the file between the two lines
+    // above; from here on, none can be.
+    state.engine.stop_everywhere(&id);
 
     let mut settings = store.read_settings()?;
     if settings.forget_effect(&id) {
         store.write_settings(&settings)?;
+    }
+    for device in stopped {
+        let change = Change::Deleted { effect: id.clone() };
+        crate::activity::record(&app, device, None, change, Cause::Window);
     }
     Ok(())
 }
@@ -3395,8 +3836,12 @@ pub fn set_theme(app: AppHandle, theme: Theme) -> CmdResult<()> {
 #[tauri::command]
 pub fn reset_settings(app: AppHandle, state: State<'_, AppState>) -> CmdResult<()> {
     let store = store(&app)?;
+    for device in state.open_devices() {
+        crate::activity::record(&app, device, None, Change::Released, Cause::Window);
+    }
     crate::release_devices(&state);
     store.reset_settings()?;
+    crate::scenes::forget_deletion(&app);
     state.engine.set_dimmings(Default::default());
     crate::journal::reset_level_to_default();
     // The API goes off with the rest, and stops listening now rather than at
@@ -3437,26 +3882,7 @@ pub fn remember_effect_params(
 ) -> CmdResult<()> {
     EffectKey::settings_of(&effect)?;
     let part = crate::part_of(&app, device, region.as_deref(), false)?;
-    let store = store(&app)?;
-    let mut settings = store.read_settings()?;
-    let (vid, pid) = (device.vid, device.pid);
-
-    // Nothing new: the file is not rewritten. A slider moved then brought back
-    // comes through here, and so does switching back and forth between two
-    // effects — one disk write per pass would tell nobody anything.
-    let stored = match part.region() {
-        None => settings.effect_params(vid, pid, &effect),
-        Some(region) => settings.region_effect_params(vid, pid, region, &effect),
-    };
-    if stored == Some(&params) || (stored.is_none() && params.is_empty()) {
-        return Ok(());
-    }
-
-    match part.region() {
-        None => settings.set_effect_params(vid, pid, &effect, params),
-        Some(region) => settings.set_region_effect_params(vid, pid, region, &effect, params),
-    }
-    store.write_settings(&settings)
+    store(&app)?.remember_params((device.vid, device.pid), part.region(), &effect, params)
 }
 
 /// Keeps which parameters of an effect read a signal on a device (§2.3.1), as
@@ -3474,21 +3900,7 @@ pub fn remember_effect_bindings(
     EffectKey::settings_of(&effect)?;
     let bindings = crate::runtime::checked_bindings(bindings)?;
     let part = crate::part_of(&app, device, region.as_deref(), false)?;
-    let store = store(&app)?;
-    let mut settings = store.read_settings()?;
-    let (vid, pid) = (device.vid, device.pid);
-    let stored = match part.region() {
-        None => settings.effect_bindings(vid, pid, &effect),
-        Some(region) => settings.region_effect_bindings(vid, pid, region, &effect),
-    };
-    if stored == bindings {
-        return Ok(());
-    }
-    match part.region() {
-        None => settings.set_effect_bindings(vid, pid, &effect, bindings),
-        Some(region) => settings.set_region_effect_bindings(vid, pid, region, &effect, bindings),
-    }
-    store.write_settings(&settings)
+    store(&app)?.remember_bindings((device.vid, device.pid), part.region(), &effect, bindings)
 }
 
 // ---------------------------------------------------------------- tests
@@ -3498,6 +3910,7 @@ mod tests {
     use std::collections::BTreeSet;
 
     use super::*;
+    use crate::language::Language;
 
     /// The editor names a file of yours, never a path: anything else is refused
     /// before touching the disk.
@@ -3540,6 +3953,87 @@ mod tests {
     }
 
     /// A user effect's cache file.
+    /// The editor writes over the version it saw, and over no other.
+    #[test]
+    fn a_source_is_replaced_only_over_the_version_that_was_read() {
+        let (tmp, store) = temp_store();
+        let key = user("Mine");
+        let file = effects_dir(&tmp).join("Mine.ts");
+        store.save_effect_source(&key, "// one", true).unwrap();
+        store
+            .replace_effect_source(&key, "// two", "// one")
+            .unwrap();
+        assert_eq!(fs::read_to_string(&file).unwrap(), "// two");
+
+        // Changed since, by an assistant or outside Candeo.
+        fs::write(&file, "// theirs").unwrap();
+        let refused = store.replace_effect_source(&key, "// three", "// two");
+        assert_eq!(refused.unwrap_err().code, "effectFileChanged");
+        assert_eq!(fs::read_to_string(&file).unwrap(), "// theirs");
+        assert_eq!(
+            store.expect_source(&key, "// two").unwrap_err().code,
+            "effectFileChanged"
+        );
+        assert!(store.expect_source(&key, "// theirs").is_ok());
+
+        fs::remove_file(&file).unwrap();
+        let gone = store.replace_effect_source(&key, "// three", "// theirs");
+        assert_eq!(gone.unwrap_err().code, "effectNotFound");
+        assert!(!file.exists());
+    }
+
+    /// A slider's last write, arriving once the effect is deleted, brings
+    /// nothing back.
+    #[test]
+    fn no_setting_is_kept_for_an_effect_whose_file_is_gone() {
+        let (tmp, store) = temp_store();
+        let key = user("Mine");
+        store.save_effect_source(&key, "// one", true).unwrap();
+        let mut empty = Settings::default();
+        empty.set_split(1, 2, Some(&["lid"]));
+        store.write_settings(&empty).unwrap();
+        let values = || {
+            let values = serde_json::json!({ "speed": 3 });
+            values.as_object().cloned().unwrap()
+        };
+        let bindings = || {
+            let bound = [("speed".to_owned(), "sound:bass".to_owned())];
+            crate::runtime::Bindings::from(bound)
+        };
+        let keep = |region: Option<&str>| {
+            let id = key.to_string();
+            store
+                .remember_params((1, 2), region, &id, values())
+                .unwrap();
+            store
+                .remember_bindings((1, 2), region, &id, bindings())
+                .unwrap();
+            let settings = store.read_settings().unwrap();
+            let (values, bound) = settings.kept(1, 2, region, &id);
+            (values.cloned(), bound)
+        };
+        for region in [None, Some("lid")] {
+            assert_eq!(keep(region), (Some(values()), bindings()));
+        }
+        // Nothing new writes nothing: a write would fail here.
+        let blocked = tmp.path().join("config").join("settings.json.tmp");
+        fs::create_dir(&blocked).unwrap();
+        for region in [None, Some("lid")] {
+            assert_eq!(keep(region), (Some(values()), bindings()));
+        }
+        fs::remove_dir(&blocked).unwrap();
+        fs::remove_file(effects_dir(&tmp).join("Mine.ts")).unwrap();
+        store.write_settings(&empty).unwrap();
+        for region in [None, Some("lid")] {
+            assert_eq!(keep(region), (None, Default::default()));
+        }
+        // An effect that is not one of the person's files keeps its settings.
+        let wave = "hardware:wave";
+        store.remember_params((1, 2), None, wave, values()).unwrap();
+        let settings = store.read_settings().unwrap();
+        assert_eq!(settings.effect_params(1, 2, wave), Some(&values()));
+    }
+
     fn cache_file(tmp: &tempfile::TempDir, name: &str) -> PathBuf {
         tmp.path()
             .join("cache")
@@ -3653,6 +4147,45 @@ mod tests {
         );
     }
 
+    /// One effect is what the listing says of it. A file another program holds is
+    /// not an effect that is gone: a rule waiting for it asks again.
+    #[test]
+    fn one_effect_is_read_without_the_others() {
+        let (tmp, store) = temp_store();
+        create_and_compile(&store, "Ordered", ORDERED);
+        let entry = store.effect(&user("Ordered")).unwrap();
+        assert_eq!(entry.id, "user:Ordered");
+        assert_eq!(entry.state, EffectState::Ready);
+        assert_eq!(
+            store.effect(&user("Gone")).unwrap_err().code,
+            "effectNotFound"
+        );
+        // Not compiled, what lights it is for is not known yet.
+        store
+            .save_effect_source(&user("New"), ORDERED, true)
+            .unwrap();
+        assert_eq!(
+            store.effect(&user("New")).unwrap_err().code,
+            "effectNotCompiled"
+        );
+
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            let mut alone = fs::OpenOptions::new();
+            let _held = alone
+                .read(true)
+                .share_mode(0)
+                .open(effects_dir(&tmp).join("Ordered.ts"))
+                .unwrap();
+            assert_eq!(
+                store.effect(&user("Ordered")).unwrap_err().code,
+                "unexpected"
+            );
+        }
+        drop(tmp);
+    }
+
     /// A cache written by an older version is compiled again from its file,
     /// once: what it declares in the shape this version reads, and the
     /// JavaScript of the compiler this version has.
@@ -3693,6 +4226,37 @@ mod tests {
         );
         assert_eq!(store.effect_js(&user("Ordered")).unwrap(), js_of(ORDERED));
         assert_eq!(store.recompile_cache(), 0, "compiled again once");
+    }
+
+    /// A shipped effect this version updated is ready before the window opens;
+    /// one somebody changed in the folder waits for it, and one never compiled
+    /// is used by nothing.
+    #[test]
+    fn an_updated_shipped_effect_is_compiled_at_startup() {
+        let (tmp, store) = temp_store();
+        store.seed_shipped(&shipped_v1()).unwrap();
+        assert_eq!(store.recompile_cache(), 0, "never compiled");
+        let livre = shipped("Livré");
+        let hash = |s: &Shipped| sha256_hex(s.source.as_bytes());
+        store
+            .compile_effect(&livre, &hash(&shipped_v1()[0]))
+            .unwrap();
+
+        store.seed_shipped(&shipped_v2()).unwrap();
+        assert_eq!(store.recompile_cache(), 1);
+        assert_eq!(
+            store.effect_js(&livre).unwrap(),
+            js_of(shipped_v2()[0].source)
+        );
+        assert_eq!(store.recompile_cache(), 0, "compiled again once");
+
+        fs::write(shipped_dir(&tmp).join("Livré.ts"), solid_effect("ff0000")).unwrap();
+        assert_eq!(store.recompile_cache(), 0);
+        let changed = store.list_effects().unwrap().remove(0);
+        assert_eq!(changed.state, EffectState::Stale);
+        let hash = changed.hash.expect("a file");
+        store.compile_effect(&livre, &hash).unwrap();
+        assert_eq!(store.recompile_cache(), 0, "compiled already");
     }
 
     /// An old record of a file changed since describes no file any more: it
@@ -4566,6 +5130,26 @@ mod tests {
         assert_eq!(user_effects(&store).len(), 0);
     }
 
+    /// An update stopped after the files, before `settings.json`: the next start
+    /// finds this version's file under the former hash.
+    #[test]
+    fn an_update_cut_short_is_taken_up_at_the_next_start() {
+        let (_tmp, store) = temp_store();
+        store.migrate(&shipped_v1()).unwrap();
+        let before = store.read_settings().unwrap();
+        store.migrate(&shipped_v2()).unwrap();
+        store.write_settings(&before).unwrap();
+        assert!(builtin(&store, "Livré").modified, "the state left behind");
+
+        let (_, seeding) = store.migrate(&shipped_v2()).unwrap();
+
+        assert_eq!(seeding, Seeding::default(), "nothing left to write");
+        assert!(!builtin(&store, "Livré").modified);
+        // And the versions after it update it.
+        let (_, seeding) = store.migrate(&shipped_v1()).unwrap();
+        assert_eq!(seeding.updated, 1);
+    }
+
     /// A shipped effect someone deleted in the folder does not come back by
     /// itself; renamed there, it is not Candeo's any more, and moves to the
     /// user's folder.
@@ -4596,24 +5180,27 @@ mod tests {
 
     /// A file of the user's among the shipped effects, under a shipped effect's
     /// name, moves to the user's folder, and the shipped effect is copied then.
+    /// Without a record it is theirs, even when its text is the shipped one.
     #[test]
     fn a_users_file_with_a_shipped_name_moves_to_the_users_folder() {
-        let (tmp, store) = temp_store();
-        fs::create_dir_all(shipped_dir(&tmp)).unwrap();
-        fs::write(shipped_dir(&tmp).join("Livré.ts"), "mine").unwrap();
+        for text in ["mine", shipped_v1()[0].source] {
+            let (tmp, store) = temp_store();
+            fs::create_dir_all(shipped_dir(&tmp)).unwrap();
+            fs::write(shipped_dir(&tmp).join("Livré.ts"), text).unwrap();
 
-        let (_, seeding) = store.migrate(&shipped_v1()).unwrap();
-        assert_eq!(seeding.copied, 1);
-        assert_eq!(
-            fs::read_to_string(effects_dir(&tmp).join("Livré.ts")).unwrap(),
-            "mine"
-        );
-        assert_eq!(
-            fs::read_to_string(shipped_dir(&tmp).join("Livré.ts")).unwrap(),
-            shipped_v1()[0].source
-        );
-        builtin(&store, "Livré");
-        assert_eq!(user_effect(&store, "Livré").kind, EffectKind::User);
+            let (_, seeding) = store.migrate(&shipped_v1()).unwrap();
+            assert_eq!(seeding.copied, 1);
+            assert_eq!(
+                fs::read_to_string(effects_dir(&tmp).join("Livré.ts")).unwrap(),
+                text
+            );
+            assert_eq!(
+                fs::read_to_string(shipped_dir(&tmp).join("Livré.ts")).unwrap(),
+                shipped_v1()[0].source
+            );
+            builtin(&store, "Livré");
+            assert_eq!(user_effect(&store, "Livré").kind, EffectKind::User);
+        }
     }
 
     fn builtin(store: &Store, name: &str) -> EffectEntry {
@@ -4988,7 +5575,7 @@ mod tests {
             version: SETTINGS_VERSION,
             preferences: Preferences {
                 log_level: Some(LogLevel::Debug),
-                language: LanguageSetting::Fr,
+                language: LanguageSetting::Chosen(Language::Fr),
                 resume_effects: false,
                 log_files_kept: 30,
                 theme: Theme::Light,
@@ -5048,6 +5635,40 @@ mod tests {
                 bindings: [("hue".to_string(), "sound:tone".to_string())].into(),
                 unknown: serde_json::Map::new(),
             }],
+            layers: serde_json::from_value(serde_json::json!([{
+                "vid": 5426, "pid": 658,
+                "stack": [{
+                    "id": "l1",
+                    "effect": "shipped:Equalizer",
+                    "values": { "bands": 16 },
+                    "mask": { "group": "numberRow" },
+                    "follows": { "source": "sound:volume", "floor": 0 }
+                }, {
+                    "id": "l2",
+                    "effect": "shipped:Breathing",
+                    "mask": { "saved": "k1" },
+                    "blend": "cover",
+                    "opacity": 80
+                }]
+            }]))
+            .unwrap(),
+            saved_layers: serde_json::from_value(serde_json::json!([{
+                "name": "CI on Escape",
+                "effect": "shipped:Breathing",
+                "values": { "speed": 1 },
+                "mask": { "group": "escape" },
+                "blend": "cover"
+            }]))
+            .unwrap(),
+            saved_masks: serde_json::from_value(serde_json::json!([
+                { "id": "k1", "name": "Game keys", "keys": ["11", "1e", "1f", "20"] },
+                { "id": "k2", "name": "Lid logo", "vid": 6268, "pid": 1360, "lights": [3, 7] }
+            ]))
+            .unwrap(),
+            scenes: vec![serde_json::json!({
+                "name": "Calm", "vid": 5426, "pid": 658, "effect": "shipped:Rain",
+                "values": { "speed": 2 }
+            })],
             shipped_effects: BTreeMap::from([
                 ("Breathing".to_owned(), Some("abc".to_owned())),
                 ("Sweep".to_owned(), None),
@@ -5069,6 +5690,7 @@ mod tests {
             },
             mcp: crate::mcp::McpConfig {
                 enabled: true,
+                lighting_without_asking: true,
                 unknown: serde_json::Map::new(),
             },
             sound: crate::audio::analysis::Tuning {
@@ -5353,14 +5975,86 @@ mod tests {
         assert!(!fs::read_to_string(&file).unwrap().contains("language"));
 
         let mut settings = store.read_settings().unwrap();
-        settings.preferences.language = LanguageSetting::En;
+        settings.preferences.language = LanguageSetting::Chosen(Language::En);
         store.write_settings(&settings).unwrap();
         assert!(fs::read_to_string(&file)
             .unwrap()
             .contains(r#""language": "en""#));
         assert_eq!(
             store.read_settings().unwrap().preferences.language,
-            LanguageSetting::En
+            LanguageSetting::Chosen(Language::En)
+        );
+    }
+
+    /// Each language by the code `settings.json` holds, both ways.
+    #[test]
+    fn each_language_is_read_and_written_by_its_code() {
+        let (tmp, store) = temp_store();
+        let config = tmp.path().join("config");
+        fs::create_dir_all(&config).unwrap();
+        let file = config.join("settings.json");
+        for (code, language) in [
+            ("en", Language::En),
+            ("fr", Language::Fr),
+            ("es", Language::Es),
+            ("de", Language::De),
+            ("pt", Language::Pt),
+            ("zh", Language::Zh),
+            ("ja", Language::Ja),
+        ] {
+            fs::write(
+                &file,
+                format!(r#"{{"preferences":{{"language":"{code}"}}}}"#),
+            )
+            .unwrap();
+            let settings = store.read_settings().unwrap();
+            assert_eq!(
+                settings.preferences.language,
+                LanguageSetting::Chosen(language),
+                "{code}"
+            );
+            // Without the language: only the write can put it back.
+            fs::write(&file, "{}").unwrap();
+            store.write_settings(&settings).unwrap();
+            let written: serde_json::Value =
+                serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+            assert_eq!(written["preferences"]["language"], code);
+        }
+    }
+
+    /// A language a newer version wrote is the system's here, not a file that
+    /// cannot be read, and the next write leaves it out. A value of another kind
+    /// is no language of any version: the file is still refused.
+    #[test]
+    fn a_language_unknown_to_this_version_reads_as_the_system_s() {
+        let (tmp, store) = temp_store();
+        let config = tmp.path().join("config");
+        fs::create_dir_all(&config).unwrap();
+        let file = config.join("settings.json");
+        let newer = r#"{"preferences":{"language":"xx","logFilesKept":3,"later":true}}"#;
+        fs::write(&file, newer).unwrap();
+
+        let settings = store.read_settings().unwrap();
+        assert_eq!(settings.preferences.language, LanguageSetting::System);
+        assert_eq!(settings.preferences.log_files_kept, 3);
+        assert_eq!(
+            fs::read_to_string(&file).unwrap(),
+            newer,
+            "reading rewrote it"
+        );
+
+        store.write_settings(&settings).unwrap();
+        let written: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!(
+            written["preferences"],
+            serde_json::json!({ "logFilesKept": 3, "later": true })
+        );
+
+        fs::write(&file, r#"{"preferences":{"language":5}}"#).unwrap();
+        assert_eq!(
+            store.read_settings().unwrap_err().code,
+            "settingsUnreadable"
         );
     }
 
@@ -5800,6 +6494,62 @@ mod tests {
         assert!(!settings.rename_effect("Absent", "Ailleurs"));
     }
 
+    #[test]
+    fn renaming_an_effect_reaches_the_scenes_that_can_be_read() {
+        let scene = |name: &str, effect: &str, over: &str| {
+            serde_json::json!({
+                "name": name, "vid": 1, "pid": 2, "effect": effect,
+                "layers": [{ "effect": over }, { "effect": "user:Rain" }]
+            })
+        };
+        let mut broken = scene("Broken", "user:Wave", "user:Wave");
+        broken["values"] = serde_json::json!(3);
+        let mut settings = Settings {
+            scenes: vec![
+                scene("Calm", "user:Wave", "user:Swirl"),
+                broken.clone(),
+                // Hidden by the first one.
+                scene("calm", "user:Glow", "user:Wave"),
+            ],
+            ..Settings::default()
+        };
+        assert_eq!(
+            settings.effect_references(),
+            ["user:Glow", "user:Rain", "user:Swirl", "user:Wave"]
+        );
+        settings.rename_effect("user:Wave", "user:Tide");
+        assert_eq!(
+            settings.scenes,
+            vec![
+                scene("Calm", "user:Tide", "user:Swirl"),
+                broken,
+                scene("calm", "user:Glow", "user:Tide"),
+            ]
+        );
+    }
+
+    /// What a rule shows or draws follows too, and nothing else of it changes,
+    /// a rule that cannot be read included (#481).
+    #[test]
+    fn renaming_an_effect_reaches_the_rules() {
+        let rules = |effect: &str| {
+            vec![
+                serde_json::json!({ "id": "a", "name": "user:Onde",
+                    "show": { "effect": effect, "params": { "speed": 3 } } }),
+                serde_json::json!({ "id": "b", "show": null,
+                    "layer": { "effect": effect, "opacity": 40 } }),
+                serde_json::json!({ "id": "c", "show": { "effect": "user:Autre" } }),
+                serde_json::json!("broken"),
+            ]
+        };
+        let mut settings = Settings {
+            rules: rules("user:Onde"),
+            ..Settings::default()
+        };
+        assert!(settings.rename_effect("user:Onde", "user:Vague"));
+        assert_eq!(settings.rules, rules("user:Vague"));
+    }
+
     /// Effect parameters go out in camelCase like the rest of the DTOs.
     #[test]
     fn effect_params_serialize_in_camel_case() {
@@ -6097,6 +6847,68 @@ mod tests {
             .contains("matrix"));
     }
 
+    /// A file the library leaves out, for its extension in capitals, is not
+    /// written over where the system takes both names for one.
+    #[test]
+    fn a_file_the_library_does_not_list_is_not_replaced() {
+        let (_guard, store) = temp_store();
+        fs::create_dir_all(&store.user_dir).unwrap();
+        let theirs = store.user_dir.join("Tide.TS");
+        fs::write(&theirs, "theirs").unwrap();
+        let added = store.add_effect("Tide", &solid_effect("00ff00"));
+        if store.user_dir.join("tide.ts").exists() {
+            assert_eq!(added.unwrap_err().code, "effectExists");
+        }
+        assert_eq!(fs::read_to_string(&theirs).unwrap(), "theirs");
+    }
+
+    /// What an assistant adds never lights up on its own: the name of an effect
+    /// gone from the folder is refused as long as something would show it.
+    #[test]
+    fn an_effect_added_takes_no_name_something_still_shows() {
+        let (_guard, store) = temp_store();
+        let source = solid_effect("00ff00");
+        let device = serde_json::json!({ "vid": 5426, "pid": 658 });
+        let with = |part: serde_json::Value| -> serde_json::Value {
+            let mut whole = device.clone();
+            whole
+                .as_object_mut()
+                .unwrap()
+                .extend(part.as_object().unwrap().clone());
+            whole
+        };
+        let layer = serde_json::json!({ "id": "l1", "effect": "user:Tide" });
+        let rule = |part: &str| {
+            serde_json::json!({ "rules": [{
+                "id": "r", "devices": [device.clone()], "when": { "kind": "cron", "expr": "0 * * * *" },
+                part: { "effect": "user:Tide" },
+            }] })
+        };
+        for shown in [
+            serde_json::json!({ "activeEffects": [with(serde_json::json!({ "effect": "user:Tide" }))] }),
+            serde_json::json!({ "splitDevices": [with(
+                serde_json::json!({ "regions": [{ "region": "lid", "effect": "user:Tide" }] })
+            )] }),
+            serde_json::json!({ "layers": [with(serde_json::json!({ "stack": [layer] }))] }),
+            rule("show"),
+            rule("layer"),
+        ] {
+            let mut settings = shown.clone();
+            settings["version"] = SETTINGS_VERSION.into();
+            let settings: Settings = serde_json::from_value(settings).unwrap();
+            store.write_settings(&settings).unwrap();
+            for name in ["Tide", "tide"] {
+                let refused = store.add_effect(name, &source).unwrap_err();
+                assert_eq!(refused.code, "effectNameInUse", "{shown}");
+            }
+            assert!(store.list_effects().unwrap().is_empty(), "nothing written");
+        }
+        store.write_settings(&Settings::default()).unwrap();
+        let (entry, hash) = store.add_effect("Tide", &source).unwrap();
+        assert_eq!(entry.id, "user:Tide");
+        assert_eq!(entry.hash, Some(hash));
+    }
+
     /// Offered on a device when its lights are ones the effect makes sense on
     /// and the device has what it needs: a grid for an effect reading rows,
     /// keys for one reading presses.
@@ -6126,6 +6938,12 @@ mod tests {
         assert!(rain.applies_to(keys) && !rain.applies_to(zones));
         assert!(written_for_keys.applies_to(keys) && !written_for_keys.applies_to(zones));
         assert!(ripples.applies_to(keys) && !ripples.applies_to(zones));
+        // The shipped Gauge, as it declares itself: on both.
+        let (_guard, store) = temp_store();
+        store.seed_shipped(&crate::shipped::ALL).unwrap();
+        let hash = sha256_hex(crate::shipped::source("Gauge").as_bytes());
+        let gauge = store.compile_effect(&shipped("Gauge"), &hash).unwrap();
+        assert!(gauge.manifest.applies_to(keys) && gauge.manifest.applies_to(zones));
     }
 
     /// A manifest declaring three parameters, one of them without `default`.
@@ -6312,7 +7130,7 @@ mod tests {
         let settings: Settings = serde_json::from_value(file).expect("settings");
         assert_eq!(
             settings.preferences.language,
-            LanguageSetting::Fr,
+            LanguageSetting::Chosen(Language::Fr),
             "what it knows is read"
         );
         assert_eq!(settings.devices[0].state, DeviceState::Adopted);
@@ -6353,7 +7171,7 @@ mod tests {
         // exactly what it watches for.
         let preferences = Preferences {
             log_level: Some(LogLevel::Debug),
-            language: LanguageSetting::En,
+            language: LanguageSetting::Chosen(Language::En),
             resume_effects: false,
             log_files_kept: 0,
             theme: Theme::Dark,
@@ -6363,25 +7181,42 @@ mod tests {
         };
         mirror("Preferences", &preferences);
         // A rule with every part present.
-        let rule: crate::automations::resolver::Rule = serde_json::from_value(serde_json::json!({
-            "id": "night", "name": "Night", "enabled": true,
-            "devices": [{ "vid": 5426, "pid": 658 }],
-            "when": { "kind": "cron", "expr": "0 22 * * *" },
-            "show": {
-                "effect": "hardware:off", "params": {},
-                "bindings": { "colour": "signal:status" }
-            },
-            "for": { "seconds": 32400 },
-            "game": "cs2"
-        }))
-        .expect("a rule");
-        mirror("Rule", &rule);
-        mirror("RuleShow", &rule.show);
+        let mut rule: crate::automations::resolver::Rule =
+            serde_json::from_value(serde_json::json!({
+                "id": "night", "name": "Night", "enabled": true,
+                "devices": [{ "vid": 5426, "pid": 658 }],
+                "when": { "kind": "cron", "expr": "0 22 * * *" },
+                "show": {
+                    "effect": "hardware:off", "params": {},
+                    "bindings": { "colour": "signal:status" }
+                },
+                "for": { "seconds": 32400, "untilPressed": true },
+                "game": "cs2"
+            }))
+            .expect("a rule");
+        mirror("RuleShow", rule.show.as_ref().expect("a show"));
         mirror("RuleDuration", &rule.lasts);
+        let layer: crate::automations::resolver::RuleLayer =
+            serde_json::from_value(serde_json::json!({
+                "effect": "shipped:Counter-Strike 2", "params": {},
+                "bindings": { "colour": "signal:status" },
+                "mask": { "group": "functionRow", "keys": ["29"] },
+                "blend": "cover", "opacity": 40
+            }))
+            .expect("a layer");
+        mirror("RuleLayer", &layer);
+        mirror("RuleMask", &layer.mask);
+        // A rule has one or the other; its type names both.
+        rule.layer = Some(layer);
+        mirror("Rule", &rule);
         let serialized = serde_json::to_value(&rule).expect("serialization");
         mirror("CronTrigger", &serialized["when"]);
         let idle = crate::automations::resolver::Trigger::Idle { minutes: 10 };
         mirror("IdleTrigger", &idle);
+        let app = crate::automations::resolver::Trigger::App {
+            name: "Code.exe".into(),
+        };
+        mirror("AppTrigger", &app);
         let region = RegionRecord {
             region: "lid".into(),
             effect: Some("shipped:Rain".into()),
@@ -6416,6 +7251,18 @@ mod tests {
                 preferences,
                 split_devices: vec![split],
                 presets: vec![preset],
+                layers: serde_json::from_value(serde_json::json!([
+                    { "vid": 5426, "pid": 658, "stack": [{ "id": "l1", "effect": "shipped:Rain" }] }
+                ]))
+                .expect("a stack"),
+                saved_layers: serde_json::from_value(serde_json::json!([
+                    { "name": "Rain", "effect": "shipped:Rain" }
+                ]))
+                .expect("a saved layer"),
+                saved_masks: serde_json::from_value(serde_json::json!([
+                    { "id": "k1", "name": "Escape", "keys": ["01"] }
+                ]))
+                .expect("a saved mask"),
                 ..Settings::default()
             },
         );

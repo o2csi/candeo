@@ -12,6 +12,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 
 import type { Dimming, HeldSignal, SystemOffers } from '../api/candeo'
 import {
+  SOUND_LABELS,
   SOUND_SOURCES,
   SYSTEM_SOURCES,
   type SoundSource,
@@ -29,8 +30,9 @@ import {
   type DimmingMode,
 } from '../composables/dimming'
 import { offered, offeredSources, SYSTEM_LABELS } from '../composables/systemSources'
-import { signalText } from '../composables/signals'
+import { heldNames } from '../composables/signals'
 import { t } from '../i18n'
+import SignalNameField from './SignalNameField.vue'
 
 const props = defineProps<{
   /** Prefix for the ids inside: one card, one of these. */
@@ -40,7 +42,30 @@ const props = defineProps<{
   firmware: boolean
   /** The signals held now, suggested to the name field. */
   signals: readonly HeldSignal[]
+  /**
+   * What follows: a device's brightness, or a layer's opacity
+   * (`docs/design/layers-ui.md` §4.4). The switch is the same; only what its
+   * fields are named after changes. Absent: the brightness.
+   */
+  subject?: 'brightness' | 'opacity'
 }>()
+
+/** The fields' names, after what follows. */
+const labels = computed(() =>
+  props.subject === 'opacity'
+    ? {
+        group: t('layers.look.follows'),
+        sound: t('layers.look.sound'),
+        system: t('layers.look.system'),
+        signal: t('layers.look.signal'),
+      }
+    : {
+        group: t('effects.brightnessFollows'),
+        sound: t('effects.brightnessSound'),
+        system: t('effects.brightnessSystem'),
+        signal: t('effects.brightnessSignal'),
+      },
+)
 
 const emit = defineEmits<{
   /** `commit`: the end of a gesture, the moment to write it down. */
@@ -82,15 +107,6 @@ const firstOffered = (): SystemSource =>
 const system = computed<SystemSource>(() => dimmingSystem(props.dimming) ?? firstOffered())
 const refused = computed(() => name.value.trim() !== '' && followingSignal(null, name.value) === null)
 
-const SOUND_LABELS = {
-  volume: 'effects.params.sound.volume',
-  beat: 'effects.params.sound.beat',
-  bass: 'effects.params.sound.bass',
-  mids: 'effects.params.sound.mids',
-  highs: 'effects.params.sound.highs',
-  tone: 'effects.params.sound.tone',
-} as const satisfies Record<SoundSource, string>
-
 function toValue(): void {
   waiting.value = false
   if (props.dimming !== null) emit('change', null, true)
@@ -129,10 +145,6 @@ function onSound(e: Event): void {
   if (chosen) emit('change', followingSound(props.dimming, chosen), true)
 }
 
-function onName(e: Event): void {
-  name.value = (e.target as HTMLInputElement).value
-}
-
 function onNameEnd(): void {
   const next = followingSignal(props.dimming, name.value)
   if (next !== null && next.source !== props.dimming?.source) emit('change', next, true)
@@ -151,7 +163,7 @@ function onFloor(e: Event, commit: boolean): void {
       <span
         class="source"
         role="group"
-        :aria-label="t('effects.brightnessFollows')"
+        :aria-label="labels.group"
         :title="firmware ? t('effects.brightnessFirmware') : undefined"
       >
         <button type="button" class="seg" :aria-pressed="mode === 'value'" :disabled="firmware" @click="toValue">
@@ -172,7 +184,7 @@ function onFloor(e: Event, commit: boolean): void {
     <select
       v-if="mode === 'sound'"
       class="field"
-      :aria-label="t('effects.brightnessSound')"
+      :aria-label="labels.sound"
       :value="sound"
       :disabled="firmware"
       @change="onSound"
@@ -183,7 +195,7 @@ function onFloor(e: Event, commit: boolean): void {
     <select
       v-if="mode === 'system'"
       class="field"
-      :aria-label="t('effects.brightnessSystem')"
+      :aria-label="labels.system"
       :value="system"
       :disabled="firmware"
       @change="onSystem"
@@ -194,23 +206,15 @@ function onFloor(e: Event, commit: boolean): void {
     </select>
 
     <template v-if="mode === 'signal'">
-      <input
-        class="field mono"
-        type="text"
-        spellcheck="false"
-        autocomplete="off"
-        :list="`${id}-held`"
+      <SignalNameField
+        v-model="name"
+        :names="heldNames(signals)"
         :placeholder="t('effects.params.signalName')"
-        :aria-label="t('effects.brightnessSignal')"
-        :aria-invalid="refused"
-        :value="name"
+        :label="labels.signal"
+        :invalid="refused"
         :disabled="firmware"
-        @input="onName"
-        @change="onNameEnd"
+        @commit="onNameEnd"
       />
-      <datalist :id="`${id}-held`">
-        <option v-for="s in signals" :key="s.name" :value="s.name" :label="signalText(s.value)" />
-      </datalist>
       <p v-if="refused" class="bad" role="alert">
         {{ t('errors.signalNameInvalid', { name: name.trim() }) }}
       </p>
@@ -273,6 +277,8 @@ function onFloor(e: Event, commit: boolean): void {
 .seg {
   flex: 1;
   min-width: 0;
+  /* 24 px at least, as a target must be (WCAG 2.5.8, `layers-ui.md` §8). */
+  min-height: 24px;
   padding: 1px 4px;
   border: 1px solid var(--line-strong);
   color: var(--text-faint);
@@ -315,10 +321,6 @@ function onFloor(e: Event, commit: boolean): void {
   color: var(--text);
   font: inherit;
   font-size: 12px;
-}
-
-.field[aria-invalid='true'] {
-  border-color: var(--bad);
 }
 
 input[type='range'] {

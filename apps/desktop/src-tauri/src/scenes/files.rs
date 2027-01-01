@@ -1,0 +1,389 @@
+//! A scene as a file, given to someone or taken in (`docs/design/scenes.md`
+//! §7): data only, in a format of its own, read the same way both ways.
+//!
+//! A file comes from a stranger. Whatever this version does not know refuses it
+//! instead of being dropped: a mask read without a field it does not know can
+//! light everything.
+
+use std::fmt;
+use std::fs::{File, OpenOptions};
+use std::io::{self, ErrorKind, Write};
+use std::path::Path;
+
+use serde::de::{Deserializer, Error as _, MapAccess, SeqAccess, Visitor};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Map, Number, Value};
+use tauri::{AppHandle, Manager};
+
+use super::{effect_name, Effects, LayerRow, ListedScene, SceneRecord, Scenes};
+use crate::failure::Failure;
+use crate::layers::MAX_LAYERS;
+use crate::storage::{Settings, Store};
+use crate::CmdResult;
+
+/// The largest file written or read, in bytes.
+pub(super) const MAX_BYTES: usize = 1024 * 1024;
+const VERSION: u64 = 1;
+const EXTENSION: &str = ".candeo.json";
+/// What a file name can hold on ext4, in bytes; Windows counts fewer.
+const MAX_FILE_NAME: usize = 255;
+
+// ---------------------------------------------------------------- the format
+
+/// JSON whose objects write no key twice: `serde_json` alone keeps the last,
+/// and nobody could say which one was meant.
+struct Once(Value);
+
+impl<'de> Deserialize<'de> for Once {
+    fn deserialize<D: Deserializer<'de>>(from: D) -> Result<Self, D::Error> {
+        struct AnyValue;
+        impl<'de> Visitor<'de> for AnyValue {
+            type Value = Once;
+
+            fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+                f.write_str("JSON")
+            }
+
+            fn visit_unit<E>(self) -> Result<Once, E> {
+                Ok(Once(Value::Null))
+            }
+
+            fn visit_bool<E>(self, v: bool) -> Result<Once, E> {
+                Ok(Once(v.into()))
+            }
+
+            fn visit_u64<E>(self, v: u64) -> Result<Once, E> {
+                Ok(Once(v.into()))
+            }
+
+            fn visit_i64<E>(self, v: i64) -> Result<Once, E> {
+                Ok(Once(v.into()))
+            }
+
+            fn visit_f64<E>(self, v: f64) -> Result<Once, E> {
+                Ok(Once(Number::from_f64(v).map_or(Value::Null, Value::Number)))
+            }
+
+            fn visit_str<E>(self, v: &str) -> Result<Once, E> {
+                Ok(Once(v.into()))
+            }
+
+            fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Once, A::Error> {
+                let mut list = Vec::new();
+                while let Some(Once(item)) = seq.next_element()? {
+                    list.push(item);
+                }
+                Ok(Once(list.into()))
+            }
+
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Once, A::Error> {
+                let mut object = Map::new();
+                while let Some((key, Once(value))) = map.next_entry::<String, Once>()? {
+                    // Read back from `settings.json`, it would not be a key, and
+                    // nothing there could be read any more.
+                    if key.starts_with("$serde_json::private::") {
+                        return Err(A::Error::custom("a key this version keeps for itself"));
+                    }
+                    if object.insert(key, value).is_some() {
+                        return Err(A::Error::custom("a key written twice"));
+                    }
+                }
+                Ok(Once(object.into()))
+            }
+        }
+        from.deserialize_any(AnyValue)
+    }
+}
+
+/// What says that a file is a scene, and in which format.
+#[derive(Deserialize)]
+struct Header {
+    candeo: String,
+    version: Number,
+}
+
+/// `value` as an object holding none but `known` fields; one that is `null` is
+/// absent.
+fn object(value: &Value, known: &[&str]) -> Option<Map<String, Value>> {
+    let mut object = value.as_object()?.clone();
+    if !object.keys().all(|key| known.contains(&key.as_str())) {
+        return None;
+    }
+    object.retain(|_, field| !field.is_null());
+    Some(object)
+}
+
+/// Whether every value is one an effect can declare: a number, a text, a
+/// boolean or a colour. Nothing nests, so that a value cannot be too deep for
+/// `settings.json` to be read again.
+fn plain(values: Option<&Value>) -> bool {
+    let is_colour = |value: &Value| {
+        value.as_object().is_some_and(|colour| {
+            colour.len() == 3
+                && ["r", "g", "b"]
+                    .iter()
+                    .all(|c| colour.get(*c).is_some_and(Value::is_number))
+        })
+    };
+    let Some(values) = values else { return true };
+    values.as_object().is_some_and(|values| {
+        values
+            .values()
+            .all(|v| v.is_number() || v.is_string() || v.is_boolean() || is_colour(v))
+    })
+}
+
+fn checked_layer(value: &Value) -> Option<Value> {
+    let known = [
+        "effect", "values", "bindings", "mask", "blend", "opacity", "follows",
+    ];
+    let mut layer = object(value, &known)?;
+    let named = layer.get("effect")?.as_str().is_some_and(|e| !e.is_empty());
+    if !named || !plain(layer.get("values")) {
+        return None;
+    }
+    if let Some(mask) = layer.get_mut("mask") {
+        // Not `saved`: a saved mask is of one computer.
+        *mask = object(mask, &["group", "keys", "lights", "region"])?.into();
+    }
+    if let Some(follows) = layer.get_mut("follows") {
+        *follows = object(follows, &["source", "floor"])?.into();
+    }
+    Some(layer.into())
+}
+
+/// A scene the format can hold, or `None`: the one reading of what goes out and
+/// of what comes in.
+fn checked(value: &Value) -> Option<SceneRecord> {
+    let known = [
+        "name", "vid", "pid", "effect", "values", "bindings", "layers",
+    ];
+    let mut scene = object(value, &known)?;
+    if !plain(scene.get("values")) {
+        return None;
+    }
+    if let Some(layers) = scene.get_mut("layers") {
+        let list = layers.as_array()?;
+        // No scene Candeo saves has more: they are the ones that can run.
+        if list.len() > MAX_LAYERS {
+            return None;
+        }
+        *layers = list
+            .iter()
+            .map(checked_layer)
+            .collect::<Option<Vec<_>>>()?
+            .into();
+    }
+    SceneRecord::read(&scene.into())
+}
+
+/// The scene a file holds, or why it is refused.
+fn read(text: &str) -> CmdResult<SceneRecord> {
+    let not_a_scene = || Failure::new("sceneFileInvalid");
+    if text.len() > MAX_BYTES {
+        return Err(too_large());
+    }
+    // An array would be read as the header's fields, in their order.
+    if !text.trim_start().starts_with('{') {
+        return Err(not_a_scene());
+    }
+    let header: Header = serde_json::from_str(text).map_err(|_| not_a_scene())?;
+    if header.candeo != "scene" {
+        return Err(not_a_scene());
+    }
+    match header.version.as_u64() {
+        Some(VERSION) => {}
+        // Before the rest is looked at: it may be written in a way this
+        // version has no word for.
+        Some(newer) if newer > VERSION => {
+            // Nested deeper than this version reads, it is not known to be one.
+            serde_json::from_str::<Value>(text).map_err(|_| not_a_scene())?;
+            return Err(Failure::new("sceneFileNewer"));
+        }
+        _ => return Err(not_a_scene()),
+    }
+    let Once(file) = serde_json::from_str(text).map_err(|_| not_a_scene())?;
+    object(&file, &["candeo", "version", "scene"])
+        .and_then(|file| checked(file.get("scene")?))
+        .ok_or_else(not_a_scene)
+}
+
+fn too_large() -> Failure {
+    Failure::new("sceneFileTooLarge")
+}
+
+fn written(scene: &SceneRecord) -> CmdResult<String> {
+    let mut held = scene.written()?;
+    // `settings.json` writes them empty; a file says nothing of what is absent.
+    if let Some(held) = held.as_object_mut().filter(|_| scene.values.is_empty()) {
+        held.remove("values");
+    }
+    let file = json!({ "candeo": "scene", "version": VERSION, "scene": held });
+    let text = serde_json::to_string_pretty(&file)
+        .map_err(|e| Failure::unexpected(format!("scene not serialisable: {e}")))?;
+    if text.len() > MAX_BYTES {
+        return Err(too_large());
+    }
+    Ok(text)
+}
+
+// ---------------------------------------------------------------- the file
+
+/// The name of the `n`th file tried for a scene, valid on every system.
+fn file_name(scene: &str, n: u32) -> String {
+    let replaced: String = scene
+        .chars()
+        .map(|c| {
+            if c.is_control() || crate::storage::FORBIDDEN_CHARS.contains(&c) {
+                '_'
+            } else {
+                c
+            }
+        })
+        .collect();
+    let edges = [' ', '.'];
+    let mut stem = replaced.trim_matches(edges).to_owned();
+    if stem.is_empty() {
+        stem = "Candeo".into();
+    } else if crate::storage::is_reserved(&stem) {
+        stem.insert_str(0, "Candeo ");
+    }
+    let end = match n {
+        1 => EXTENSION.to_owned(),
+        n => format!(" ({n}){EXTENSION}"),
+    };
+    while stem.len() + end.len() > MAX_FILE_NAME {
+        stem.pop();
+    }
+    format!("{}{end}", stem.trim_end_matches(edges))
+}
+
+/// Writes `text` in a new file of `folder` and answers its name. The creation
+/// itself refuses a name that exists, so that no file is ever replaced. After a
+/// failure, what is at the name created here is removed.
+pub(super) fn write_new(
+    folder: &Path,
+    scene: &str,
+    text: &str,
+    write: impl Fn(&mut File, &[u8]) -> io::Result<()>,
+) -> CmdResult<String> {
+    let refused = |e: io::Error| {
+        // The kind alone: an error's text can hold a path.
+        tracing::warn!(kind = ?e.kind(), "a scene's file could not be written");
+        Failure::new("sceneFileNotWritten")
+    };
+    let mut n = 1;
+    let (name, mut file) = loop {
+        let name = file_name(scene, n);
+        let new = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(folder.join(&name));
+        match new {
+            Ok(file) => break (name, file),
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => n += 1,
+            Err(e) => return Err(refused(e)),
+        }
+    };
+    if let Err(e) = write(&mut file, text.as_bytes()) {
+        drop(file);
+        let _ = std::fs::remove_file(folder.join(&name));
+        return Err(refused(e));
+    }
+    Ok(name)
+}
+
+/// A scene's own name and its file's content.
+pub(super) fn exported(settings: &Settings, name: &str) -> CmdResult<(String, String)> {
+    let (at, scene) = settings.scene(name)?;
+    let known = checked(&settings.scenes[at])
+        .ok_or_else(|| Failure::new("sceneFileUnknown").with("name", &scene.name))?;
+    Ok((scene.name, written(&known)?))
+}
+
+// ---------------------------------------------------------------- commands
+
+/// What a file brings, and what its effects are here.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SceneReview {
+    pub name: String,
+    /// The name it would take now, when its own is taken.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub renamed: Option<String>,
+    pub base: LayerRow,
+    /// Bottom to top.
+    pub layers: Vec<LayerRow>,
+}
+
+pub(super) fn review(store: &Store, text: &str) -> CmdResult<SceneReview> {
+    let scene = read(text)?;
+    // First: without the settings, a built-in effect would be called missing.
+    let settings = store.read_settings()?;
+    let layers = scene.layers.iter().map(|l| l.effect.as_str());
+    let effects = Effects::read(store, layers.chain([scene.effect.as_str()]));
+    let row = |effect: &str| LayerRow {
+        effect: effect.to_owned(),
+        reason: effects.get(effect).err().map(|e| match e.code {
+            "sceneEffectMissing" | "sceneEffectNotReady" => e,
+            _ => Failure::new("sceneEffectUnreadable").with("name", effect_name(effect)),
+        }),
+    };
+    let name = scene.name.trim().to_owned();
+    let free = settings.free_scene_name(&name);
+    Ok(SceneReview {
+        renamed: (free != name).then_some(free),
+        name,
+        base: row(&scene.effect),
+        layers: scene.layers.iter().map(|l| row(&l.effect)).collect(),
+    })
+}
+
+/// The scenes once one was taken in, and the name it took.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportedScene {
+    pub name: String,
+    pub scenes: Vec<ListedScene>,
+}
+
+/// Adds the scene of a file, last of the list, under the first free name.
+pub(super) fn import(store: &Store, memory: &Scenes, text: &str) -> CmdResult<ImportedScene> {
+    let mut scene = read(text)?;
+    let mut settings = store.read_settings()?;
+    scene.name = settings.free_scene_name(scene.name.trim());
+    settings.scenes.push(scene.written()?);
+    store.write_settings(&settings)?;
+    memory.forget_deletion();
+    Ok(ImportedScene {
+        name: scene.name,
+        scenes: settings.listed_scenes(),
+    })
+}
+
+/// Writes a scene in a file of the Downloads folder, and answers its name.
+#[tauri::command]
+pub fn export_scene(app: AppHandle, name: String) -> CmdResult<String> {
+    let settings = crate::storage::store(&app)?.read_settings()?;
+    let (name, text) = exported(&settings, &name)?;
+    let folder = app
+        .path()
+        .download_dir()
+        .map_err(|_| Failure::new("sceneFileNoFolder"))?;
+    write_new(&folder, &name, &text, |file, bytes| {
+        file.write_all(bytes)?;
+        file.sync_all()
+    })
+}
+
+/// Reads a file's text and says what it brings; nothing is written.
+#[tauri::command]
+pub fn review_scene_file(app: AppHandle, text: String) -> CmdResult<SceneReview> {
+    review(&crate::storage::store(&app)?, &text)
+}
+
+/// Reads the text again, whole, and adds its scene.
+#[tauri::command]
+pub fn import_scene(app: AppHandle, text: String) -> CmdResult<ImportedScene> {
+    import(&crate::storage::store(&app)?, &app.state::<Scenes>(), &text)
+}

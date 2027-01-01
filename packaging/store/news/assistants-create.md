@@ -1,0 +1,2 @@
+en: Describe an effect to your AI assistant: it writes it, looks at it on a drawing of your keyboard, corrects it and adds it to your effects. You just press Apply. Turn assistants on in Settings.
+fr: Décrivez un effet à votre assistant IA : il l'écrit, le regarde sur un dessin de votre clavier, le corrige et l'ajoute à vos effets. Il ne vous reste qu'à cliquer sur Appliquer. Assistants à activer dans Réglages.

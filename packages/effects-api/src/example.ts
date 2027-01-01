@@ -18,10 +18,27 @@ export default defineEffect({
   description: {
     en: 'A hue wave spreads from the center of the matrix',
     fr: 'Une onde de teinte se propage depuis le centre de la matrice',
+    es: 'Una onda de color se propaga desde el centro de la matriz',
+    de: 'Eine Farbwelle breitet sich von der Mitte der Matrix aus',
+    pt: 'Uma onda de cor se espalha a partir do centro da matriz',
+    zh: '色彩波浪从矩阵中心向外扩散',
+    ja: '色の波がマトリクスの中心から広がる',
   },
   params: {
-    speed: { kind: 'number', label: { en: 'Speed', fr: 'Vitesse' }, min: 0, max: 400, default: 120 },
-    scale: { kind: 'number', label: { en: 'Scale', fr: 'Échelle' }, min: 1, max: 60, default: 18 },
+    speed: {
+      kind: 'number',
+      label: { en: 'Speed', fr: 'Vitesse', es: 'Velocidad', de: 'Geschwindigkeit', pt: 'Velocidade', zh: '速度', ja: '速さ' },
+      min: 0,
+      max: 400,
+      default: 120,
+    },
+    scale: {
+      kind: 'number',
+      label: { en: 'Scale', fr: 'Échelle', es: 'Escala', de: 'Maßstab', pt: 'Escala', zh: '比例', ja: 'スケール' },
+      min: 1,
+      max: 60,
+      default: 18,
+    },
   },
   render({ layout, time, frame, params }) {
     const cx = (layout.cols - 1) / 2

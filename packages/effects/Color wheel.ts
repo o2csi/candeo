@@ -11,12 +11,43 @@ export default defineEffect({
   description: {
     en: 'Every hue around the center of the keyboard, turning',
     fr: 'Toutes les teintes autour du centre du clavier, qui tournent',
+    es: 'Todos los tonos girando alrededor del centro del teclado',
+    de: 'Alle Farbtöne, die sich um die Mitte der Tastatur drehen',
+    pt: 'Todos os matizes girando em torno do centro do teclado',
+    zh: '所有色相围绕键盘中心旋转',
+    ja: 'すべての色相がキーボードの中心を回る',
   },
   kinds: 'all',
   requires: ['geometry'],
   params: {
-    speed: { kind: 'number', label: { en: 'Speed (°/s)', fr: 'Vitesse (°/s)' }, min: 0, max: 360, default: 90 },
-    reverse: { kind: 'boolean', label: { en: 'Reverse', fr: 'Sens inverse' }, default: false },
+    speed: {
+      kind: 'number',
+      label: {
+        en: 'Speed (°/s)',
+        fr: 'Vitesse (°/s)',
+        es: 'Velocidad (°/s)',
+        de: 'Geschwindigkeit (°/s)',
+        pt: 'Velocidade (°/s)',
+        zh: '速度（°/秒）',
+        ja: '速さ（°/秒）',
+      },
+      min: 0,
+      max: 360,
+      default: 90,
+    },
+    reverse: {
+      kind: 'boolean',
+      label: {
+        en: 'Reverse',
+        fr: 'Sens inverse',
+        es: 'Sentido inverso',
+        de: 'Umgekehrt',
+        pt: 'Sentido inverso',
+        zh: '反向',
+        ja: '逆回り',
+      },
+      default: false,
+    },
   },
   render({ layout, time, frame, params }) {
     const speed = Number(params.speed ?? 90) * (params.reverse ? -1 : 1)

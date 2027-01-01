@@ -185,6 +185,10 @@ But the simulator **computes** nothing: it receives frames already produced by
 the runtime engine — the preview loop's, or exactly the ones going to the
 keyboard. That is the whole point of §3.
 
+Only the drawing adapts them to a screen: a light's power follows the byte it is
+sent, a screen's does not, so dark colours are drawn brighter, as they look on
+the keyboard (`src/keyboard/ledColor.ts`).
+
 ---
 
 ## 3. A single runtime engine, on the Rust side
@@ -545,7 +549,7 @@ icons.
 The editor has no devices column: it shows the target device's dot next to
 Apply, the only place there that signals a loss.
 
-The count moves to the window title — "Candeo - 2 devices controlled", with how
+The count moves to the window title — "Candeo 0.23.0 - 2 devices controlled", with how
 many are unreachable when some are. A device adopted but unplugged is counted
 **and** said to be unreachable: merging the two would make "controlled but
 absent" inexpressible.

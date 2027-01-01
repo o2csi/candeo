@@ -129,7 +129,9 @@ Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:7317/signals?ttl=0" `
         <p>
           <strong>While it holds</strong> suits a state: the rule lasts from the moment the value
           arrives until it changes, expires or is erased. <strong>For 5 seconds</strong> suits an
-          event: a flash at each receipt, so a doorbell rung again flashes again. Rules keep their
+          event: a flash at each receipt, so a doorbell rung again flashes again.
+          <strong>Until one of its keys is pressed</strong> suits what you must not miss: the keys
+          stay lit until you press one of them. Candeo compares each press and keeps none. Rules keep their
           priority and their <em>Try</em> — see <a href="automations.html">automations</a>.
         </p>
 
@@ -189,8 +191,8 @@ Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:7317/signals?ttl=0" `
         <h3>An effect reads them all</h3>
         <p>
           <strong>Status row</strong>, shipped with Candeo, gives each signal a key of the top row,
-          in the order of their names, green, amber or red by what it says — <code>ok</code>,
-          <code>running</code>, <code>failed</code> — and a number as a level. A prefix keeps only
+          in the order of their names, green, amber, blue or red by what it says — <code>ok</code>,
+          <code>running</code>, <code>waiting</code>, <code>failed</code> — and a number as a level. A prefix keeps only
           the names starting with it, <code>ci.</code> for <code>ci.build</code> and
           <code>ci.tests</code>. An effect you write
           does the same by declaring <code>inputs: ['signals']</code>; the
@@ -273,6 +275,111 @@ done</pre>
           Temperatures and the graphics card are not in Windows' standard counters. A monitoring
           tool that serves its readings locally — LibreHardwareMonitor's web server, for one — can
           be read by the same loop and its numbers sent the same way.
+        </p>
+      </section>
+
+      <section id="coding-agents">
+        <h2>Recipe: your coding agents on the keys</h2>
+        <p>
+          A key per agent at work in your terminals: amber while it works, blue when it asks for your
+          permission, green once its turn is over, gray when you stop it, and out when its session ends.
+          The agents call this script themselves, through their hooks. Save it as <code>candeo-agent.ps1</code> in your user
+          folder:
+        </p>
+        <pre data-lang="powershell" data-file="candeo-agent.ps1"># Tells Candeo where a coding agent is, from the agent's own hooks.
+# Sent: the end of the session's identifier and one word. Nothing else.
+try {
+  $hook = [Console]::In.ReadToEnd() | ConvertFrom-Json
+  $word = switch ($hook.hook_event_name) {
+    'PermissionRequest' { 'waiting' }
+    'Stop' { 'done' }
+    'Interrupt' { 'interrupted' }
+    'StopFailure' { 'failed' }
+    'SessionEnd' { '' }
+    default { 'running' }
+  }
+  $id = $hook.session_id -replace '[^A-Za-z0-9]'
+  $name = 'agent.' + $id.Substring([Math]::Max(0, $id.Length - 8))
+  $said = @{ $name = $word }
+  if ($word) { $said.agent = $word }  # The end of one leaves what another said.
+  # Four hours of life, for a session closed without a word.
+  Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:7317/signals?ttl=14400" -TimeoutSec 1 `
+    -Headers @{ Authorization = "Bearer $env:CANDEO_TOKEN" } -ContentType "application/json" `
+    -Body ($said | ConvertTo-Json -Compress) | Out-Null
+} catch { }  # Candeo closed, or signals off: the agent goes on without it.
+exit 0</pre>
+        <p>
+          The token stays out of the script: put it in a user environment variable named
+          <code>CANDEO_TOKEN</code>, then open your terminal again. Once the hooks below are in place,
+          send an agent anything: <code>agent</code> appears in the list of signals in Settings. If it
+          does not, check the token, and the port if you changed it.
+        </p>
+        <h3>Claude Code</h3>
+        <p>
+          Add these to <code>.claude\settings.json</code> in your user folder, with the script's own
+          path. Hooks you already have stay: add these beside them.
+        </p>
+        <pre data-lang="json" data-file="settings.json">{
+  "hooks": {
+    "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "powershell.exe",
+      "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "C:\\Users\\you\\candeo-agent.ps1"], "async": true }] }],
+    "PermissionRequest": [{ "hooks": [{ "type": "command", "command": "powershell.exe",
+      "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "C:\\Users\\you\\candeo-agent.ps1"], "async": true }] }],
+    "PostToolUse": [{ "hooks": [{ "type": "command", "command": "powershell.exe",
+      "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "C:\\Users\\you\\candeo-agent.ps1"], "async": true }] }],
+    "PostToolUseFailure": [{ "hooks": [{ "type": "command", "command": "powershell.exe",
+      "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "C:\\Users\\you\\candeo-agent.ps1"], "async": true }] }],
+    "Stop": [{ "hooks": [{ "type": "command", "command": "powershell.exe",
+      "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "C:\\Users\\you\\candeo-agent.ps1"], "async": true }] }],
+    "StopFailure": [{ "hooks": [{ "type": "command", "command": "powershell.exe",
+      "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "C:\\Users\\you\\candeo-agent.ps1"], "async": true }] }],
+    "Interrupt": [{ "hooks": [{ "type": "command", "command": "powershell.exe",
+      "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "C:\\Users\\you\\candeo-agent.ps1"], "timeout": 5 }] }],
+    "SessionEnd": [{ "hooks": [{ "type": "command", "command": "powershell.exe",
+      "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "C:\\Users\\you\\candeo-agent.ps1"], "timeout": 5 }] }]
+  }
+}</pre>
+        <h3>Codex</h3>
+        <p>
+          In <code>.codex\hooks.json</code> in your user folder. Codex runs a new hook only once you
+          have reviewed and trusted it: type <code>/hooks</code> in a session.
+        </p>
+        <pre data-lang="json" data-file="hooks.json">{
+  "hooks": {
+    "UserPromptSubmit": [{ "hooks": [{ "type": "command",
+      "command": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"C:\\Users\\you\\candeo-agent.ps1\"", "async": true }] }],
+    "PermissionRequest": [{ "hooks": [{ "type": "command",
+      "command": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"C:\\Users\\you\\candeo-agent.ps1\"", "async": true }] }],
+    "PostToolUse": [{ "hooks": [{ "type": "command",
+      "command": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"C:\\Users\\you\\candeo-agent.ps1\"", "async": true }] }],
+    "Stop": [{ "hooks": [{ "type": "command",
+      "command": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"C:\\Users\\you\\candeo-agent.ps1\"", "async": true }] }],
+    "Interrupt": [{ "hooks": [{ "type": "command",
+      "command": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"C:\\Users\\you\\candeo-agent.ps1\"", "timeout": 3 }] }],
+    "SessionEnd": [{ "hooks": [{ "type": "command",
+      "command": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"C:\\Users\\you\\candeo-agent.ps1\"", "timeout": 3 }] }]
+  }
+}</pre>
+        <h3>On the keys</h3>
+        <ul>
+          <li>
+            <strong>Status row</strong> with the prefix <code>agent.</code>, as a layer on the
+            function keys, blended <em>Cover</em>, over the lighting you like: a key per session, in
+            the order of their names, as many as the row has keys. With no session left, the row
+            breathes a dim gray.
+          </li>
+          <li>
+            <strong>A rule</strong>, for a flash that catches the eye: <em>when agent is waiting, for
+            5 seconds</em>. <code>agent</code>, without a dot, holds what the last of them said: the
+            flash ends early if one goes on, and starts its 5 seconds again if another one asks.
+          </li>
+        </ul>
+        <p>
+          A key shows the last thing heard from its session. An agent you answered stays blue until
+          the command has run, or its turn is over if you refused; one running several tools at once can turn amber while
+          a question still waits; and a message late by a moment can bring back the color before, or
+          the key of a session just closed. A session silent for four hours goes out. Neither what you
+          ask, nor a path, nor a project's name is sent.
         </p>
       </section>
 
