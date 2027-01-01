@@ -19,6 +19,11 @@
     "dismiss": "关闭此消息",
     "openWindowsSecurity": "打开 Windows 安全中心"
   },
+  "update": {
+    "title": "Candeo {version} 已发布",
+    "body": "打开 Candeo 进行更新。",
+    "button": "更新到 {version}"
+  },
   "welcome": {
     "label": "欢迎",
     "hello": {
@@ -1050,7 +1055,7 @@
     "version": {
       "title": "Candeo {version}",
       "check": "检查新版本",
-      "checkDetail": "启动时，Candeo 会向 GitHub 查询是否发布了更新的版本。不会下载任何内容。",
+      "checkDetail": "启动时以及之后每天一次，Candeo 会向 GitHub 查询是否发布了更新的版本。不会下载任何内容。",
       "store": "Microsoft Store 会让 Candeo 保持最新。",
       "checkNow": "立即检查",
       "asking": "正在检查…",
@@ -1058,7 +1063,8 @@
       "newer": "版本 {version} 现已推出。",
       "unreadable": "最新版本 {version} 无法与此版本比较。",
       "failed": "无法检查。",
-      "openRelease": "打开发布页面"
+      "openRelease": "打开发布页面",
+      "openStore": "打开 Microsoft Store"
     },
     "log": {
       "title": "日志",

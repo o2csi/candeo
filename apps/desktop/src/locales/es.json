@@ -19,6 +19,11 @@
     "dismiss": "Cerrar este mensaje",
     "openWindowsSecurity": "Abrir Seguridad de Windows"
   },
+  "update": {
+    "title": "Candeo {version} está disponible",
+    "body": "Abre Candeo para actualizar.",
+    "button": "Actualizar a {version}"
+  },
   "welcome": {
     "label": "Bienvenida",
     "hello": {
@@ -1050,7 +1055,7 @@
     "version": {
       "title": "Candeo {version}",
       "check": "Buscar nuevas versiones",
-      "checkDetail": "Al iniciarse, Candeo pregunta a GitHub si se ha publicado una versión más reciente. No se descarga nada.",
+      "checkDetail": "Al iniciarse y después una vez al día, Candeo pregunta a GitHub si se ha publicado una versión más reciente. No se descarga nada.",
       "store": "Microsoft Store mantiene Candeo actualizado.",
       "checkNow": "Buscar ahora",
       "asking": "Buscando…",
@@ -1058,7 +1063,8 @@
       "newer": "La versión {version} está disponible.",
       "unreadable": "La última versión, {version}, no se puede comparar con esta.",
       "failed": "No se ha podido comprobar.",
-      "openRelease": "Abrir la página de la versión"
+      "openRelease": "Abrir la página de la versión",
+      "openStore": "Abrir Microsoft Store"
     },
     "log": {
       "title": "Registro",

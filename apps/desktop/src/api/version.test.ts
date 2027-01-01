@@ -42,7 +42,20 @@ describe('readRelease', () => {
     expect(readRelease({ tag_name: 'v0.5.0', html_url: 'https://example.invalid/v0.5.0' })).toEqual({
       version: '0.5.0',
       url: 'https://example.invalid/v0.5.0',
+      inStore: false,
     })
+  })
+
+  it('is in the Store once it holds the package the Store signed', () => {
+    const inStore = (...names: string[]) =>
+      readRelease({
+        tag_name: 'v0.5.0',
+        html_url: 'https://example.invalid/v0.5.0',
+        assets: names.map((name) => ({ name })),
+      }).inStore
+    expect(inStore('candeo_0.5.0_amd64.deb', 'SHA256SUMS')).toBe(false)
+    expect(inStore('candeo_0.5.0_amd64.deb', 'Candeo_0.4.0_x64.msix')).toBe(false)
+    expect(inStore('candeo_0.5.0_amd64.deb', 'Candeo_0.5.0_x64.msix')).toBe(true)
   })
 
   it('refuses an answer that carries no release', () => {

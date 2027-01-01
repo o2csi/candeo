@@ -20,6 +20,7 @@ import {
   getSettings,
   openLogDir,
   openRelease,
+  openStorePage,
   resetSettings,
   setLanguage,
   setLaunchAtLogin,
@@ -148,7 +149,7 @@ async function chooseCheck(event: Event): Promise<void> {
 async function open(url: string): Promise<void> {
   versionProblem.value = null
   try {
-    await openRelease(url)
+    await (update.value?.store ? openStorePage() : openRelease(url))
   } catch (e) {
     versionProblem.value = message(e)
   }
@@ -335,8 +336,7 @@ onMounted(() => {
   void readResume()
   void readLogin()
   void readJournal()
-  // Reads the setting again; the check itself already ran at startup, and runs
-  // once per window.
+  // Reads the setting again; the check itself already ran at startup.
   void startUpdateCheck()
 })
 </script>
@@ -438,7 +438,8 @@ onMounted(() => {
         {{ t('settings.version.check') }}
       </label>
       <p class="note">
-        {{ update.available ? t('settings.version.checkDetail') : t('settings.version.store') }}
+        {{ t('settings.version.checkDetail') }}
+        <template v-if="update.store">{{ t('settings.version.store') }}</template>
       </p>
 
       <template v-if="update.available">
@@ -451,7 +452,7 @@ onMounted(() => {
         </p>
         <p v-if="found && 'release' in found" class="note">
           <button type="button" class="ghost" @click="open(found.release.url)">
-            {{ t('settings.version.openRelease') }}
+            {{ t(update.store ? 'settings.version.openStore' : 'settings.version.openRelease') }}
           </button>
         </p>
       </template>

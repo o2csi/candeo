@@ -12,6 +12,11 @@ export interface Release {
   version: string
   /** Its page, which a link opens in the browser. */
   url: string
+  /**
+   * Whether the Microsoft Store has it. The package the Store signs joins the
+   * release once the Store serves it (`docs/releasing.md`).
+   */
+  inStore: boolean
 }
 
 /**
@@ -54,7 +59,11 @@ export function isNewer(current: string, latest: string): boolean | null {
  * `Cargo.toml`: a repository that moves is one line there.
  */
 export async function latestRelease(url: string): Promise<Release> {
-  const answer = await fetch(url, { headers: { Accept: 'application/vnd.github+json' } })
+  const answer = await fetch(url, {
+    headers: { Accept: 'application/vnd.github+json' },
+    // Without it, a request nothing answers would hold every later check back.
+    signal: AbortSignal.timeout(30_000),
+  })
   if (!answer.ok) {
     throw new Error(`GitHub answered ${answer.status}`)
   }
@@ -64,10 +73,14 @@ export async function latestRelease(url: string): Promise<Release> {
 
 /** The release in GitHub's answer, or an error naming what is missing. */
 export function readRelease(answer: unknown): Release {
-  const release = answer as { tag_name?: unknown; html_url?: unknown }
-  const { tag_name: tag, html_url: url } = release
+  const release = answer as { tag_name?: unknown; html_url?: unknown; assets?: unknown }
+  const { tag_name: tag, html_url: url, assets } = release
   if (typeof tag !== 'string' || typeof url !== 'string') {
     throw new Error('the answer carries no release')
   }
-  return { version: tag.replace(/^v/, ''), url }
+  const version = tag.replace(/^v/, '')
+  const signed = `Candeo_${version}_x64.msix`
+  const inStore =
+    Array.isArray(assets) && assets.some((a: { name?: unknown } | null) => a?.name === signed)
+  return { version, url, inStore }
 }

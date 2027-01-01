@@ -634,7 +634,7 @@ pub struct Preferences {
     /// Light or dark interface. `system`, the default, is not written.
     #[serde(skip_serializing_if = "Theme::is_system")]
     pub theme: Theme,
-    /// Whether the application asks GitHub, once per launch, if a newer version
+    /// Whether the application asks GitHub, at launch then once a day, if a newer version
     /// exists (#139). On by default, and written only when turned off: off, no
     /// request is ever made. It says nothing about installing anything — what
     /// the answer allows is showing a version and a link.

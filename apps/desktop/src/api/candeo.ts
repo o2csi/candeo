@@ -631,7 +631,7 @@ export interface Preferences {
   logFilesKept?: number
   /** Light or dark interface. Absent = the system's. */
   theme?: ThemeSetting
-  /** Whether Candeo asks GitHub, once per launch, for a newer version. Absent = on. */
+  /** Whether Candeo asks GitHub, at launch then once a day, for a newer version. Absent = on. */
   checkForUpdates?: boolean
   /** Pause automations: no rule interrupts any device. Absent = off. */
   automationsPaused?: boolean
@@ -669,9 +669,11 @@ export function setLaunchAtLogin(on: boolean): Promise<LaunchAtLogin> {
 /** The version running, and what may be asked about newer ones. */
 export interface UpdateCheck {
   version: string
-  /** False in the Microsoft Store version, which the Store updates. */
+  /** False for a build that has nowhere to ask. */
   available: boolean
-  /** Whether the check runs once per launch. */
+  /** True for the Microsoft Store's package, which the Store updates. */
+  store: boolean
+  /** Whether the check runs, at launch then once a day. */
   enabled: boolean
   /** Where to ask for the latest release, built from the repository this came from. */
   latest: string
@@ -689,6 +691,16 @@ export function setCheckForUpdates(on: boolean): Promise<void> {
 /** Opens a release's page in the browser; refused for any other address. */
 export function openRelease(url: string): Promise<void> {
   return invoke('open_release', { url })
+}
+
+/** Opens Candeo's page in the Microsoft Store. */
+export function openStorePage(): Promise<void> {
+  return invoke('open_store_page')
+}
+
+/** Says in a system notification that a version is published. */
+export function notifyUpdate(version: string): Promise<void> {
+  return invoke('notify_update', { version })
 }
 
 /** What someone chose for the interface theme. */

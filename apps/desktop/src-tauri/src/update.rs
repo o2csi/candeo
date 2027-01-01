@@ -5,18 +5,21 @@
 //! what the window may do: which version runs, whether asking makes sense here,
 //! and whether someone left the check on.
 //!
-//! # Why not in a package
+//! # In the Store's package
 //!
-//! The Store updates what it installed, on its own schedule: right after a
-//! release the package would announce a version the Store has not shipped yet,
-//! and the only thing to act on would be an installer that puts a second,
-//! unpackaged copy beside it. The setting stays visible and says so.
+//! The Store updates what it installed, on its own schedule and without a word.
+//! The window asks there too (#541), says a version is out once the release
+//! holds the package the Store signed, and opens the Store's page: a release
+//! page would put a second, unpackaged copy beside this one.
+
+use std::collections::BTreeMap;
 
 use serde::Serialize;
 use tauri::AppHandle;
+use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_opener::OpenerExt;
 
-use crate::{CmdResult, Failure};
+use crate::{i18n, CmdResult, Failure};
 
 /// Where the releases live. A page this application opens is one of these.
 ///
@@ -25,6 +28,9 @@ use crate::{CmdResult, Failure};
 /// the sources. GitHub redirects a repository that moved, but a redirect is
 /// not something to build on: it stops the day someone takes the old name.
 const RELEASES: &str = concat!(env!("CARGO_PKG_REPOSITORY"), "/releases/");
+
+/// Candeo's page in the Microsoft Store application.
+const STORE_PAGE: &str = "ms-windows-store://pdp/?ProductId=9MXFM8QT1X7P";
 
 /// The repository, as the window's request needs it.
 const REPOSITORY: &str = env!("CARGO_PKG_REPOSITORY");
@@ -35,10 +41,12 @@ const REPOSITORY: &str = env!("CARGO_PKG_REPOSITORY");
 pub struct UpdateCheck {
     /// The version running, as the bundle declares it.
     pub version: String,
-    /// False in an MSIX package, where the Store does the updating.
+    /// False when this build has nowhere to ask.
     pub available: bool,
-    /// Whether the check runs once per launch. Read from `settings.json`, and
-    /// meaningless when `available` is false.
+    /// True in an MSIX package, which the Store updates.
+    pub store: bool,
+    /// Whether the check runs, at launch then once a day. Read from
+    /// `settings.json`, and meaningless when `available` is false.
     pub enabled: bool,
     /// What the window asks for the latest release: GitHub's API, for the
     /// repository this build came from.
@@ -83,6 +91,32 @@ pub fn open_release(app: AppHandle, url: String) -> CmdResult<()> {
         .map_err(|e| Failure::unexpected(format!("cannot open {url}: {e}")))
 }
 
+/// Opens Candeo's page in the Microsoft Store, where its package updates.
+#[tauri::command]
+pub fn open_store_page(app: AppHandle) -> CmdResult<()> {
+    app.opener()
+        .open_url(STORE_PAGE, None::<&str>)
+        .map_err(|e| Failure::unexpected(format!("cannot open the Microsoft Store: {e}")))
+}
+
+/// Says that a version is published, in a system notification (#541): Candeo
+/// runs for weeks with its window closed. The window asks for it once per
+/// version, and a notification denied changes nothing else.
+#[tauri::command]
+pub fn notify_update(app: AppHandle, version: String) -> CmdResult<()> {
+    let language = crate::language::current(&app);
+    app.notification()
+        .builder()
+        .title(i18n::t(
+            language,
+            "update.title",
+            &BTreeMap::from([("version", version)]),
+        ))
+        .body(i18n::text(language, "update.body"))
+        .show()
+        .map_err(|e| Failure::unexpected(format!("notification not shown: {e}")))
+}
+
 /// Whether an address is a page of this repository's releases.
 fn is_release_page(url: &str) -> bool {
     url.starts_with(RELEASES) && !url.contains(['"', '\'', ' ', '\\'])
@@ -99,7 +133,8 @@ pub fn get_update_check(app: AppHandle) -> CmdResult<UpdateCheck> {
         version: app.package_info().version.to_string(),
         // Nothing to ask, nothing to offer: a build whose repository is not on
         // GitHub has no releases to compare against.
-        available: !crate::msix::packaged() && latest.is_some(),
+        available: latest.is_some(),
+        store: crate::msix::packaged(),
         enabled,
         latest: latest.unwrap_or_default(),
     })

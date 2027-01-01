@@ -19,6 +19,11 @@
     "dismiss": "このメッセージを閉じる",
     "openWindowsSecurity": "Windows セキュリティを開く"
   },
+  "update": {
+    "title": "Candeo {version} が公開されました",
+    "body": "Candeo を開いて更新してください。",
+    "button": "{version} に更新"
+  },
   "welcome": {
     "label": "ようこそ",
     "hello": {
@@ -1050,7 +1055,7 @@
     "version": {
       "title": "Candeo {version}",
       "check": "新しいバージョンを確認",
-      "checkDetail": "起動時に、新しいバージョンが公開されているかを GitHub に問い合わせます。ダウンロードは行いません。",
+      "checkDetail": "起動時とその後 1 日 1 回、新しいバージョンが公開されているかを GitHub に問い合わせます。ダウンロードは行いません。",
       "store": "Microsoft Store が Candeo を最新の状態に保ちます。",
       "checkNow": "今すぐ確認",
       "asking": "確認中…",
@@ -1058,7 +1063,8 @@
       "newer": "バージョン {version} が公開されています。",
       "unreadable": "最新バージョン {version} は、このバージョンと比較できません。",
       "failed": "確認できませんでした。",
-      "openRelease": "リリースページを開く"
+      "openRelease": "リリースページを開く",
+      "openStore": "Microsoft Store を開く"
     },
     "log": {
       "title": "ログ",
