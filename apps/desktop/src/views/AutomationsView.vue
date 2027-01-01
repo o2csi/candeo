@@ -18,9 +18,9 @@
  * not. Their order is their priority, changed by dragging a rule, or with its
  * arrows from the keyboard.
  */
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import type { UnlistenFn } from '@tauri-apps/api/event'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 
 import {
   getLayout,
@@ -86,6 +86,7 @@ import {
 import { joinNames, t } from '../i18n'
 
 const router = useRouter()
+const route = useRoute()
 const { readBoards, boardsOf } = useBoards()
 
 /** The rules as the file holds them: a hand-edited one may not be a `Rule`. */
@@ -169,8 +170,29 @@ async function load(): Promise<void> {
   }
 }
 
+/** The rule someone came for from *Activity* (#543), marked until they go on. */
+const asked = ref<string | null>(null)
+const list = ref<HTMLElement | null>(null)
+
+function isAsked(rule: unknown): boolean {
+  return asked.value !== null && editable(rule) && rule.id === asked.value
+}
+
+async function showAsked(): Promise<void> {
+  const id = route.query.rule
+  const at = rules.value.findIndex((rule) => editable(rule) && rule.id === id)
+  if (typeof id !== 'string' || at < 0) return
+  asked.value = id
+  await nextTick()
+  const row = list.value?.children[at]
+  if (!(row instanceof HTMLElement)) return
+  row.scrollIntoView({ block: 'center' })
+  row.focus({ preventScroll: true })
+}
+
 onMounted(async () => {
   await Promise.all([load(), loadSignals()])
+  if (!gone) await showAsked()
   // The tray pauses automations too: what this screen shows follows.
   if (gone) return
   const stop = await onStateChanged(() => void Promise.all([load(), loadSignals()])).catch(
@@ -444,13 +466,15 @@ function onDrop(to: number): void {
     <FailureNote v-if="problem" class="err" @close="problem = null">{{ problem }}</FailureNote>
     <p v-if="loaded && !devices.length" class="warn">{{ t('automations.noDevice') }}</p>
 
-    <ol v-if="rules.length" class="list">
+    <ol v-if="rules.length" ref="list" class="list">
       <li
         v-for="(raw, index) in rules"
         :key="editable(raw) ? raw.id : index"
         class="rule"
         data-tour="rule"
-        :class="{ off: editable(raw) && !switchedOn(raw) }"
+        :class="{ off: editable(raw) && !switchedOn(raw), asked: isAsked(raw) }"
+        :tabindex="isAsked(raw) ? -1 : undefined"
+        @focusout="asked = null"
         @dragover.prevent
         @drop="onDrop(index)"
       >
@@ -747,6 +771,11 @@ function onDrop(to: number): void {
   background: var(--raised);
   border: 1px solid var(--line);
   border-radius: var(--r-lg);
+}
+
+/* Where Activity led: the focus is on it. */
+.rule.asked {
+  outline: 2px solid var(--accent);
 }
 
 /* Switched off: kept, readable, visibly resting. */

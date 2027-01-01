@@ -3,7 +3,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 vi.mock('../api/candeo', () => ({ BRIGHTNESS_DEFAULT: 255 }))
 
 import { showIn } from '../i18n'
-import { causeText, changeText, whenText } from './activity'
+import { causeText, changeText, ruleToOpen, whenText } from './activity'
+import { blankRule } from './rules'
 
 const named = (key: string) => key.replace(/^\w+:/, '')
 
@@ -64,7 +65,7 @@ describe('who changed it', () => {
   })
 
   it('names a rule, by its effect when nobody named it, and its signal', () => {
-    const rule = { kind: 'rule', part: 'runs', name: 'Doorbell', effect: 'shipped:Flash' } as const
+    const rule = { kind: 'rule', part: 'runs', rule: 'r1', name: 'Doorbell', effect: 'shipped:Flash' } as const
     expect(causeText(rule, named)).toBe('Rule “Doorbell”')
     expect(causeText({ ...rule, name: '' }, named)).toBe('Rule “Flash”')
     expect(causeText({ ...rule, signal: 'door' }, named)).toBe('Rule “Doorbell”, on signal “door”')
@@ -73,12 +74,27 @@ describe('who changed it', () => {
   })
 
   it('says when someone tried the rule, and when it is over', () => {
-    const rule = { kind: 'rule', name: 'Doorbell', effect: 'shipped:Flash' } as const
+    const rule = { kind: 'rule', rule: 'r1', name: 'Doorbell', effect: 'shipped:Flash' } as const
     expect(causeText({ ...rule, part: 'tried' }, named)).toBe('You, trying the rule “Doorbell”')
     expect(causeText({ ...rule, part: 'ended' }, named)).toBe('Rule “Doorbell” ended')
     showIn('fr')
     expect(causeText({ ...rule, part: 'tried' }, named)).toBe('Vous, en essayant la règle « Doorbell »')
     expect(causeText({ ...rule, part: 'ended' }, named)).toBe('Règle « Doorbell » terminée')
+  })
+})
+
+describe('the rule a line opens', () => {
+  const rule = (id: string) => ({ ...blankRule(null, 'shipped:Flash'), id, name: 'Doorbell' })
+  const cause = { kind: 'rule', part: 'ended', rule: 'b', name: 'Doorbell', effect: 'shipped:Flash' } as const
+
+  it('is the one that made the change, not one of the same name', () => {
+    expect(ruleToOpen(cause, [rule('a'), rule('b')])).toBe('b')
+  })
+
+  it('is none once it is deleted, unreadable, or when no rule did it', () => {
+    expect(ruleToOpen(cause, [rule('a')])).toBeNull()
+    expect(ruleToOpen(cause, [null, { id: 'b' }])).toBeNull()
+    expect(ruleToOpen({ kind: 'window' }, [rule('b')])).toBeNull()
   })
 })
 
