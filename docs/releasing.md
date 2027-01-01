@@ -22,8 +22,7 @@ For maintainers. Installing is in the README.
    nothing until what it needs is set up.
 6. **Once certified, the signed package is attached** and sent to winget, by a
    scheduled task on a maintainer's Windows or with one command (below). Candeo
-   installed from the Store announces the version at its next check, about once
-   a day (#541).
+   installed from the Store announces the version at its next daily check (#541).
    Windows ships nothing else: no installer of its own, which would need an
    Authenticode certificate (#305).
 

@@ -139,8 +139,8 @@ fn text((major, minor, patch): Version) -> String {
     format!("{major}.{minor}.{patch}")
 }
 
-/// Whether it is time to ask, `last` being when a question ended and whether it
-/// was answered. A clock set back asks again.
+/// Whether it is time to ask by itself, `last` being when Candeo last did and
+/// whether it was answered. A clock set back asks again.
 fn due(last: Option<(SystemTime, bool)>, now: SystemTime) -> bool {
     last.is_none_or(|(at, answered)| {
         let wait = if answered {
@@ -238,7 +238,10 @@ impl Updates {
             if inner.generation != generation {
                 None
             } else {
-                inner.last = Some((now, answer.is_ok()));
+                // Asked by hand, it does not put off the check that announces.
+                if !hand {
+                    inner.last = Some((now, answer.is_ok()));
+                }
                 match answer {
                     Err(e) => {
                         // No network, mostly: not worth a warning every hour.
@@ -620,14 +623,19 @@ mod tests {
     }
 
     #[test]
-    fn a_version_found_by_hand_is_announced_by_the_next_check_only() {
-        let world = Fake::new(&["v0.5.0"]);
-        world.enabled.set(false);
+    fn a_version_found_by_hand_waits_for_the_daily_check_to_be_announced() {
+        let world = Fake::new(&["v0.4.0"]);
         let updates = Updates::default();
-        by_hand(&updates, &world, 0);
-        assert_eq!(state(&updates).1, Some(Outcome::Newer));
+        tick(&updates, &world, 0);
+        world.publish(&["v0.5.0"]);
+        by_hand(&updates, &world, DAY - 1);
+        assert_eq!(
+            state(&updates),
+            (Some("0.5.0".into()), Some(Outcome::Newer), false)
+        );
         assert!(world.announced.borrow().is_empty());
-        world.enabled.set(true);
+        assert!(world.kept.borrow().is_empty());
+        // On its own day, which the question by hand did not move.
         tick(&updates, &world, DAY);
         assert_eq!(*world.announced.borrow(), ["0.5.0"]);
     }
