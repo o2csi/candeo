@@ -27,7 +27,7 @@ POINTS FORTS
 • Des signaux venus de vos autres outils : un script de compilation ou Home Assistant dit à Candeo ce qui se passe. Une règle change l'éclairage tant que c'est le cas, ou n'importe quel paramètre de l'effet en cours suit la valeur envoyée — une couleur, une vitesse. Désactivé tant que vous ne l'activez pas.
 • Votre assistant IA, invité : Claude, Codex, GitHub Copilot, Cursor ou VS Code écrivent un effet avec vous par MCP : décrivez-le, ils l'essaient sur un dessin de votre clavier, le corrigent, l'ajoutent à vos effets et l'appliquent à votre clavier si vous êtes d'accord — sur cet ordinateur seulement, une fois que vous l'avez activé.
 • Toujours là, jamais encombrant : les effets continuent fenêtre fermée, depuis la zone de notification.
-• Respect de la vie privée : aucun compte, rien de collecté. Candeo demande seulement à GitHub si une nouvelle version est sortie, sans vous identifier, et vous pouvez le désactiver.
+• Respect de la vie privée : aucun compte, rien de collecté. Candeo demande seulement à GitHub, environ une fois par jour et sans vous identifier, si une nouvelle version est sortie, et vous pouvez le désactiver.
 • Facile à prendre en main : un court guide allume votre clavier avec vous, étape par étape, puis une visite montre à quoi sert chaque onglet.
 • Démarrage avec Windows si vous le souhaitez. Thème clair et sombre. En sept langues : français, anglais, espagnol, allemand, portugais du Brésil, chinois simplifié et japonais.
 
