@@ -113,8 +113,8 @@ Your health, ammo, flashes and the bomb in Counter-Strike 2; your hero's health,
 mana and stuns in Dota 2. *Connect* writes the game's own state-integration
 file, so the game tells Candeo what it chooses to tell. Nothing reads the
 game's memory or its screen. During a match, its effect shows over your own
-lighting, on the function and number keys or everywhere, or replaces it: you
-choose on a drawing of your keyboard. [Games](https://o2csi.github.io/candeo/games.html)
+lighting, on the function and number keys, everywhere or on the keys you choose
+one by one, or replaces it: you choose on a drawing of your keyboard. [Games](https://o2csi.github.io/candeo/games.html)
 
 ### Effects you write yourself
 

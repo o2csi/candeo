@@ -20,7 +20,7 @@ HIGHLIGHTS
 • Every key, its own colour: the whole matrix, gradients, and the effects built into your device's firmware.
 • One device, several effects: split a laptop's lights into regions, each with its own effect — the keyboard dancing to the music while the lid shows how hot the computer runs.
 • Effects over effects: put a second effect over the one you run, on the keys you choose — a spectrum along the number keys, the movement keys in red over your waves. Save a layer or a set of keys, and use it again on any keyboard. Or keep the whole lighting as a scene: back in one click, and a file to share.
-• Your games on your keyboard: your health, ammo, flashes and the bomb in Counter-Strike 2, your hero's health, mana and stuns in Dota 2 — over your own lighting or in its place, and your lighting alone again after the match.
+• Your games on your keyboard: your health, ammo, flashes and the bomb in Counter-Strike 2, your hero's health, mana and stuns in Dota 2 — over your own lighting, on the keys you choose, or in its place, and your lighting alone again after the match.
 • Your computer, at a glance: CPU and GPU load, memory and temperatures can drive any setting or the brightness — or show as a bar along the function keys, over your lighting.
 • Lighting that follows your day: the time on the hour, the keyboard dark at night or when you step away — and your effect comes back on its own. A rule can also light a few keys until you press one of them. Another can change the lighting while an application is in front.
 • What changed my lighting? The Activity tab says it: when, on which device, and whether it was you, a rule or your AI assistant.
