@@ -21,7 +21,8 @@ For maintainers. Installing is in the README.
    the run's page. The Store certifies and signs the package. Each step does
    nothing until what it needs is set up.
 6. **Once certified, the signed package is attached** and sent to winget, by a
-   scheduled task on a maintainer's Windows or with one command (below).
+   scheduled task on a maintainer's Windows or with one command (below). Candeo
+   installed from the Store announces the version from then on (#541).
    Windows ships nothing else: no installer of its own, which would need an
    Authenticode certificate (#305).
 

@@ -27,7 +27,7 @@ LO MÁS DESTACADO
 • Señales de tus otras herramientas: un script de compilación o Home Assistant le dice a Candeo lo que ha pasado. Una regla cambia la iluminación mientras dura, o cualquier ajuste del efecto en marcha sigue el valor enviado: un color, una velocidad. Desactivado hasta que lo actives.
 • Tu asistente de IA, invitado: Claude, Codex, GitHub Copilot, Cursor o VS Code escriben un efecto contigo mediante MCP: descríbelo, lo prueban en un dibujo de tu teclado, lo corrigen, lo añaden a tus efectos e iluminan tu teclado con él si estás de acuerdo; solo en este equipo y solo cuando lo actives.
 • Siempre activo, nunca molesto: los efectos siguen con la ventana cerrada, desde el área de notificación.
-• Privado por diseño: sin cuenta, sin recopilar nada, sin enviar nada. Esta versión de la Store no hace ninguna petición de red, y las actualizaciones llegan por la Store.
+• Privado por diseño: sin cuenta, sin recopilar nada. Candeo solo pregunta a GitHub, una vez al día y sin identificarte, si hay una versión nueva, y puedes desactivarlo.
 • Fácil para empezar: una guía breve ilumina tu teclado contigo, paso a paso, y un recorrido muestra para qué sirve cada pestaña.
 • Se inicia con Windows si quieres. Temas claro y oscuro. En siete idiomas: español, inglés, francés, alemán, portugués de Brasil, chino simplificado y japonés.
 
@@ -51,7 +51,7 @@ Código abierto, con licencia GPL-3.0.
 - Señales de scripts y de Home Assistant controlan reglas y ajustes
 - Tus agentes de código, una tecla para cada uno: ocupado, terminado o esperándote
 - Los asistentes de IA escriben efectos e iluminan tu teclado con tu permiso; desactivado hasta que lo actives
-- Sin cuenta, sin recopilar nada, sin peticiones de red
+- Sin cuenta, sin recopilar nada
 - Una guía al abrirlo por primera vez y un recorrido por las pestañas
 - En siete idiomas, con temas claro y oscuro
 

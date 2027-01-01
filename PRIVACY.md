@@ -74,20 +74,23 @@ list is kept in memory only, and forgotten when you quit Candeo.
 ## The one request the application can make
 
 Settings offers *Check for new versions*. When it is on, the application asks
-`api.github.com` whether a newer version of Candeo is published, once per
-launch. The request carries no identifier and no information about the computer;
-the answer is the public list of this repository's releases, and the comparison
-happens on the computer.
+`api.github.com` whether a newer version of Candeo is published, at launch and
+then once a day, trying again after an hour when that fails. *Check now* asks
+when you click it. The request carries no identifier and nothing about what you
+do with Candeo; the answer is this repository's latest public release, and the
+comparison happens on the computer.
 
-- It is a setting: **off, no request is ever made.**
-- **In the Microsoft Store version it never runs**, since the Store updates the
-  application.
+- It is a setting, on until you turn it off: **off, nothing is asked unless you
+  click *Check now*.**
+- **The Microsoft Store version asks too**, and announces a version once the
+  Store has it. The Store updates the application either way.
 - GitHub sees such a request the way it sees any visit to a public page,
   including the address it came from. GitHub's own
   [privacy statement](https://docs.github.com/site-policy/privacy-policies/github-privacy-statement)
   covers what it does with that.
 
-Nothing is downloaded or installed by that check: it shows a version and a link.
+Nothing is downloaded or installed by that check: it shows a version, in a
+notification and in the window, with a button to the page to update from.
 
 ## Signals, if you turn them on
 

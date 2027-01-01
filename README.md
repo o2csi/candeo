@@ -193,7 +193,7 @@ when:
 
 | When | What | Why |
 |---|---|---|
-| At launch, if *Check for new versions* is on. Never in the Store version | One request to `api.github.com`, with no identifier | Is there a newer release? |
+| At launch, then once a day, while *Check for new versions* is on, and when you click *Check now* | One request to `api.github.com`, with no identifier | Is there a newer release? |
 | While *Receive signals from other software* is on | Listens on this computer, and on the network interfaces you tick; every request needs a token | Scripts and games set values your rules wait for |
 | While *Let assistants use Candeo* is on | A local channel only your account can open; no network port | Assistants read your devices, effects and rules, add effects, and ask you before changing anything else; you can let them apply and stop effects without asking |
 
