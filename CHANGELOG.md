@@ -1,5 +1,78 @@
 # Changelog
 
+## [0.27.0](https://github.com/o2csi/candeo/compare/v0.26.0...v0.27.0) (2027-01-01)
+
+
+### Features
+
+* an automation while an application is in front ([7cadc9e](https://github.com/o2csi/candeo/commit/7cadc9e940c3bff4b4307f7de5e0afee0097357f))
+* **effects:** Status row shows what waits for you ([2bed48b](https://github.com/o2csi/candeo/commit/2bed48ba5f3dcec95060db9320d49beac0a4ea15))
+* export a scene as a file and import it ([bb2a787](https://github.com/o2csi/candeo/commit/bb2a787f953dfb51809f3d3e6e1cb47b885d7974))
+* keep a device's lighting as a scene ([e180971](https://github.com/o2csi/candeo/commit/e1809719731d167058a34e543f36d049f3a17df5))
+* keep a rule's layer until one of its keys is pressed ([f05c88a](https://github.com/o2csi/candeo/commit/f05c88a2aaba5bafbd36ad991dc35e315728da3d))
+* offer scenes in the Effects view ([6f73fd0](https://github.com/o2csi/candeo/commit/6f73fd0cbcf52c55b2b5438535ac1d047584bdcf))
+* offer until one of its keys is pressed in Automations ([f1c4957](https://github.com/o2csi/candeo/commit/f1c4957eb84cedd6bb70ff58331c3fed87c0291f))
+* rules for the application in front, in the window ([4fb4e66](https://github.com/o2csi/candeo/commit/4fb4e6632208a79390947446eeb1075ce8a1ccd2))
+* tell assistants of the layers over an effect ([b2c1e20](https://github.com/o2csi/candeo/commit/b2c1e2007c1ed898a90054677f1c371edb70df3b))
+
+
+### Bug Fixes
+
+* a layer that changes colour does not restart its second ([21d3653](https://github.com/o2csi/candeo/commit/21d3653b5a224686caa311538fc8ce2557a32322))
+* ask for an update only for a readable file ([5607719](https://github.com/o2csi/candeo/commit/5607719bfc97e8252242ca45062b7f0f69d8924b))
+* count an application's second from its reading ([4d1e139](https://github.com/o2csi/candeo/commit/4d1e139f46c93ae333ce131e10f8ba88b71d799f))
+* **deps:** update tiny_http to 0.12.2 ([e92fc83](https://github.com/o2csi/candeo/commit/e92fc836eeff68896f2ad8cde5698461ada98709))
+* **deps:** update zbus to 5.19.1 ([0d9aa21](https://github.com/o2csi/candeo/commit/0d9aa21aa76354e4779f01aa4d0154153a27f5ef))
+* hold every tab while a scene is applied ([b790752](https://github.com/o2csi/candeo/commit/b7907524c623888c0998d84b32fe44848e743f70))
+* keep a scene's card when it is picked again ([1e8506f](https://github.com/o2csi/candeo/commit/1e8506f894fac22d4c0ff1b44b9a04496677eb1e))
+* keep the list of signal names open ([0f99fee](https://github.com/o2csi/candeo/commit/0f99fee27b4ae4607219345c4b996837c1b6bef2))
+* keep the neighbours' picture beside an empty scene ([dcb2d64](https://github.com/o2csi/candeo/commit/dcb2d644b6833b8dd89dcdd31f277cb87df01986))
+* mount the Effects view and keep its menus in the gallery ([85e4060](https://github.com/o2csi/candeo/commit/85e4060b9b5a419ab51b5a9efebb9671d1838ba6))
+* quote the script's path in the second set of hooks ([b225de3](https://github.com/o2csi/candeo/commit/b225de33ef2a38c51d63c6fa3e29664447c0a20f))
+* refuse a scene file the settings could not hold ([7d0057e](https://github.com/o2csi/candeo/commit/7d0057e001b67c3a3b9310608bba34a30916a8e1))
+* refuse an unknown field left null in a scene file ([82f3138](https://github.com/o2csi/candeo/commit/82f3138ce2a4ce4b59ec071119a9b22db7faa355))
+* refuse import source in an effect ([a5b166e](https://github.com/o2csi/candeo/commit/a5b166e1cd56a4b92ea9b52a7c29d95f4ff90293))
+* say why a scene's layer did not load ([e779d87](https://github.com/o2csi/candeo/commit/e779d87af19b5a3fdce8953329f721a9239d674e))
+* send nothing to a silenced device, not even Off ([d27e1c8](https://github.com/o2csi/candeo/commit/d27e1c872ea8a077e9207773087acfdf175f3b73))
+* show a scene's layers when its base fails to load ([2b62750](https://github.com/o2csi/candeo/commit/2b627503bae28db87884fc65cb6bb6891cccb051))
+* show black for a scene nothing of which runs ([7fa0ec3](https://github.com/o2csi/candeo/commit/7fa0ec3a1162a6e59064741d26efd8d032a222b9))
+* start a rule's effect again at each visit ([42d9c45](https://github.com/o2csi/candeo/commit/42d9c4561d64d9672bf1c833fdc73192e8a5b9c1))
+* stop reading keys when settings cannot be read ([327177f](https://github.com/o2csi/candeo/commit/327177f2105472c2544827014166ef6ddb486a46))
+* **store:** press only the button named Back when taking screenshots ([e3c6788](https://github.com/o2csi/candeo/commit/e3c6788df65f0da0393453db86d9a7eba0a22f9f))
+* switch a new rule on ([1a519c3](https://github.com/o2csi/candeo/commit/1a519c39726f3c94f1eb5a102cc01d5547a72c70))
+* tell an application's rule apart in every shape ([c95eeb9](https://github.com/o2csi/candeo/commit/c95eeb99c3b52a8b4d292c99d0cf8c0e84488226))
+* tell an interrupted session from a finished one ([1e6dfa9](https://github.com/o2csi/candeo/commit/1e6dfa9b0d9f8e912bb4eb24bd083159d615a043))
+* tell an unreadable scene file from a bad one ([e925928](https://github.com/o2csi/candeo/commit/e92592848ab8cf424caa17ccf4631bfc46eb7036))
+* update zbus and zvariant for two advisories ([789e6e2](https://github.com/o2csi/candeo/commit/789e6e2f4168eb2caa39d75836abe7b40db76746))
+* update zbus for an advisory ([d3c86f1](https://github.com/o2csi/candeo/commit/d3c86f19d211ad0285ca039bf3d06eb5a40be82b))
+* wait for every write before giving a scene up ([93bcd36](https://github.com/o2csi/candeo/commit/93bcd368ad4dad9f69eb1421959081600fa5d94a))
+
+
+### Refactoring
+
+* drop two checks a waiting layer already has ([6c3b7ed](https://github.com/o2csi/candeo/commit/6c3b7edb1a4d543cf7d67ad22e01d5671ab1914c))
+
+
+### Documentation
+
+* a hidden layer that waits for a press still waits ([e93ed5a](https://github.com/o2csi/candeo/commit/e93ed5afc51914f37cb403e24bccddfc39acd2a4))
+* a recipe for coding agents on the keys ([fc01270](https://github.com/o2csi/candeo/commit/fc01270ff1e49649d2759108eccb6518894de02e))
+* a scene as a file ([91c6f5d](https://github.com/o2csi/candeo/commit/91c6f5d6c9d2381f70564541462c93e7dde72ec8))
+* describe scenes and announce them ([19c362d](https://github.com/o2csi/candeo/commit/19c362d6e5c368616048057262d4947a9d8adf57))
+* keep a test's comment beside its test ([04f2cd2](https://github.com/o2csi/candeo/commit/04f2cd22d947be217694e16fa791bf0b297932c8))
+* name what stays in memory while keys are read ([67d6627](https://github.com/o2csi/candeo/commit/67d66271b38ccce2f00ed9dd5f8c3b92ce7cd14d))
+* present scenes, agents and new rules ([5486914](https://github.com/o2csi/candeo/commit/54869149b81974739b5f219ad6d3e981104dbe97))
+* retake the Games pictures ([0e852d8](https://github.com/o2csi/candeo/commit/0e852d8980c41a60c200af3774c95299b1f77431))
+* say how long a signal rule lasts, and what a rule is told as ([50866aa](https://github.com/o2csi/candeo/commit/50866aaf7fb7e677ccd8e23b5c1c5ac6fb80a7a2))
+* say when an agent's key and flash really change ([494c4b9](https://github.com/o2csi/candeo/commit/494c4b9595d32b6c7411f785e1de237e23ba19c4))
+* **store:** screenshots in the seven languages ([8ea8095](https://github.com/o2csi/candeo/commit/8ea8095a42e3c39d3655421fb4c45421457fc6a3))
+* wrap the Store listing paragraph ([bd228de](https://github.com/o2csi/candeo/commit/bd228dea571476b4e8b78b5ccb91f219ee87bec8))
+
+
+### CI/CD
+
+* approve Store submissions, sign the Linux packages ([feae809](https://github.com/o2csi/candeo/commit/feae809a314284822ab7b4ebb87d3ae45d1e54dd))
+
 ## [0.26.0](https://github.com/o2csi/candeo/compare/v0.25.0...v0.26.0) (2026-12-25)
 
 
