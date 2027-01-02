@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.28.0](https://github.com/o2csi/candeo/compare/v0.27.0...v0.28.0) (2027-01-01)
+
+
+### Features
+
+* choose the keys a rule's lighting shows on ([621a40d](https://github.com/o2csi/candeo/commit/621a40d60b4a2709b06e9b536c3d713ea0912243))
+* open a rule from Activity ([75ef1b7](https://github.com/o2csi/candeo/commit/75ef1b71ef2129eb8b3253cc87d1acbfd45d13eb))
+* tell people a new version is there ([d9ec88a](https://github.com/o2csi/candeo/commit/d9ec88aeed9439ad8cd166a02169254d0d1daaa1))
+
+
+### Bug Fixes
+
+* build the request on Linux, and announce what was found by hand ([26c6232](https://github.com/o2csi/candeo/commit/26c623291e88ef35294f3b6b15dde9fe672628ec))
+* keep a choice a newer version made in the settings ([d60ae91](https://github.com/o2csi/candeo/commit/d60ae91e69918236405cc5f2c52a837ba316d3ee))
+* keep the daily check on time after Check now ([618c523](https://github.com/o2csi/candeo/commit/618c523137330b199615d258652fc6c2459b1faa))
+* look for a new version with no window open ([a1ef16d](https://github.com/o2csi/candeo/commit/a1ef16d90da2cec48d8cb66115727a7bcd5e8981))
+* read the language as a text only ([aaea1d7](https://github.com/o2csi/candeo/commit/aaea1d769f7c29da48f46018ae6a5f1735c7fc05))
+
+
+### Documentation
+
+* say a game's lighting shows on the keys you choose ([4367aef](https://github.com/o2csi/candeo/commit/4367aef863c6afac7bee60f90f8b4aaaeef673bc))
+* say exactly what the version request carries ([#541](https://github.com/o2csi/candeo/issues/541)) ([a4e0e77](https://github.com/o2csi/candeo/commit/a4e0e774b21ebf1c3c390c6317c93d4183c61e72))
+* say how unknown choices reach the window ([ff3976c](https://github.com/o2csi/candeo/commit/ff3976c415a3f99af16283d5d98112fe62ed3581))
+* say in the listings how often Candeo asks ([#541](https://github.com/o2csi/candeo/issues/541)) ([1be32ef](https://github.com/o2csi/candeo/commit/1be32ef0cb42c656064c710cb4a8e5bb0552d839))
+* say when Candeo asks for a newer version ([14eb033](https://github.com/o2csi/candeo/commit/14eb033beeb8bcbef6d2c66881ae55ebba1fcf8d))
+* show the key choice in the Games screenshots ([864bb11](https://github.com/o2csi/candeo/commit/864bb1109a4a636f7c041366936d1e2b05e0e79d))
+* state Linux as experimental everywhere ([9187b4c](https://github.com/o2csi/candeo/commit/9187b4c11d97774e57298c343cca78672754c7d1))
+
 ## [0.27.0](https://github.com/o2csi/candeo/compare/v0.26.0...v0.27.0) (2027-01-01)
 
 
