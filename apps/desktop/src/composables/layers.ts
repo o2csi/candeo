@@ -790,6 +790,17 @@ export interface SavedItem {
   note?: string
   /** Left out: a cross in place of the check. */
   left?: boolean
+  /** What can be corrected, or left out whole: the user says which. */
+  choice?: {
+    /** What is wrong, a line each. */
+    wrong: string[]
+    /** What is put right, a line each. */
+    fix: string[]
+    leave: string
+    /** Whether it is left out. */
+    out: boolean
+    choose: (leave: boolean) => void
+  }
 }
 
 /** *What is saved*, for a layer (§5.2): the effect, the mask, the blend, the opacity. */

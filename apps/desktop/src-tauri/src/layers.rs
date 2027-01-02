@@ -228,7 +228,7 @@ pub struct PreviewBase {
 
 /// A blend as the file or the window names it; absent is *screen*
 /// (decision 5).
-fn blend_of(text: Option<&str>) -> Result<Blend, Failure> {
+pub(crate) fn blend_of(text: Option<&str>) -> Result<Blend, Failure> {
     match text {
         None => Ok(Blend::Screen),
         Some("cover") => Ok(Blend::Cover),
@@ -240,7 +240,7 @@ fn blend_of(text: Option<&str>) -> Result<Blend, Failure> {
 }
 
 /// An opacity, 0 to 100; absent is 100.
-fn opacity_of(opacity: Option<i64>) -> Result<u8, Failure> {
+pub(crate) fn opacity_of(opacity: Option<i64>) -> Result<u8, Failure> {
     match opacity {
         None => Ok(100),
         Some(value) => u8::try_from(value)

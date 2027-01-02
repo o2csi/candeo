@@ -7,6 +7,7 @@ import { message } from '../api/journal'
 import type {
   ImportedScene,
   ListedScene,
+  Repair,
   SceneLayer,
   ScenePreview,
   SceneReview,
@@ -109,6 +110,12 @@ export function sceneItems(
   ]
 }
 
+/** Whether a refusal is about the file chosen: another one may do. */
+export function ofTheFile(problem: unknown): boolean {
+  const code = (problem as Partial<Failure> | null)?.code
+  return typeof code === 'string' && code.startsWith('sceneFile')
+}
+
 /** The largest file read, in bytes: `MAX_BYTES` of `src-tauri/src/scenes/files.rs`. */
 const MAX_FILE_BYTES = 1024 * 1024
 
@@ -160,11 +167,11 @@ export function fileReviews(
 /** What taking a file in does in the view. */
 export interface ImportView {
   review: (text: string) => Promise<SceneReview>
-  add: (text: string) => Promise<ImportedScene>
+  add: (text: string, without: readonly number[]) => Promise<ImportedScene>
   /** Takes away the review shown, and what was said before. */
   clear: () => void
   show: (file: ReviewedFile) => void
-  refuse: (problem: unknown) => void
+  refuse: (problem: unknown, file: string) => void
   added: (scenes: ListedScene[], notice: string) => void
   /** Whether a device is there to preview a scene on. */
   hasTarget: () => boolean
@@ -177,20 +184,20 @@ export function sceneImports(view: ImportView) {
   /** Whether *Import* was confirmed and not answered yet. */
   let adding = false
   return {
-    async choose(file: Pick<File, 'size' | 'arrayBuffer'>): Promise<void> {
+    async choose(file: Pick<File, 'name' | 'size' | 'arrayBuffer'>): Promise<void> {
       if (adding) return
       view.clear()
       try {
         const read = await reviewLast(file)
         if (read) view.show(read)
       } catch (e) {
-        view.refuse(e)
+        view.refuse(e, file.name)
       }
     },
-    async add(text: string): Promise<void> {
+    async add(text: string, without: readonly number[]): Promise<void> {
       adding = true
       try {
-        const { name, scenes } = await view.add(text)
+        const { name, scenes } = await view.add(text, without)
         view.added(scenes, t('scenes.imported', { name }))
         if (view.hasTarget()) view.preview(name)
       } finally {
@@ -200,10 +207,42 @@ export function sceneImports(view: ImportView) {
   }
 }
 
+/** What is wrong with a value, and what replaces it. A text from the file is cut, and says so: it can be as long as the file. */
+function repairText(repair: Repair): { wrong: string; fix: string } {
+  const cut = cutName(repair.found, SAVED_NAME_MAX)
+  const found = cut === repair.found ? cut : `${cut}…`
+  switch (repair.field) {
+    case 'opacity':
+      return {
+        wrong: t('scenes.repair.opacity', { found }),
+        fix: t('scenes.repair.setOpacity', { set: repair.set }),
+      }
+    case 'floor':
+      return {
+        wrong: t('scenes.repair.floor', { found }),
+        fix: t('scenes.repair.setFloor', { set: repair.set }),
+      }
+    case 'blend':
+      return {
+        wrong: t('scenes.repair.blend', { found }),
+        fix: t('scenes.repair.setBlend', { blend: t('layers.blends.screen') }),
+      }
+    case 'follows':
+      return { wrong: t('scenes.repair.follows', { found }), fix: t('scenes.repair.setFollows') }
+  }
+}
+
+/** The layers of a file to go without, by their place, and how to change that. */
+export interface LeavingOut {
+  without: readonly number[]
+  leave: (place: number, out: boolean) => void
+}
+
 /** What a file brings: its name, its effect, its layers, and what is wrong with each. */
 export function reviewItems(
   review: SceneReview,
   effectName: (key: string) => string,
+  { without, leave }: LeavingOut,
 ): SavedItem[] {
   const row = (label: string, { effect, reason }: SceneLayer): SavedItem => ({
     label,
@@ -211,7 +250,8 @@ export function reviewItems(
     value: effect.startsWith('user:')
       ? t('scenes.yours', { effect: effectName(effect) })
       : effectName(effect),
-    ...(reason ? { note: message(reason), left: true } : {}),
+    // Said, and taken in all the same: it is there once its effect is.
+    ...(reason ? { note: message(reason) } : {}),
   })
   return [
     {
@@ -222,7 +262,23 @@ export function reviewItems(
         : {}),
     },
     row(t('scenes.base'), review.base),
-    ...review.layers.map((layer, i) => row(t('scenes.layer', { n: i + 1 }), layer)),
+    ...review.layers.map((layer, i): SavedItem => {
+      const item = row(t('scenes.layer', { n: i + 1 }), layer)
+      if (!layer.repairs?.length) return item
+      const out = without.includes(i + 1)
+      const texts = layer.repairs.map(repairText)
+      return {
+        ...item,
+        left: out,
+        choice: {
+          wrong: texts.map((r) => r.wrong),
+          fix: texts.map((r) => r.fix),
+          leave: t('scenes.repair.leave'),
+          out,
+          choose: (leaveOut) => leave(i + 1, leaveOut),
+        },
+      }
+    }),
   ]
 }
 

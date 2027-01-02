@@ -31,10 +31,14 @@ const props = defineProps<{
   items: readonly SavedItem[]
   /** The target's layout, for an item drawn on it. */
   layout: { keys: readonly KeyInfo[]; outline?: readonly OutlinePart[] } | null
+  /** Before the list, a paragraph each: why a file is refused. */
+  said?: readonly string[]
   /** Under the list: where it will appear. */
   note?: string
   /** *Save*, or *Rename*. */
   confirm: string
+  /** *Cancel*, unless there is nothing to cancel. */
+  cancel?: string
   /** Whether a name is taken, ignoring case: said before Rust is asked. */
   taken: (name: string) => boolean
   submit: (name: string) => Promise<void>
@@ -117,9 +121,13 @@ async function onSubmit(): Promise<void> {
 </script>
 
 <template>
-  <dialog ref="dialog" class="dialog" :aria-labelledby="`${uid}-title`" @cancel="onCancel" @keydown.esc="onEscape">
+  <dialog ref="dialog" class="dialog" :aria-labelledby="`${uid}-title`" :aria-describedby="said ? `${uid}-said` : undefined" @cancel="onCancel" @keydown.esc="onEscape">
     <form class="body" @submit.prevent="onSubmit">
       <h2 :id="`${uid}-title`">{{ title }}</h2>
+
+      <div v-if="said" :id="`${uid}-said`" class="said">
+        <p v-for="line in said" :key="line">{{ line }}</p>
+      </div>
 
       <label v-if="!fixed" class="name">
         <span>{{ t('layers.save.name') }}</span>
@@ -139,7 +147,7 @@ async function onSubmit(): Promise<void> {
       <div v-if="items.length" class="saved">
         <p :id="`${uid}-list`" class="list-title">{{ t('layers.save.whatIsSaved') }}</p>
         <ul class="list" :aria-labelledby="`${uid}-list`">
-          <li v-for="item in items" :key="item.label" class="item" :class="{ drawn: item.lit }">
+          <li v-for="(item, n) in items" :key="item.label" class="item" :class="{ drawn: item.lit }">
             <svg v-if="item.left" class="cross" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
               <path d="M2.5 2.5l7 7M9.5 2.5l-7 7" />
             </svg>
@@ -151,6 +159,29 @@ async function onSubmit(): Promise<void> {
               <RegionGlyph v-if="item.lit" size="tile" :layout="layout" :positions="item.lit" />
               <span :class="{ 'sr-only': item.lit }">{{ item.value }}</span>
               <span v-if="item.note" class="sub">{{ item.note }}</span>
+              <template v-if="item.choice">
+                <span :id="`${uid}-wrong-${n}`" class="wrong">
+                  <span v-for="line in item.choice.wrong" :key="line" class="sub">{{ line }}</span>
+                </span>
+                <span class="choices" role="radiogroup" :aria-label="item.label" :aria-describedby="`${uid}-wrong-${n}`">
+                  <label class="choice">
+                    <input class="sr-only" type="radio" :name="`${uid}-choice-${n}`" :checked="!item.choice.out" :disabled="busy" @change="item.choice.choose(false)" />
+                    <svg class="tick" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M2 6.5 4.8 9 10 3" />
+                  </svg>
+                    <span class="fixes">
+                      <span v-for="line in item.choice.fix" :key="line">{{ line }}</span>
+                    </span>
+                  </label>
+                  <label class="choice">
+                    <input class="sr-only" type="radio" :name="`${uid}-choice-${n}`" :checked="item.choice.out" :disabled="busy" @change="item.choice.choose(true)" />
+                    <svg class="bad" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+                    <path d="M2.5 2.5l7 7M9.5 2.5l-7 7" />
+                  </svg>
+                    <span>{{ item.choice.leave }}</span>
+                  </label>
+                </span>
+              </template>
             </span>
           </li>
         </ul>
@@ -160,7 +191,7 @@ async function onSubmit(): Promise<void> {
 
       <div class="buttons">
         <button type="button" class="ghost" :disabled="busy" @click="close">
-          {{ t('layers.save.cancel') }}
+          {{ cancel ?? t('layers.save.cancel') }}
         </button>
         <button
           ref="submitButton"
@@ -292,6 +323,57 @@ h2 {
 .sub {
   color: var(--text-muted);
   font-size: 12px;
+}
+
+.said {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-2);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gap-2);
+  margin-top: 4px;
+}
+
+/* Around the hidden radio, so that showing it focused scrolls to the choice. */
+.choice {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 3px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-md);
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.choice:has(:checked) {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.choice:has(:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.wrong,
+.fixes {
+  display: flex;
+  flex-direction: column;
+}
+
+.bad {
+  color: var(--bad);
 }
 
 .buttons {

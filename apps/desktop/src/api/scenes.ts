@@ -81,13 +81,22 @@ export interface SceneUndo {
   region?: string
 }
 
+/** A value no layer can run with, and what *Import* puts in its place. */
+export type Repair =
+  | { field: 'opacity' | 'floor'; found: string; set: number }
+  /** An unknown blend becomes *Screen*; an unknown source is no longer followed. */
+  | { field: 'blend' | 'follows'; found: string }
+
+/** A layer a file brings, and what is corrected in it. */
+export type BroughtLayer = SceneLayer & { repairs?: Repair[] }
+
 /** What a file brings, read by Rust and not saved; layers bottom to top. */
 export interface SceneReview {
   name: string
   /** The name it would take now, its own being taken. */
   renamed?: string
   base: SceneLayer
-  layers: SceneLayer[]
+  layers: BroughtLayer[]
 }
 
 /** The scenes once a file's was added, and the name it took. */
@@ -145,9 +154,12 @@ export function reviewSceneFile(text: string): Promise<SceneReview> {
   return invoke('review_scene_file', { text })
 }
 
-/** Adds the scene of a file, last, under the first free name. */
-export function importScene(text: string): Promise<ImportedScene> {
-  return invoke('import_scene', { text })
+/**
+ * Adds the scene of a file, last, under the first free name: corrected, and
+ * without the layers at these places, from the bottom, the first being 1.
+ */
+export function importScene(text: string, without: readonly number[]): Promise<ImportedScene> {
+  return invoke('import_scene', { text, without })
 }
 
 /** Previews a scene on a target, and says what it is there. */
