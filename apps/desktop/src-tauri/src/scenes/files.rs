@@ -1,5 +1,5 @@
 //! A scene as a file, given to someone or taken in (`docs/design/scenes.md`
-//! §7): data only, in a format of its own, read the same way both ways.
+//! §7): data only, in a format of its own, with the same fields both ways.
 //!
 //! A file comes from a stranger. Whatever this version does not know refuses it
 //! instead of being dropped: a mask read without a field it does not know can
@@ -156,7 +156,8 @@ fn checked_layer(value: &Value) -> Option<Value> {
     Some(layer.into())
 }
 
-/// A value no layer can run with, and what is put in its place.
+/// A value of a layer's look that is out of range or unknown, and what is put
+/// in its place.
 #[derive(Serialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase", tag = "field")]
 pub enum Repair {
@@ -248,8 +249,8 @@ fn brought(value: &Value) -> Option<Brought> {
     })
 }
 
-/// A scene the format can hold, or `None`: the one reading of what goes out and
-/// of what comes in.
+/// A scene the format can hold, or `None`, as it goes out. What comes in has the
+/// same fields, and is corrected besides ([`brought`]).
 fn checked(value: &Value) -> Option<SceneRecord> {
     SceneRecord::read(&formed(value)?)
 }

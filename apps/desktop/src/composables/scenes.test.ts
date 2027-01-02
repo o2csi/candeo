@@ -335,19 +335,19 @@ describe("a scene's file", () => {
     const items = reviewItems(review, named, { without: [3], leave }).slice(2)
     expect(items.map(({ left, choice }) => [left ?? false, choice?.out])).toEqual([
       [false, undefined],
-      // Its effect is missing: the cross stays, the correction is still chosen.
-      [true, false],
+      // Its effect is missing, and the layer is taken in all the same.
+      [false, false],
       [true, true],
     ])
     expect(items[1].choice).toMatchObject({
-      wrong: ['Opacity of 300 %, outside 0 to 100', `“${'y'.repeat(64)}” is not a blend Candeo knows`],
+      wrong: ['Opacity of 300 %, outside 0 to 100', `“${'y'.repeat(64)}…” is not a blend Candeo knows`],
       fix: ['Set 100 %', 'Set Screen'],
       leave: 'Without this layer',
     })
     expect(items[2].choice).toMatchObject({
       wrong: [
         'Minimum opacity of -5 %, outside 0 to 100',
-        `The opacity follows “${'x'.repeat(64)}”, which Candeo does not know`,
+        `The opacity follows “${'x'.repeat(64)}…”, which Candeo does not know`,
       ],
       fix: ['Set the minimum to 0 %', 'Stop following it'],
     })

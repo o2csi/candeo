@@ -207,9 +207,10 @@ export function sceneImports(view: ImportView) {
   }
 }
 
-/** What is wrong with a value, and what replaces it. A text from the file is cut: it can be as long as the file. */
+/** What is wrong with a value, and what replaces it. A text from the file is cut, and says so: it can be as long as the file. */
 function repairText(repair: Repair): { wrong: string; fix: string } {
-  const found = cutName(repair.found, SAVED_NAME_MAX)
+  const cut = cutName(repair.found, SAVED_NAME_MAX)
+  const found = cut === repair.found ? cut : `${cut}…`
   switch (repair.field) {
     case 'opacity':
       return {
@@ -267,7 +268,8 @@ export function reviewItems(
       const texts = layer.repairs.map(repairText)
       return {
         ...item,
-        left: item.left || out,
+        // Whether it is taken in: a missing effect, said beside, does not prevent it.
+        left: out,
         choice: {
           wrong: texts.map((r) => r.wrong),
           fix: texts.map((r) => r.fix),

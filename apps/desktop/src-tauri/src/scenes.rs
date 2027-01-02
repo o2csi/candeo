@@ -2985,7 +2985,8 @@ mod tests {
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         std::fs::write(file, "{").unwrap();
         let brought = in_file(&scene("Calm", "shipped:Rain", json!([])));
-        assert!(files::review(&bench.store, &brought).is_err());
+        let review = files::review(&bench.store, &brought);
+        assert_eq!(code(review), "settingsUnreadable");
     }
 
     #[test]
@@ -3330,6 +3331,7 @@ mod tests {
             json!({ "blend": 1 }),
             json!({ "follows": { "source": 1 } }),
             json!({ "follows": { "source": "signal:a", "floor": "300" } }),
+            json!({ "follows": { "source": "signal:a", "floor": 101.5 } }),
             json!({ "opacity": 300, "later": 1 }),
             json!({ "follows": { "source": "moon", "later": 1 } }),
             json!({ "follows": { "source": "moon", "floor": "300" } }),
@@ -3356,9 +3358,9 @@ mod tests {
         // What a layer holds, what is said of it, and what is kept.
         let cases = [
             (
-                json!({ "opacity": 101 }),
+                json!({ "opacity": 101, "values": { "r": 9 }, "mask": { "group": "wasd" } }),
                 json!({ "field": "opacity", "found": "101", "set": 100 }),
-                json!({ "opacity": 100 }),
+                json!({ "opacity": 100, "values": { "r": 9 }, "mask": { "group": "wasd" } }),
             ),
             (
                 json!({ "opacity": 9_223_372_036_854_775_808_u64 }),
@@ -3402,7 +3404,8 @@ mod tests {
             let layer = serde_json::to_value(&review.layers[0]).unwrap();
             // What is wrong with its effect is said as well.
             assert_eq!(layer["reason"]["code"], "sceneEffectMissing");
-            assert_eq!(layer["repairs"][0], said);
+            let said = (!said.is_null()).then(|| json!([said]));
+            assert_eq!(layer.get("repairs"), said.as_ref());
             bench.import(&file).unwrap();
             assert_eq!(
                 bench.settings().scenes[n]["layers"][0],
