@@ -137,8 +137,10 @@ The tray, the rules and the assistants do not offer scenes.
 ## 7. As a file
 
 *Export…*, in a scene's menu, writes `Calm evening.candeo.json` in the Downloads
-folder; the icon beside *Layers* writes the lighting applied (§6). A layer that
-cannot run is left out of that one, and said, as when saving. *Import…* reads such a file, says what it brings, and adds it.
+folder; the icon beside *Layers* writes the lighting applied (§6). It follows
+the rules of §2: a missing effect refuses the whole, a layer that cannot run for
+a reason of its own is left out and said. *Import…* reads such a file, says what
+it brings, and adds it.
 
 ```json
 {

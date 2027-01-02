@@ -199,8 +199,6 @@ import KeyboardSimulator from '../components/KeyboardSimulator.vue'
 import RegionGlyph from '../components/RegionGlyph.vue'
 import WelcomePanel from '../components/WelcomePanel.vue'
 import {
-  cutName,
-  SAVED_NAME_MAX,
   applyLabel,
   atLimit,
   BASE,
@@ -856,7 +854,8 @@ async function followDevice(): Promise<void> {
 watch(targetId, () => {
   // What the previous target's row previewed is not this one's.
   leaveRow()
-  sceneLeft.value = null
+  // A file stays where it was written: what it lacks is said until closed.
+  if (sceneLeft.value?.file === undefined) sceneLeft.value = null
   pending.value = { look: {} }
   if (loaded.value) void followDevice()
 })
@@ -3075,8 +3074,8 @@ async function askScene(update: string | null): Promise<void> {
   }
 }
 
-/** The layers a lighting was just saved or exported without, until closed. */
-const sceneLeft = ref<{ said: string; layers: readonly SceneLayer[] } | null>(null)
+/** The layers a lighting was just saved without, or exported in `file`, until closed. */
+const sceneLeft = ref<{ said: string; layers: readonly SceneLayer[]; file?: string } | null>(null)
 
 /** Why the lighting kept for the target cannot leave it, by the two buttons of its layers' title. */
 const keepRefused = computed(() =>
@@ -3090,17 +3089,15 @@ const keepRefused = computed(() =>
 /** The lighting applied, in a file named after its effect; the gallery keeps nothing of it. */
 async function giveLighting(): Promise<void> {
   const where = target.value
-  const effect = effectName(lastAppliedOn(where))
-  if (!where || effect === null || working.value) return
+  if (!where || working.value) return
   problem.value = null
   sceneFileSaid.value = null
   sceneLeft.value = null
   working.value = true
   try {
-    const name = cutName(effect, SAVED_NAME_MAX)
-    const { file, leftOut } = await exportLighting(name, where)
+    const { name, file, leftOut } = await exportLighting(where)
     if (leftOut.length > 0) {
-      sceneLeft.value = { said: t('scenes.exportedWithout', { name, file }), layers: leftOut }
+      sceneLeft.value = { said: t('scenes.exportedWithout', { name, file }), layers: leftOut, file }
     } else {
       sceneFileSaid.value = t('scenes.exported', { name, file })
     }

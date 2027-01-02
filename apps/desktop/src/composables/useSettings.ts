@@ -1288,8 +1288,8 @@ export function useSettings() {
   }
 
   /** Writes a target's lighting in a file, without saving it in the gallery. */
-  function exportLighting(name: string, target: Target): Promise<ExportedLighting> {
-    return onceSettled(target, (at) => sceneApi.exportLighting(name, at))
+  function exportLighting(target: Target): Promise<ExportedLighting> {
+    return onceSettled(target, sceneApi.exportLighting)
   }
 
   /** Holds {@link replacing} while a command replaces a device's lighting whole. */

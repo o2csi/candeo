@@ -2717,13 +2717,14 @@ mod tests {
         }
     }
 
-    /// What the share button does, without the gallery: the file a scene saved
-    /// then exported would give, the layers left out said, nothing kept.
+    /// What the share button does: the lighting of its target in a new file,
+    /// the layers left out said, the gallery and the files there untouched.
     #[test]
     fn a_lighting_is_exported_without_saving_it() {
         let bench = Bench::new();
         let aim = whole(deathstalker());
         let DeviceRef { vid, pid } = aim.device;
+        bench.write_scenes(json!([scene("Paint", "user:Other", json!([]))]));
         bench.change(|s| {
             s.saved_masks = of_json(json!([{ "id": "k1", "name": "Mine", "keys": ["1e"] }]))
         });
@@ -2733,30 +2734,73 @@ mod tests {
         ]);
         bench.light(&aim, "user:Paint", json!({ "r": 200 }), layers);
         let before = bench.settings();
+        let share = |aim: &Aim| files::export_kept(&bench.store, aim, &bench.downloads());
+        let held = |file: &str| {
+            let text = std::fs::read_to_string(bench.downloads().join(file)).unwrap();
+            serde_json::from_str::<Value>(&text).unwrap()
+        };
 
-        let now = |name: &str| files::exported_now(&before, &bench.store, &aim, name);
-        let (name, text, left_out) = now(" Paint ").unwrap();
-        assert_eq!(name, "Paint");
+        let first = share(&aim).unwrap();
         assert_eq!(
-            serde_json::from_str::<Value>(&text).unwrap(),
-            json!({ "candeo": "scene", "version": 1, "scene": {
-                "name": "Paint", "vid": vid, "pid": pid, "effect": "user:Paint",
-                "values": { "r": 200, "g": 20 },
-                "layers": [{ "effect": "user:Other", "values": { "r": 9, "g": 20 },
-                    "mask": { "keys": ["1e"] } }]
-            } })
+            (first.name.as_str(), first.file.as_str()),
+            ("Paint", "Paint.candeo.json")
         );
-        let codes: Vec<_> = left_out
+        let expected = json!({ "candeo": "scene", "version": 1, "scene": {
+            "name": "Paint", "vid": vid, "pid": pid, "effect": "user:Paint",
+            "values": { "r": 200, "g": 20 },
+            "layers": [{ "effect": "user:Other", "values": { "r": 9, "g": 20 },
+                "mask": { "keys": ["1e"] } }]
+        } });
+        assert_eq!(held("Paint.candeo.json"), expected);
+        let codes: Vec<_> = first
+            .left_out
             .iter()
             .map(|r| r.reason.as_ref().unwrap().code)
             .collect();
         assert_eq!(codes, ["layerBlendUnknown"]);
-        assert!(bench.settings().scenes.is_empty());
 
-        assert_eq!(code(now(" ")), "sceneNameEmpty");
+        // The same again: another file, and the first as it was.
+        bench.light(&aim, "user:Paint", json!({ "r": 1 }), json!([]));
+        assert_eq!(share(&aim).unwrap().file, "Paint (2).candeo.json");
+        assert_eq!(held("Paint.candeo.json"), expected);
+        assert_eq!(held("Paint (2).candeo.json")["scene"]["values"]["r"], 1);
+        assert_eq!(bench.settings().scenes, before.scenes);
+
+        // An effect missing refuses the whole, as saving does.
+        let gone = json!([{ "id": "l1", "effect": "user:Gone" }]);
+        bench.light(&aim, "user:Paint", json!({}), gone);
+        assert_eq!(code(share(&aim)), "sceneEffectMissing");
         let bare = Bench::new();
-        let refused = files::exported_now(&bare.settings(), &bare.store, &aim, "Paint");
+        let refused = files::export_kept(&bare.store, &aim, &bare.downloads());
         assert_eq!(code(refused), "sceneNoBase");
+        assert_eq!(bench.exported().len(), 2);
+    }
+
+    #[test]
+    fn an_exported_region_is_its_own_lighting() {
+        let bench = Bench::new();
+        let (a, b) = (on(two_regions(), "a"), on(two_regions(), "b"));
+        let DeviceRef { vid, pid } = a.device;
+        bench.change(|s| s.set_split(vid, pid, Some(&["a", "b"])));
+        bench.light(&a, "user:Paint", json!({ "r": 1 }), json!([]));
+        bench.light(&b, "user:Other", json!({ "r": 2 }), json!([]));
+        for (aim, name) in [(&a, "Paint"), (&b, "Other")] {
+            let shared = files::export_kept(&bench.store, aim, &bench.downloads());
+            assert_eq!(shared.unwrap().name, name);
+        }
+    }
+
+    /// A name that counts more than 64 UTF-16 units is no longer than the limit.
+    #[test]
+    fn an_exported_lighting_bears_the_whole_name_of_its_effect() {
+        let bench = Bench::new();
+        let aim = whole(deathstalker());
+        let name = format!("{}Wave", "🌈".repeat(34));
+        bench.effect(&name, PAINT);
+        bench.light(&aim, &format!("user:{name}"), json!({}), json!([]));
+        let shared = files::export_kept(&bench.store, &aim, &bench.downloads()).unwrap();
+        assert_eq!(shared.name, name);
+        assert_eq!(shared.file, format!("{name}.candeo.json"));
     }
 
     /// Every field a scene's file can hold.

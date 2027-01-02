@@ -935,7 +935,7 @@ describe('scenes', () => {
 
   async function ready() {
     sceneApi.saveScene.mockResolvedValue({ scenes: [calm], leftOut: [] })
-    sceneApi.exportLighting.mockResolvedValue({ file: 'Wave.candeo.json', leftOut: [] })
+    sceneApi.exportLighting.mockResolvedValue({ name: 'Wave', file: 'Wave.candeo.json', leftOut: [] })
     sceneApi.updateScene.mockResolvedValue({ scenes: [calm], leftOut: [] })
     sceneApi.applyScene.mockResolvedValue({ application: 1, name: 'Calm', device: keyboard })
     const s = await fresh()
@@ -944,7 +944,7 @@ describe('scenes', () => {
       save: () => s.saveScene('Calm', keyboard),
       update: () => s.updateScene('Calm', keyboard),
       apply: () => s.applyScene('Calm', keyboard),
-      share: () => s.exportLighting('Calm', keyboard),
+      share: () => s.exportLighting(keyboard),
     }
     const called = {
       save: sceneApi.saveScene,
@@ -970,7 +970,9 @@ describe('scenes', () => {
     expect(called[command]).not.toHaveBeenCalled()
     write.resolve()
     await done
-    expect(called[command]).toHaveBeenCalledExactlyOnceWith('Calm', keyboard)
+    expect(called[command]).toHaveBeenCalledExactlyOnceWith(
+      ...(command === 'share' ? [keyboard] : ['Calm', keyboard]),
+    )
   })
 
   it.each(commands)('%s waits for a binding of the base', async (command) => {
