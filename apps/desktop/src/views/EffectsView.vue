@@ -3076,7 +3076,7 @@ async function askScene(update: string | null): Promise<void> {
 /** The layers a lighting was just saved without, until closed or another target is picked. */
 const sceneLeft = ref<{ said: string; layers: readonly LeftOut[] } | null>(null)
 
-/** What the last file exported lacks, until closed or another is written. */
+/** What the last file written from *Layers* lacks, while this view is open: until closed or the next one. */
 const fileLeft = ref<{ said: string; layers: readonly LeftOut[] } | null>(null)
 
 function leftLine(l: LeftOut): string {
