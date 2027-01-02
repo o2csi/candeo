@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.29.0](https://github.com/o2csi/candeo/compare/v0.28.0...v0.29.0) (2027-01-02)
+
+
+### Features
+
+* check a lighting file's values before importing it ([117f255](https://github.com/o2csi/candeo/commit/117f25506331a92bf8fe95c27a0facc7db9baf27))
+* save or export a lighting from its layers ([36a53dc](https://github.com/o2csi/candeo/commit/36a53dcf4f146b9cc8882a5c33a61787f08e6e93))
+
+
+### Bug Fixes
+
+* cross out only the layers left out of an import ([c7c6029](https://github.com/o2csi/candeo/commit/c7c6029e33bbdfab42d2ee52f6e9c423d68d9868))
+* name an exported lighting after what was read ([db2a6ef](https://github.com/o2csi/candeo/commit/db2a6ef84b7e1b1f8b46fcd8e4503e62adc8fcfb))
+* say what a correction replaces, and mark the layers taken in ([58cfa3c](https://github.com/o2csi/candeo/commit/58cfa3cc0fec89d52f276874a862fa9cd28b449e))
+* say which layer an export leaves out ([5d5a209](https://github.com/o2csi/candeo/commit/5d5a20996053c3429e97b44e01142f10ff971c9a))
+* show the exact value, and lock the choices during an import ([aad910c](https://github.com/o2csi/candeo/commit/aad910c9ceb5414641d4408fad6d11580cc6b6b2))
+
+
+### Documentation
+
+* call a device's saved lighting a lighting ([c6926cc](https://github.com/o2csi/candeo/commit/c6926cc82a7f32016911cefdd099fca59d43e3ec))
+* say how long the notice of an export lasts ([3dd763d](https://github.com/o2csi/candeo/commit/3dd763df1c464c0a78e3e8cb3db1c94782b24b5a))
+
 ## [0.28.0](https://github.com/o2csi/candeo/compare/v0.27.0...v0.28.0) (2027-01-01)
 
 
