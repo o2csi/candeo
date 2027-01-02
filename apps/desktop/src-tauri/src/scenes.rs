@@ -2705,7 +2705,7 @@ mod tests {
 
     impl Bench {
         fn import(&self, text: &str) -> CmdResult<files::ImportedScene> {
-            files::import(&self.store, &self.memory, text)
+            files::import(&self.store, &self.memory, text, &[])
         }
 
         /// What *Export…* does, in a folder of the bench.
@@ -2962,7 +2962,11 @@ mod tests {
         );
         let held = cfg!(windows).then_some("sceneEffectUnreadable");
         assert_eq!(
-            review.layers.iter().map(said).collect::<Vec<_>>(),
+            review
+                .layers
+                .iter()
+                .map(|l| said(&l.row))
+                .collect::<Vec<_>>(),
             [
                 row("user:Same", Some("sceneEffectMissing")),
                 row("user:Fresh", Some("sceneEffectNotReady")),
@@ -3245,6 +3249,91 @@ mod tests {
             .unwrap();
         let kept = &bench.settings().scenes[4]["layers"];
         assert_eq!(kept.as_array().unwrap().len(), 7);
+    }
+
+    #[test]
+    fn a_value_no_layer_can_run_with_is_said_then_corrected_or_left_out() {
+        let bench = Bench::new();
+        bench.effect("Paint", PAINT);
+        let wrong = |fields: Value| {
+            let mut layer = json!({ "effect": "user:Paint", "values": {} });
+            layer
+                .as_object_mut()
+                .unwrap()
+                .extend(fields.as_object().unwrap().clone());
+            layer
+        };
+        let of = |layers: Value| {
+            let mut scene = scene("Calm", "user:Paint", layers);
+            scene["values"] = json!({});
+            scene
+        };
+        let brought = of(json!([
+            wrong(json!({ "opacity": 300, "blend": "later" })),
+            wrong(json!({ "opacity": -1, "follows": { "source": "moon", "floor": 300 } })),
+            wrong(json!({ "opacity": 100, "blend": "add",
+                "follows": { "source": "signal:a", "floor": 101 } })),
+            wrong(json!({ "opacity": 0, "blend": "multiply",
+                "follows": { "source": "signal:a", "floor": 100 } })),
+        ]));
+        let file = in_file(&brought);
+
+        let review = files::review(&bench.store, &file).unwrap();
+        assert_eq!(
+            serde_json::to_value(&review.layers).unwrap(),
+            json!([
+                { "effect": "user:Paint", "repairs": [
+                    { "field": "opacity", "found": 300, "set": 100 },
+                    { "field": "blend", "found": "later" },
+                ] },
+                { "effect": "user:Paint", "repairs": [
+                    { "field": "opacity", "found": -1, "set": 0 },
+                    { "field": "follows", "found": "moon" },
+                ] },
+                { "effect": "user:Paint", "repairs": [
+                    { "field": "floor", "found": 101, "set": 100 },
+                ] },
+                { "effect": "user:Paint" },
+            ])
+        );
+        assert!(bench.settings().scenes.is_empty());
+
+        let corrected = [
+            json!({ "effect": "user:Paint", "opacity": 100 }),
+            json!({ "effect": "user:Paint", "opacity": 0 }),
+            json!({ "effect": "user:Paint", "opacity": 100, "blend": "add",
+                "follows": { "source": "signal:a", "floor": 100 } }),
+            json!({ "effect": "user:Paint", "opacity": 0, "blend": "multiply",
+                "follows": { "source": "signal:a", "floor": 100 } }),
+        ];
+        bench.import(&file).unwrap();
+        assert_eq!(bench.settings().scenes[0]["layers"], json!(corrected));
+        // Every layer runs: none is left inactive after the import.
+        let aim = whole(deathstalker());
+        assert_eq!(reasons(&bench.preview("Calm", &aim)), [None; 4]);
+        bench.engine.stop_all();
+
+        files::import(&bench.store, &bench.memory, &file, &[1, 3]).unwrap();
+        assert_eq!(
+            bench.settings().scenes[1]["layers"],
+            json!([corrected[1], corrected[3]])
+        );
+
+        // Of another type, it is not a value to correct.
+        for fields in [
+            json!({ "opacity": "300" }),
+            json!({ "opacity": 300.5 }),
+            json!({ "blend": 1 }),
+            json!({ "follows": { "source": 1 } }),
+            json!({ "follows": { "source": "signal:a", "floor": "300" } }),
+            json!({ "opacity": 300, "later": 1 }),
+            json!({ "follows": { "source": "moon", "later": 1 } }),
+            json!({ "follows": { "source": "moon", "floor": "300" } }),
+        ] {
+            let text = in_file(&of(json!([wrong(fields)])));
+            assert_eq!(code(bench.import(&text)), "sceneFileInvalid", "{text}");
+        }
+        assert_eq!(bench.settings().scenes.len(), 2);
     }
 
     #[test]

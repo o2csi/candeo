@@ -2479,7 +2479,7 @@ function leaveRow(): void {
   selecting.value = null
   draft.value = null
   // A file's review is about no row.
-  if (dialog.value?.kind !== 'importScene') dialog.value = null
+  if (!importDialogOpen()) dialog.value = null
   maskDeleted.value = null
 }
 
@@ -3166,14 +3166,15 @@ const imports = sceneImports({
   clear: () => {
     problem.value = null
     sceneFileSaid.value = null
-    if (dialog.value?.kind === 'importScene') dialog.value = null
+    if (importDialogOpen()) dialog.value = null
   },
   // Never in place of a dialog opened meanwhile.
   show: (file) => {
-    if (dialog.value === null) dialog.value = { kind: 'importScene', ...file }
+    if (dialog.value === null) dialog.value = { kind: 'importScene', ...file, without: [] }
   },
-  refuse: (e) => {
-    problem.value = e
+  refuse: (e, file) => {
+    if (dialog.value === null) dialog.value = { kind: 'importRefused', file, problem: e }
+    else problem.value = e
   },
   added: (list, notice) => {
     installScenes(list)
@@ -3325,8 +3326,14 @@ type Dialog =
   | { kind: 'renameLayer'; name: string }
   | { kind: 'scene'; where: Target; content: SceneContent; update: string | null }
   | { kind: 'renameScene'; name: string }
-  | { kind: 'importScene'; text: string; review: SceneReview }
+  | { kind: 'importScene'; text: string; review: SceneReview; without: number[] }
+  | { kind: 'importRefused'; file: string; problem: unknown }
 const dialog = ref<Dialog | null>(null)
+
+/** A file is taken in for the library, whatever the target shown. */
+function importDialogOpen(): boolean {
+  return dialog.value?.kind === 'importScene' || dialog.value?.kind === 'importRefused'
+}
 
 interface DialogContent {
   title: string
@@ -3334,8 +3341,10 @@ interface DialogContent {
   /** The name stays: an update. */
   fixed?: boolean
   items: SavedItem[]
+  said?: string[]
   note?: string
   confirm: string
+  cancel?: string
   taken: (name: string) => boolean
   submit: (name: string) => Promise<void>
 }
@@ -3423,11 +3432,29 @@ const dialogContent = computed<DialogContent | null>(() => {
       title: t('scenes.importTitle'),
       name: d.review.name,
       fixed: true,
-      items: reviewItems(d.review, (id) => effectName(id) ?? nameOfKey(id)),
+      items: reviewItems(d.review, (id) => effectName(id) ?? nameOfKey(id), {
+        without: d.without,
+        leave: (place, out) => {
+          d.without = out ? [...d.without, place] : d.without.filter((p) => p !== place)
+        },
+      }),
       note: t('scenes.importNote'),
       confirm: t('scenes.importConfirm'),
       taken: () => false,
-      submit: () => imports.add(d.text),
+      submit: () => imports.add(d.text, d.without),
+    }
+  }
+  if (d.kind === 'importRefused') {
+    return {
+      title: t('scenes.refusedTitle'),
+      name: '',
+      fixed: true,
+      items: [],
+      said: [d.file, message(d.problem), t('scenes.refusedNothing')],
+      confirm: t('scenes.refusedAnother'),
+      cancel: t('scenes.refusedClose'),
+      taken: () => false,
+      submit: async () => sceneFileInput.value?.click(),
     }
   }
   if (d.kind === 'renameScene') {
@@ -4617,8 +4644,10 @@ onBeforeUnmount(() => {
         :fixed="dialogContent.fixed"
         :items="dialogContent.items"
         :layout="board"
+        :said="dialogContent.said"
         :note="dialogContent.note"
         :confirm="dialogContent.confirm"
+        :cancel="dialogContent.cancel"
         :taken="dialogContent.taken"
         :submit="dialogContent.submit"
         @close="dialog = null"

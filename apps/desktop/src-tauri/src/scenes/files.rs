@@ -19,7 +19,9 @@ use super::{
     capture, effect_name, Aim, Effects, LayerRow, LeftOut, ListedScene, SceneRecord, Scenes,
 };
 use crate::failure::Failure;
-use crate::layers::MAX_LAYERS;
+use crate::layers::{blend_of, opacity_of, MAX_LAYERS};
+use crate::runtime::dimming::Dimming;
+use crate::runtime::is_source;
 use crate::storage::{Settings, Store, MAX_NAME_LEN};
 use crate::{CmdResult, DeviceRef};
 
@@ -154,9 +156,100 @@ fn checked_layer(value: &Value) -> Option<Value> {
     Some(layer.into())
 }
 
+/// A value no layer can run with, and what is put in its place.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase", tag = "field")]
+pub enum Repair {
+    Opacity {
+        found: i64,
+        set: i64,
+    },
+    Floor {
+        found: i64,
+        set: i64,
+    },
+    /// An unknown blend: the layer takes the default one, *screen*.
+    Blend {
+        found: String,
+    },
+    /// A source nothing gives: the opacity follows nothing.
+    Follows {
+        found: String,
+    },
+}
+
+/// Corrects what a layer's look cannot have, by the checks the layers
+/// themselves go through, and says what was. A value of another type is not
+/// one to correct: the file is refused.
+fn repaired(layer: &mut Map<String, Value>) -> Vec<Repair> {
+    let mut repairs = Vec::new();
+    let whole = |value: Option<&Value>| value.and_then(Value::as_i64);
+    if let Some(found) = whole(layer.get("opacity")).filter(|o| opacity_of(Some(*o)).is_err()) {
+        let set = found.clamp(0, 100);
+        layer.insert("opacity".into(), set.into());
+        repairs.push(Repair::Opacity { found, set });
+    }
+    let blend = layer.get("blend").and_then(Value::as_str);
+    if let Some(found) = blend.filter(|b| blend_of(Some(b)).is_err()) {
+        let found = found.to_owned();
+        layer.remove("blend");
+        repairs.push(Repair::Blend { found });
+    }
+    let follows = layer.get_mut("follows").and_then(Value::as_object_mut);
+    let Some(follows) = follows else {
+        return repairs;
+    };
+    let floor = whole(follows.get("floor")).filter(|f| !(0..=100).contains(f));
+    let set = floor.map(|f| f.clamp(0, 100));
+    if let Some(set) = set {
+        follows.insert("floor".into(), set.into());
+    }
+    // Only one that can be read: another is refused with the file.
+    match Dimming::deserialize(&Value::from(follows.clone())) {
+        Ok(read) if !is_source(&read.source) => {
+            layer.remove("follows");
+            repairs.push(Repair::Follows { found: read.source });
+        }
+        _ => repairs.extend(
+            floor
+                .zip(set)
+                .map(|(found, set)| Repair::Floor { found, set }),
+        ),
+    }
+    repairs
+}
+
+/// A file's scene, corrected, and what was in each of its layers.
+struct Brought {
+    scene: SceneRecord,
+    /// As many as the scene has layers.
+    repairs: Vec<Vec<Repair>>,
+}
+
+/// A scene as a file brings it. Its fields are judged first: nothing unknown
+/// goes away with what is corrected.
+fn brought(value: &Value) -> Option<Brought> {
+    let mut value = formed(value)?;
+    let layers = value.get_mut("layers").and_then(Value::as_array_mut);
+    let repairs = layers
+        .into_iter()
+        .flatten()
+        .map(|layer| layer.as_object_mut().map(repaired).unwrap_or_default())
+        .collect();
+    Some(Brought {
+        scene: SceneRecord::read(&value)?,
+        repairs,
+    })
+}
+
 /// A scene the format can hold, or `None`: the one reading of what goes out and
 /// of what comes in.
 fn checked(value: &Value) -> Option<SceneRecord> {
+    SceneRecord::read(&formed(value)?)
+}
+
+/// A scene with no field but the format's, and none that is `null`.
+fn formed(value: &Value) -> Option<Value> {
     let known = [
         "name", "vid", "pid", "effect", "values", "bindings", "layers",
     ];
@@ -176,11 +269,11 @@ fn checked(value: &Value) -> Option<SceneRecord> {
             .collect::<Option<Vec<_>>>()?
             .into();
     }
-    SceneRecord::read(&scene.into())
+    Some(scene.into())
 }
 
 /// The scene a file holds, or why it is refused.
-fn read(text: &str) -> CmdResult<SceneRecord> {
+fn read(text: &str) -> CmdResult<Brought> {
     let not_a_scene = || Failure::new("sceneFileInvalid");
     if text.len() > MAX_BYTES {
         return Err(too_large());
@@ -206,7 +299,7 @@ fn read(text: &str) -> CmdResult<SceneRecord> {
     }
     let Once(file) = serde_json::from_str(text).map_err(|_| not_a_scene())?;
     object(&file, &["candeo", "version", "scene"])
-        .and_then(|file| checked(file.get("scene")?))
+        .and_then(|file| brought(file.get("scene")?))
         .ok_or_else(not_a_scene)
 }
 
@@ -305,6 +398,16 @@ pub(super) fn exported(settings: &Settings, name: &str) -> CmdResult<(String, St
 
 // ---------------------------------------------------------------- commands
 
+/// A layer a file brings.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct BroughtLayer {
+    #[serde(flatten)]
+    pub row: LayerRow,
+    /// What *Import* corrects in it, unless it is left out.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub repairs: Vec<Repair>,
+}
+
 /// What a file brings, and what its effects are here.
 #[derive(Serialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -315,11 +418,11 @@ pub struct SceneReview {
     pub renamed: Option<String>,
     pub base: LayerRow,
     /// Bottom to top.
-    pub layers: Vec<LayerRow>,
+    pub layers: Vec<BroughtLayer>,
 }
 
 pub(super) fn review(store: &Store, text: &str) -> CmdResult<SceneReview> {
-    let scene = read(text)?;
+    let Brought { scene, repairs } = read(text)?;
     // First: without the settings, a built-in effect would be called missing.
     let settings = store.read_settings()?;
     let layers = scene.layers.iter().map(|l| l.effect.as_str());
@@ -337,7 +440,15 @@ pub(super) fn review(store: &Store, text: &str) -> CmdResult<SceneReview> {
         renamed: (free != name).then_some(free),
         name,
         base: row(&scene.effect),
-        layers: scene.layers.iter().map(|l| row(&l.effect)).collect(),
+        layers: scene
+            .layers
+            .iter()
+            .zip(repairs)
+            .map(|(layer, repairs)| BroughtLayer {
+                row: row(&layer.effect),
+                repairs,
+            })
+            .collect(),
     })
 }
 
@@ -349,9 +460,21 @@ pub struct ImportedScene {
     pub scenes: Vec<ListedScene>,
 }
 
-/// Adds the scene of a file, last of the list, under the first free name.
-pub(super) fn import(store: &Store, memory: &Scenes, text: &str) -> CmdResult<ImportedScene> {
-    let mut scene = read(text)?;
+/// Adds the scene of a file, last of the list, under the first free name:
+/// corrected, and without the layers at the places `without`, from the bottom,
+/// the first being 1.
+pub(super) fn import(
+    store: &Store,
+    memory: &Scenes,
+    text: &str,
+    without: &[usize],
+) -> CmdResult<ImportedScene> {
+    let Brought { mut scene, .. } = read(text)?;
+    let mut place = 0;
+    scene.layers.retain(|_| {
+        place += 1;
+        !without.contains(&place)
+    });
     let mut settings = store.read_settings()?;
     scene.name = settings.free_scene_name(scene.name.trim());
     settings.scenes.push(scene.written()?);
@@ -433,8 +556,10 @@ pub fn review_scene_file(app: AppHandle, text: String) -> CmdResult<SceneReview>
     review(&crate::storage::store(&app)?, &text)
 }
 
-/// Reads the text again, whole, and adds its scene.
+/// Reads the text again, whole, and adds its scene, without the layers the
+/// user preferred to leave out.
 #[tauri::command]
-pub fn import_scene(app: AppHandle, text: String) -> CmdResult<ImportedScene> {
-    import(&crate::storage::store(&app)?, &app.state::<Scenes>(), &text)
+pub fn import_scene(app: AppHandle, text: String, without: Vec<usize>) -> CmdResult<ImportedScene> {
+    let store = crate::storage::store(&app)?;
+    import(&store, &app.state::<Scenes>(), &text, &without)
 }

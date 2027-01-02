@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import type { ImportedScene, ScenePreview } from '../api/scenes'
+import type { ImportedScene, ScenePreview, SceneReview } from '../api/scenes'
 import {
   canApplyScene,
   canSaveScene,
@@ -55,6 +55,7 @@ describe('scenes in the gallery', () => {
 
 describe("a scene's file", () => {
   const file = (bytes: Uint8Array, size = bytes.length) => ({
+    name: 'Calm.candeo.json',
     size,
     arrayBuffer: vi.fn(async () => bytes.slice().buffer),
   })
@@ -94,7 +95,7 @@ describe("a scene's file", () => {
         end = () => resolve(bytes.slice().buffer)
         fail = () => reject(new Error(text))
       })
-    return { chosen: { size: bytes.length, arrayBuffer }, end: () => end(), fail: () => fail() }
+    return { chosen: { name: 'Calm.candeo.json', size: bytes.length, arrayBuffer }, end: () => end(), fail: () => fail() }
   }
   const brought = (name: string) => ({ name, base: { effect: 'user:Rain' }, layers: [] })
 
@@ -159,7 +160,7 @@ describe("a scene's file", () => {
       (...with_: unknown[]) =>
         void told.push([what, ...with_])
     let answer = (_: ImportedScene) => {}
-    const add = vi.fn((_: string) => new Promise<ImportedScene>((resolve) => (answer = resolve)))
+    const add = vi.fn((_: string, _without: readonly number[]) => new Promise<ImportedScene>((resolve) => (answer = resolve)))
     const imports = sceneImports({
       review,
       add,
@@ -181,15 +182,19 @@ describe("a scene's file", () => {
     expect(told).toEqual([['clear'], ['show', { text: 'a', review: brought('a') }], ['clear']])
     b.fail()
     await second
-    expect(told[3]).toEqual(['refuse', { code: 'sceneFileNotRead', params: {} }])
+    expect(told[3]).toEqual([
+      'refuse',
+      { code: 'sceneFileNotRead', params: {} },
+      'Calm.candeo.json',
+    ])
   })
 
   it('adds the text reviewed, and says then shows the name it took', async () => {
     const scenes = [{ name: 'Calm (2)', effect: 'user:Rain', layers: 0 }]
     for (const target of [true, false]) {
       const { told, add, imports, answer } = importView(target)
-      const added = imports.add('the text')
-      expect(add.mock.calls).toEqual([['the text']])
+      const added = imports.add('the text', [2])
+      expect(add.mock.calls).toEqual([['the text', [2]]])
       // Nothing else is taken in before the answer.
       await imports.choose(file(new TextEncoder().encode('b')))
       expect(told).toEqual([])
@@ -250,7 +255,7 @@ describe("a scene's file", () => {
 
   it('previews nothing when the device left before the answer', async () => {
     const { told, there, imports, answer } = importView()
-    const added = imports.add('the text')
+    const added = imports.add('the text', [2])
     there.target = false
     answer({ name: 'Calm', scenes: [] })
     await added
@@ -271,6 +276,7 @@ describe("a scene's file", () => {
         layers: [{ effect: 'shipped:Rain' }, { effect: 'user:Snow', reason: { ...missing, params: { name: 'Snow' } } }, { effect: 'Old' }],
       },
       (key) => key.replace(/^\w+:/, ''),
+      { without: [], leave: () => {} },
     )
     expect(items).toEqual([
       { label: 'Name', value: 'calm', note: '“calm” is taken: it will be called “calm (2)”.' },
@@ -288,6 +294,57 @@ describe("a scene's file", () => {
         left: true,
       },
       { label: 'Layer 3', value: 'Old' },
+    ])
+  })
+
+  it('offers each correction, or to go without the layer', () => {
+    const review: SceneReview = {
+      name: 'Calm',
+      base: { effect: 'shipped:Rain' },
+      layers: [
+        { effect: 'shipped:Rain' },
+        {
+          effect: 'user:Snow',
+          reason: { ...missing, params: { name: 'Snow' } },
+          repairs: [
+            { field: 'opacity', found: 300, set: 100 },
+            { field: 'blend', found: 'later' },
+          ],
+        },
+        {
+          effect: 'shipped:Rain',
+          repairs: [
+            { field: 'floor', found: -5, set: 0 },
+            { field: 'follows', found: 'x'.repeat(1000) },
+          ],
+        },
+      ],
+    }
+    const leave = vi.fn()
+    const items = reviewItems(review, named, { without: [3], leave }).slice(2)
+    expect(items.map(({ left, choice }) => [left ?? false, choice?.out])).toEqual([
+      [false, undefined],
+      // Its effect is missing: the cross stays, the correction is still chosen.
+      [true, false],
+      [true, true],
+    ])
+    expect(items[1].choice).toMatchObject({
+      wrong: ['Opacity of 300 %, outside 0 to 100', '“later” is not a blend Candeo knows'],
+      fix: ['Set 100 %', 'Set Screen'],
+      leave: 'Without this layer',
+    })
+    expect(items[2].choice).toMatchObject({
+      wrong: [
+        'Minimum opacity of -5 %, outside 0 to 100',
+        `The opacity follows “${'x'.repeat(64)}”, which Candeo does not know`,
+      ],
+      fix: ['Set the minimum to 0 %', 'Stop following it'],
+    })
+    items[1].choice?.choose(true)
+    items[2].choice?.choose(false)
+    expect(leave.mock.calls).toEqual([
+      [2, true],
+      [3, false],
     ])
   })
 })
