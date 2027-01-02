@@ -284,6 +284,16 @@ pub struct LayerRow {
     pub reason: Option<Failure>,
 }
 
+/// A layer left out. Two layers can draw the same effect: its place says which.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct LeftOut {
+    /// From the bottom of the device's stack, the first being 1.
+    pub place: usize,
+    pub effect: String,
+    pub reason: Failure,
+}
+
 /// What the lighting kept for a target gives a scene.
 struct Content {
     effect: String,
@@ -308,9 +318,15 @@ impl Content {
         }
     }
 
-    fn left_out(&self) -> Vec<LayerRow> {
-        let rows = self.rows.iter();
-        rows.filter(|r| r.reason.is_some()).cloned().collect()
+    fn left_out(&self) -> Vec<LeftOut> {
+        let left = |(i, row): (usize, &LayerRow)| {
+            Some(LeftOut {
+                place: i + 1,
+                effect: row.effect.clone(),
+                reason: row.reason.clone()?,
+            })
+        };
+        self.rows.iter().enumerate().filter_map(left).collect()
     }
 }
 
@@ -1025,7 +1041,7 @@ pub fn scene_content(
 #[serde(rename_all = "camelCase")]
 pub struct SavedScene {
     pub scenes: Vec<ListedScene>,
-    pub left_out: Vec<LayerRow>,
+    pub left_out: Vec<LeftOut>,
 }
 
 fn keep(
@@ -1695,9 +1711,9 @@ mod tests {
         let codes: Vec<_> = saved
             .left_out
             .iter()
-            .map(|r| r.reason.as_ref().unwrap().code)
+            .map(|r| (r.place, r.reason.code))
             .collect();
-        assert_eq!(codes, ["layerBlendUnknown", "maskNotFound"]);
+        assert_eq!(codes, [(1, "layerBlendUnknown"), (2, "maskNotFound")]);
         assert_eq!(saved.scenes[0].layers, 1);
         let kept = &bench.settings().scenes[0]["layers"][0]["mask"];
         assert_eq!(kept, &json!({ "keys": ["1e"] }));
@@ -2729,8 +2745,8 @@ mod tests {
             s.saved_masks = of_json(json!([{ "id": "k1", "name": "Mine", "keys": ["1e"] }]))
         });
         let layers = json!([
-            { "id": "l1", "effect": "user:Other", "blend": "later" },
-            { "id": "l2", "effect": "user:Other", "values": { "r": 9 }, "mask": { "saved": "k1" } }
+            { "id": "l1", "effect": "user:Other", "values": { "r": 9 }, "mask": { "saved": "k1" } },
+            { "id": "l2", "effect": "user:Other", "blend": "later" }
         ]);
         bench.light(&aim, "user:Paint", json!({ "r": 200 }), layers);
         let before = bench.settings();
@@ -2755,9 +2771,9 @@ mod tests {
         let codes: Vec<_> = first
             .left_out
             .iter()
-            .map(|r| r.reason.as_ref().unwrap().code)
+            .map(|r| (r.place, r.reason.code))
             .collect();
-        assert_eq!(codes, ["layerBlendUnknown"]);
+        assert_eq!(codes, [(2, "layerBlendUnknown")]);
 
         // The same again: another file, and the first as it was.
         bench.light(&aim, "user:Paint", json!({ "r": 1 }), json!([]));
@@ -2784,9 +2800,12 @@ mod tests {
         bench.change(|s| s.set_split(vid, pid, Some(&["a", "b"])));
         bench.light(&a, "user:Paint", json!({ "r": 1 }), json!([]));
         bench.light(&b, "user:Other", json!({ "r": 2 }), json!([]));
-        for (aim, name) in [(&a, "Paint"), (&b, "Other")] {
-            let shared = files::export_kept(&bench.store, aim, &bench.downloads());
-            assert_eq!(shared.unwrap().name, name);
+        for (aim, name, r) in [(&a, "Paint", 1), (&b, "Other", 2)] {
+            let shared = files::export_kept(&bench.store, aim, &bench.downloads()).unwrap();
+            assert_eq!(shared.name, name);
+            let text = std::fs::read_to_string(bench.downloads().join(shared.file)).unwrap();
+            let file: Value = serde_json::from_str(&text).unwrap();
+            assert_eq!(file["scene"]["values"]["r"], r);
         }
     }
 

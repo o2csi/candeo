@@ -15,7 +15,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Number, Value};
 use tauri::{AppHandle, Manager};
 
-use super::{capture, effect_name, Aim, Effects, LayerRow, ListedScene, SceneRecord, Scenes};
+use super::{
+    capture, effect_name, Aim, Effects, LayerRow, LeftOut, ListedScene, SceneRecord, Scenes,
+};
 use crate::failure::Failure;
 use crate::layers::MAX_LAYERS;
 use crate::storage::{Settings, Store, MAX_NAME_LEN};
@@ -390,7 +392,7 @@ pub fn export_scene(app: AppHandle, name: String) -> CmdResult<String> {
 pub struct ExportedLighting {
     pub name: String,
     pub file: String,
-    pub left_out: Vec<LayerRow>,
+    pub left_out: Vec<LeftOut>,
 }
 
 /// Writes the lighting kept for a target in a new file of `folder`, in the

@@ -167,7 +167,7 @@ import {
   reviewSceneFile,
   startPreviewScene,
   type SceneContent,
-  type SceneLayer,
+  type LeftOut,
   type ScenePreview,
   type SceneReview,
   type SceneUndo,
@@ -854,8 +854,7 @@ async function followDevice(): Promise<void> {
 watch(targetId, () => {
   // What the previous target's row previewed is not this one's.
   leaveRow()
-  // A file stays where it was written: what it lacks is said until closed.
-  if (sceneLeft.value?.file === undefined) sceneLeft.value = null
+  sceneLeft.value = null
   pending.value = { look: {} }
   if (loaded.value) void followDevice()
 })
@@ -3074,8 +3073,16 @@ async function askScene(update: string | null): Promise<void> {
   }
 }
 
-/** The layers a lighting was just saved without, or exported in `file`, until closed. */
-const sceneLeft = ref<{ said: string; layers: readonly SceneLayer[]; file?: string } | null>(null)
+/** The layers a lighting was just saved without, until closed or another target is picked. */
+const sceneLeft = ref<{ said: string; layers: readonly LeftOut[] } | null>(null)
+
+/** What the last file exported lacks, until closed or another is written. */
+const fileLeft = ref<{ said: string; layers: readonly LeftOut[] } | null>(null)
+
+function leftLine(l: LeftOut): string {
+  const effect = effectName(l.effect) ?? nameOfKey(l.effect)
+  return `${t('scenes.layer', { n: l.place })} · ${effect} — ${message(l.reason)}`
+}
 
 /** Why the lighting kept for the target cannot leave it, by the two buttons of its layers' title. */
 const keepRefused = computed(() =>
@@ -3092,15 +3099,12 @@ async function giveLighting(): Promise<void> {
   if (!where || working.value) return
   problem.value = null
   sceneFileSaid.value = null
-  sceneLeft.value = null
   working.value = true
   try {
     const { name, file, leftOut } = await exportLighting(where)
-    if (leftOut.length > 0) {
-      sceneLeft.value = { said: t('scenes.exportedWithout', { name, file }), layers: leftOut, file }
-    } else {
-      sceneFileSaid.value = t('scenes.exported', { name, file })
-    }
+    const whole = leftOut.length === 0
+    fileLeft.value = whole ? null : { said: t('scenes.exportedWithout', { name, file }), layers: leftOut }
+    if (whole) sceneFileSaid.value = t('scenes.exported', { name, file })
   } catch (e) {
     problem.value = e
   } finally {
@@ -4204,9 +4208,11 @@ onBeforeUnmount(() => {
       </FailureNote>
       <FailureNote v-if="sceneLeft" class="notice warn" @close="sceneLeft = null">
         {{ sceneLeft.said }}
-        <span v-for="(l, i) in sceneLeft.layers" :key="i" class="left-out">
-          {{ effectName(l.effect) ?? nameOfKey(l.effect) }} — {{ message(l.reason) }}
-        </span>
+        <span v-for="l in sceneLeft.layers" :key="l.place" class="left-out">{{ leftLine(l) }}</span>
+      </FailureNote>
+      <FailureNote v-if="fileLeft" class="notice warn" @close="fileLeft = null">
+        {{ fileLeft.said }}
+        <span v-for="l in fileLeft.layers" :key="l.place" class="left-out">{{ leftLine(l) }}</span>
       </FailureNote>
       <FailureNote v-if="sceneFileSaid" class="notice" @close="sceneFileSaid = null">
         {{ sceneFileSaid }}

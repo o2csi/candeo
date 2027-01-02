@@ -27,6 +27,14 @@ export interface SceneLayer {
   reason?: Failure
 }
 
+/** A layer left out of what was saved or exported. */
+export interface LeftOut {
+  /** From the bottom of the device's stack, the first being 1. */
+  place: number
+  effect: string
+  reason: Failure
+}
+
 /** What a scene saved now from a target would hold; layers bottom to top. */
 export interface SceneContent {
   effect: string
@@ -36,7 +44,7 @@ export interface SceneContent {
 /** The scenes once one was saved, and the layers it was saved without. */
 export interface SavedScene {
   scenes: ListedScene[]
-  leftOut: SceneLayer[]
+  leftOut: LeftOut[]
 }
 
 /** A target's lighting written in a file, and the layers it goes without. */
@@ -44,7 +52,7 @@ export interface ExportedLighting {
   /** Its effect's name. */
   name: string
   file: string
-  leftOut: SceneLayer[]
+  leftOut: LeftOut[]
 }
 
 export interface SceneDeletion {
