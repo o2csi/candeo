@@ -284,6 +284,16 @@ pub struct LayerRow {
     pub reason: Option<Failure>,
 }
 
+/// A layer left out. Two layers can draw the same effect: its place says which.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct LeftOut {
+    /// From the bottom of the device's stack, the first being 1.
+    pub place: usize,
+    pub effect: String,
+    pub reason: Failure,
+}
+
 /// What the lighting kept for a target gives a scene.
 struct Content {
     effect: String,
@@ -308,9 +318,15 @@ impl Content {
         }
     }
 
-    fn left_out(&self) -> Vec<LayerRow> {
-        let rows = self.rows.iter();
-        rows.filter(|r| r.reason.is_some()).cloned().collect()
+    fn left_out(&self) -> Vec<LeftOut> {
+        let left = |(i, row): (usize, &LayerRow)| {
+            Some(LeftOut {
+                place: i + 1,
+                effect: row.effect.clone(),
+                reason: row.reason.clone()?,
+            })
+        };
+        self.rows.iter().enumerate().filter_map(left).collect()
     }
 }
 
@@ -1025,7 +1041,7 @@ pub fn scene_content(
 #[serde(rename_all = "camelCase")]
 pub struct SavedScene {
     pub scenes: Vec<ListedScene>,
-    pub left_out: Vec<LayerRow>,
+    pub left_out: Vec<LeftOut>,
 }
 
 fn keep(
@@ -1695,9 +1711,9 @@ mod tests {
         let codes: Vec<_> = saved
             .left_out
             .iter()
-            .map(|r| r.reason.as_ref().unwrap().code)
+            .map(|r| (r.place, r.reason.code))
             .collect();
-        assert_eq!(codes, ["layerBlendUnknown", "maskNotFound"]);
+        assert_eq!(codes, [(1, "layerBlendUnknown"), (2, "maskNotFound")]);
         assert_eq!(saved.scenes[0].layers, 1);
         let kept = &bench.settings().scenes[0]["layers"][0]["mask"];
         assert_eq!(kept, &json!({ "keys": ["1e"] }));
@@ -2715,6 +2731,95 @@ mod tests {
             names.sort();
             names
         }
+    }
+
+    /// What the share button does: the lighting of its target in a new file,
+    /// the layers left out said, the gallery and the files there untouched.
+    #[test]
+    fn a_lighting_is_exported_without_saving_it() {
+        let bench = Bench::new();
+        let aim = whole(deathstalker());
+        let DeviceRef { vid, pid } = aim.device;
+        bench.write_scenes(json!([scene("Paint", "user:Other", json!([]))]));
+        bench.change(|s| {
+            s.saved_masks = of_json(json!([{ "id": "k1", "name": "Mine", "keys": ["1e"] }]))
+        });
+        let layers = json!([
+            { "id": "l1", "effect": "user:Other", "values": { "r": 9 }, "mask": { "saved": "k1" } },
+            { "id": "l2", "effect": "user:Other", "blend": "later" }
+        ]);
+        bench.light(&aim, "user:Paint", json!({ "r": 200 }), layers);
+        let before = bench.settings();
+        let share = |aim: &Aim| files::export_kept(&bench.store, aim, &bench.downloads());
+        let held = |file: &str| {
+            let text = std::fs::read_to_string(bench.downloads().join(file)).unwrap();
+            serde_json::from_str::<Value>(&text).unwrap()
+        };
+
+        let first = share(&aim).unwrap();
+        assert_eq!(
+            (first.name.as_str(), first.file.as_str()),
+            ("Paint", "Paint.candeo.json")
+        );
+        let expected = json!({ "candeo": "scene", "version": 1, "scene": {
+            "name": "Paint", "vid": vid, "pid": pid, "effect": "user:Paint",
+            "values": { "r": 200, "g": 20 },
+            "layers": [{ "effect": "user:Other", "values": { "r": 9, "g": 20 },
+                "mask": { "keys": ["1e"] } }]
+        } });
+        assert_eq!(held("Paint.candeo.json"), expected);
+        let codes: Vec<_> = first
+            .left_out
+            .iter()
+            .map(|r| (r.place, r.reason.code))
+            .collect();
+        assert_eq!(codes, [(2, "layerBlendUnknown")]);
+
+        // The same again: another file, and the first as it was.
+        bench.light(&aim, "user:Paint", json!({ "r": 1 }), json!([]));
+        assert_eq!(share(&aim).unwrap().file, "Paint (2).candeo.json");
+        assert_eq!(held("Paint.candeo.json"), expected);
+        assert_eq!(held("Paint (2).candeo.json")["scene"]["values"]["r"], 1);
+        assert_eq!(bench.settings().scenes, before.scenes);
+
+        // An effect missing refuses the whole, as saving does.
+        let gone = json!([{ "id": "l1", "effect": "user:Gone" }]);
+        bench.light(&aim, "user:Paint", json!({}), gone);
+        assert_eq!(code(share(&aim)), "sceneEffectMissing");
+        let bare = Bench::new();
+        let refused = files::export_kept(&bare.store, &aim, &bare.downloads());
+        assert_eq!(code(refused), "sceneNoBase");
+        assert_eq!(bench.exported().len(), 2);
+    }
+
+    #[test]
+    fn an_exported_region_is_its_own_lighting() {
+        let bench = Bench::new();
+        let (a, b) = (on(two_regions(), "a"), on(two_regions(), "b"));
+        let DeviceRef { vid, pid } = a.device;
+        bench.change(|s| s.set_split(vid, pid, Some(&["a", "b"])));
+        bench.light(&a, "user:Paint", json!({ "r": 1 }), json!([]));
+        bench.light(&b, "user:Other", json!({ "r": 2 }), json!([]));
+        for (aim, name, r) in [(&a, "Paint", 1), (&b, "Other", 2)] {
+            let shared = files::export_kept(&bench.store, aim, &bench.downloads()).unwrap();
+            assert_eq!(shared.name, name);
+            let text = std::fs::read_to_string(bench.downloads().join(shared.file)).unwrap();
+            let file: Value = serde_json::from_str(&text).unwrap();
+            assert_eq!(file["scene"]["values"]["r"], r);
+        }
+    }
+
+    /// A name that counts more than 64 UTF-16 units is no longer than the limit.
+    #[test]
+    fn an_exported_lighting_bears_the_whole_name_of_its_effect() {
+        let bench = Bench::new();
+        let aim = whole(deathstalker());
+        let name = format!("{}Wave", "🌈".repeat(34));
+        bench.effect(&name, PAINT);
+        bench.light(&aim, &format!("user:{name}"), json!({}), json!([]));
+        let shared = files::export_kept(&bench.store, &aim, &bench.downloads()).unwrap();
+        assert_eq!(shared.name, name);
+        assert_eq!(shared.file, format!("{name}.candeo.json"));
     }
 
     /// Every field a scene's file can hold.

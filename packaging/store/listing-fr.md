@@ -18,7 +18,7 @@ POINTS FORTS
 • Vingt-sept effets prêts à l'emploi : des ondes qui suivent votre frappe, la pluie, un ciel étoilé, des éclairs, une horloge qui fait défiler l'heure sur les touches, le texte de votre choix qui défile de la même façon, des barres et des gerbes qui dansent sur la musique que vous écoutez, une rangée d'état pour ce que disent vos autres outils… Réglez chacun en le regardant, et gardez les réglages qui vous plaisent en préréglages, retrouvés en un clic.
 • Chaque touche, sa couleur : toute la matrice, des dégradés, et les effets intégrés au micrologiciel de votre appareil.
 • Un appareil, plusieurs effets : scindez les lumières d'un portable en régions, chacune avec son effet — le clavier qui danse sur la musique pendant que le capot montre la chaleur de l'ordinateur.
-• Des effets par-dessus : posez un deuxième effet sur celui qui tourne, sur les touches de votre choix — un spectre sur les touches des chiffres, les touches de déplacement en rouge sur vos vagues. Enregistrez un calque ou des touches, et réutilisez-les sur n'importe quel clavier. Ou gardez tout l'éclairage comme scène : un clic pour le retrouver, un fichier pour le partager.
+• Des effets par-dessus : posez un deuxième effet sur celui qui tourne, sur les touches de votre choix — un spectre sur les touches des chiffres, les touches de déplacement en rouge sur vos vagues. Enregistrez un calque ou des touches, et réutilisez-les sur n'importe quel clavier. Ou gardez tout l'éclairage sous un nom : un clic pour le retrouver, un fichier pour le partager.
 • Vos jeux sur votre clavier : votre santé, vos munitions, les flashs et la bombe dans Counter-Strike 2, la vie, le mana et les étourdissements de votre héros dans Dota 2 — par-dessus votre éclairage, sur les touches de votre choix, ou à sa place, puis votre éclairage seul après la partie.
 • Votre ordinateur d'un coup d'œil : la charge du processeur et de la carte graphique, la mémoire et les températures peuvent piloter n'importe quel paramètre ou la luminosité — ou s'afficher en barre le long des touches de fonction, par-dessus votre éclairage.
 • Un éclairage qui suit votre journée : l'heure à chaque heure pile, le clavier éteint la nuit ou quand vous vous absentez — puis votre effet revient tout seul. Une règle peut aussi allumer quelques touches jusqu'à l'appui sur l'une d'elles. Une autre peut changer l'éclairage tant qu'une application est au premier plan.
@@ -41,7 +41,7 @@ Open source, sous licence GPL-3.0.
 - Chaque touche sa couleur, et les effets du micrologiciel de votre appareil
 - Scindez un appareil en régions, un effet chacune
 - Superposez des effets, sur les touches de votre choix
-- Enregistrez tout votre éclairage comme scène, et partagez-la en fichier
+- Enregistrez tout votre éclairage sous un nom, et partagez-le en fichier
 - Counter-Strike 2 et Dota 2 sur votre clavier
 - La charge et la température du processeur et de la carte graphique pilotent l'éclairage
 - Automatisations : l'heure à chaque heure pile, éteint la nuit ou pendant votre absence

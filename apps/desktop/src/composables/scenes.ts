@@ -32,12 +32,12 @@ export function pickedScene(
   return pick !== null && pick.target === target && selection.kind === 'base' ? pick.name : null
 }
 
-/** *Your scenes* shows for the base alone, empty too: *Import…* is in its title. */
+/** *Your lighting* shows for the base alone, empty too: *Import…* is in its title. */
 export function showsScenes(selection: Selection, target: Target | null): boolean {
   return selection.kind === 'base' && target !== null
 }
 
-/** *Save the scene…* saves what is applied: absent while the card shows anything else. */
+/** *Save this lighting…* saves what is applied: absent while the card shows anything else. */
 export function canSaveScene(shown: {
   selection: Selection
   picked: string | null
@@ -45,6 +45,20 @@ export function canSaveScene(shown: {
   applied: boolean
 }): boolean {
   return shown.selection.kind === 'base' && shown.picked === null && !shown.hardware && shown.applied
+}
+
+/**
+ * Why a target's lighting cannot be saved nor exported from its layers' title;
+ * `null` when it can. `base` is the library effect kept for it. A hardware
+ * effect a rule shows for a while hides the lighting, and does not replace it.
+ */
+export function keepRefusal(shown: {
+  hardware: boolean
+  interrupted: boolean
+  base: boolean
+}): string | null {
+  if (shown.hardware && !shown.interrupted) return t('scenes.hardware')
+  return shown.base ? null : t('errors.sceneNoBase')
 }
 
 /** Whether *Apply* sends the picked scene: once it is known to run there. */

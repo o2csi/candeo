@@ -85,7 +85,7 @@ import type { Bindings, Dimming, EffectParams, PresetRecord, Settings } from '..
 import type { LayerRecord, SavedLayerRecord, SavedMaskRecord, StackRecord } from '../api/layers'
 import { message } from '../api/journal'
 import * as sceneApi from '../api/scenes'
-import type { ListedScene, SavedScene, SceneContent, SceneUndo } from '../api/scenes'
+import type { ExportedLighting, ListedScene, SavedScene, SceneContent, SceneUndo } from '../api/scenes'
 import { deviceOf, regionOf, targetFor, targetKey, type Target } from '../api/target'
 import type { DeviceRef } from '../api/types'
 import { declaredBindings, rebound } from './bindings'
@@ -1287,6 +1287,11 @@ export function useSettings() {
     return saved.leftOut
   }
 
+  /** Writes a target's lighting in a file, without saving it in the gallery. */
+  function exportLighting(target: Target): Promise<ExportedLighting> {
+    return onceSettled(target, sceneApi.exportLighting)
+  }
+
   /** Holds {@link replacing} while a command replaces a device's lighting whole. */
   async function whole<T>(command: Promise<T>): Promise<T> {
     replacing.value = true
@@ -1369,6 +1374,7 @@ export function useSettings() {
     sceneContent,
     saveScene,
     updateScene,
+    exportLighting,
     applyScene,
     undoScene,
     flush: flushAll,

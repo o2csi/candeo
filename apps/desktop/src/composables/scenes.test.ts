@@ -4,6 +4,7 @@ import type { ImportedScene, ScenePreview } from '../api/scenes'
 import {
   canApplyScene,
   canSaveScene,
+  keepRefusal,
   pickedScene,
   proposedScene,
   reviewItems,
@@ -195,7 +196,7 @@ describe("a scene's file", () => {
       answer({ name: 'Calm (2)', scenes })
       await added
       expect(told).toEqual([
-        ['added', scenes, '“Calm (2)” added to Your scenes'],
+        ['added', scenes, '“Calm (2)” added to Your lighting'],
         ...(target ? [['preview', 'Calm (2)']] : []),
       ])
       await imports.choose(file(new TextEncoder().encode('b')))
@@ -253,7 +254,7 @@ describe("a scene's file", () => {
     there.target = false
     answer({ name: 'Calm', scenes: [] })
     await added
-    expect(told).toEqual([['added', [], '“Calm” added to Your scenes']])
+    expect(told).toEqual([['added', [], '“Calm” added to Your lighting']])
   })
 
   it('says why the last one is refused', async () => {
@@ -300,6 +301,18 @@ describe('the buttons', () => {
     expect(canSaveScene({ ...shown, picked: 'Calm' })).toBe(false)
     expect(canSaveScene({ ...shown, hardware: true })).toBe(false)
     expect(canSaveScene({ ...shown, selection: layer })).toBe(false)
+  })
+
+  it('keeps the lighting under what a rule shows, and says why it cannot otherwise', () => {
+    const shown = { hardware: false, interrupted: false, base: true }
+    expect(keepRefusal(shown)).toBeNull()
+    expect(keepRefusal({ ...shown, hardware: true, interrupted: true })).toBeNull()
+    expect(keepRefusal({ ...shown, hardware: true })).toBe(
+      'A hardware effect runs: it cannot be saved nor exported.',
+    )
+    expect(keepRefusal({ ...shown, base: false })).toBe(
+      'No effect is applied here: apply one first.',
+    )
   })
 
   it('applies a scene known to run there', () => {

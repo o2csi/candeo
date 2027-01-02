@@ -6,6 +6,10 @@ a preset, a layer as a saved layer — but not the whole: going back to it meant
 building it again. A **scene** keeps all of it and puts it back in one click
 ([#477](https://github.com/o2csi/candeo/issues/477)).
 
+**The interface calls it a *lighting*** (*Your lighting*), since #548: *scene*
+means a whole desk or room elsewhere, and is left free for several devices at
+once. The record, the file's format and this page keep *scene*.
+
 Status: implemented on one device, with its file (§7). A lighting for several
 devices at once is
 [#367](https://github.com/o2csi/candeo/issues/367).
@@ -112,21 +116,31 @@ cannot be applied.
 
 ## 6. In the window
 
-- *Your scenes* stands above the effects while the base row is selected, as *Your
+- *Your lighting* stands above the effects while the base row is selected, as *Your
   layers* does for a layer.
 - A picked scene is previewed whole and its card shows its settings, which cannot
   be changed there: apply it, change it, then *Update*. Two places to change one
   lighting would need a rule for which one wins.
-- *Save the scene…* is in the base's card while what is shown is what is applied.
+- *Save this lighting…* is in the base's card while what is shown is what is
+  applied.
+- **Two icons beside *Layers***, on the selected target's card, do it from
+  wherever one is (#548): a floppy disk opens the same dialog, an arrow out of a
+  tray writes the file of §7 at once, named after the effect, and the gallery
+  keeps nothing of it. Both take the lighting **kept** (§2). They are off, and
+  say why, with no effect applied or while a hardware effect runs there by
+  choice; one a rule shows for a while hides the lighting and stops neither.
 - A deleted scene leaves *Undo* in its place until the scenes change.
-- *Your scenes* shows without any scene too: *Import…* is in its title.
+- *Your lighting* shows without any scene too: *Import…* is in its title.
 
 The tray, the rules and the assistants do not offer scenes.
 
 ## 7. As a file
 
 *Export…*, in a scene's menu, writes `Calm evening.candeo.json` in the Downloads
-folder. *Import…* reads such a file, says what it brings, and adds it.
+folder; the icon beside *Layers* writes the lighting applied (§6). It follows
+the rules of §2: a missing effect refuses the whole, a layer that cannot run for
+a reason of its own is left out and said. *Import…* reads such a file, says what
+it brings, and adds it.
 
 ```json
 {

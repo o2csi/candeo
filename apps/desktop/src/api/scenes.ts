@@ -27,6 +27,14 @@ export interface SceneLayer {
   reason?: Failure
 }
 
+/** A layer left out of what was saved or exported. */
+export interface LeftOut {
+  /** From the bottom of the device's stack, the first being 1. */
+  place: number
+  effect: string
+  reason: Failure
+}
+
 /** What a scene saved now from a target would hold; layers bottom to top. */
 export interface SceneContent {
   effect: string
@@ -36,7 +44,15 @@ export interface SceneContent {
 /** The scenes once one was saved, and the layers it was saved without. */
 export interface SavedScene {
   scenes: ListedScene[]
-  leftOut: SceneLayer[]
+  leftOut: LeftOut[]
+}
+
+/** A target's lighting written in a file, and the layers it goes without. */
+export interface ExportedLighting {
+  /** Its effect's name. */
+  name: string
+  file: string
+  leftOut: LeftOut[]
 }
 
 export interface SceneDeletion {
@@ -117,6 +133,11 @@ export function restoreScene(deletion: number): Promise<ListedScene[]> {
 /** Writes a scene in a new file of the Downloads folder; answers the file's name. */
 export function exportScene(name: string): Promise<string> {
   return invoke('export_scene', { name })
+}
+
+/** Writes the lighting kept for a target in a new file of the Downloads folder; the gallery keeps nothing of it. */
+export function exportLighting(target: Target): Promise<ExportedLighting> {
+  return invoke('export_lighting', at(target))
 }
 
 /** Says what the text of a file brings: nothing is written. */

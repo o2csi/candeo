@@ -8,18 +8,20 @@
 use std::fmt;
 use std::fs::{File, OpenOptions};
 use std::io::{self, ErrorKind, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde::de::{Deserializer, Error as _, MapAccess, SeqAccess, Visitor};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Number, Value};
 use tauri::{AppHandle, Manager};
 
-use super::{effect_name, Effects, LayerRow, ListedScene, SceneRecord, Scenes};
+use super::{
+    capture, effect_name, Aim, Effects, LayerRow, LeftOut, ListedScene, SceneRecord, Scenes,
+};
 use crate::failure::Failure;
 use crate::layers::MAX_LAYERS;
-use crate::storage::{Settings, Store};
-use crate::CmdResult;
+use crate::storage::{Settings, Store, MAX_NAME_LEN};
+use crate::{CmdResult, DeviceRef};
 
 /// The largest file written or read, in bytes.
 pub(super) const MAX_BYTES: usize = 1024 * 1024;
@@ -361,19 +363,68 @@ pub(super) fn import(store: &Store, memory: &Scenes, text: &str) -> CmdResult<Im
     })
 }
 
+/// Where files go.
+fn downloads(app: &AppHandle) -> CmdResult<PathBuf> {
+    app.path()
+        .download_dir()
+        .map_err(|_| Failure::new("sceneFileNoFolder"))
+}
+
+/// Writes a scene's file, and answers its name.
+fn give(folder: &Path, name: &str, text: &str) -> CmdResult<String> {
+    write_new(folder, name, text, |file, bytes| {
+        file.write_all(bytes)?;
+        file.sync_all()
+    })
+}
+
 /// Writes a scene in a file of the Downloads folder, and answers its name.
 #[tauri::command]
 pub fn export_scene(app: AppHandle, name: String) -> CmdResult<String> {
     let settings = crate::storage::store(&app)?.read_settings()?;
     let (name, text) = exported(&settings, &name)?;
-    let folder = app
-        .path()
-        .download_dir()
-        .map_err(|_| Failure::new("sceneFileNoFolder"))?;
-    write_new(&folder, &name, &text, |file, bytes| {
-        file.write_all(bytes)?;
-        file.sync_all()
+    give(&downloads(&app)?, &name, &text)
+}
+
+/// A file written, and the layers it goes without.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportedLighting {
+    pub name: String,
+    pub file: String,
+    pub left_out: Vec<LeftOut>,
+}
+
+/// Writes the lighting kept for a target in a new file of `folder`, in the
+/// format and by the rules of a saved scene (§2). It is named after the effect
+/// read with the rest, whatever the gallery holds under that name.
+pub(super) fn export_kept(store: &Store, aim: &Aim, folder: &Path) -> CmdResult<ExportedLighting> {
+    let content = capture(&store.read_settings()?, store, aim)?;
+    let left_out = content.left_out();
+    let name: String = effect_name(&content.effect)
+        .chars()
+        .take(MAX_NAME_LEN)
+        .collect();
+    let held = content.record(name, aim.device, Map::new());
+    let known = checked(&held.written()?)
+        .ok_or_else(|| Failure::new("sceneFileUnknown").with("name", &held.name))?;
+    Ok(ExportedLighting {
+        file: give(folder, &held.name, &written(&known)?)?,
+        name: held.name,
+        left_out,
     })
+}
+
+/// Writes the lighting kept for a target in a file of the Downloads folder;
+/// the gallery keeps nothing of it.
+#[tauri::command]
+pub fn export_lighting(
+    app: AppHandle,
+    device: DeviceRef,
+    region: Option<String>,
+) -> CmdResult<ExportedLighting> {
+    let aim = Aim::of(&app, device, region.as_deref())?;
+    export_kept(&crate::storage::store(&app)?, &aim, &downloads(&app)?)
 }
 
 /// Reads a file's text and says what it brings; nothing is written.

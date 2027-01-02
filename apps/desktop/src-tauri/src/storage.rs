@@ -1886,7 +1886,7 @@ pub(crate) fn starting_params(
 // ---------------------------------------------------------------- names
 
 /// Longest effect name, in characters.
-const MAX_NAME_LEN: usize = 64;
+pub(crate) const MAX_NAME_LEN: usize = 64;
 
 /// Characters no Windows file name may hold. Refused on every system, so that a
 /// folder copied between machines means the same thing.

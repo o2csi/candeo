@@ -5,7 +5,7 @@
  *
  * Its header names the row and its effect — the swatch, *Layer 2 of 3*, the
  * effect as the screen's only `h1` — and carries *Save the layer…*, which
- * keeps both sections under it, or *Save the scene…* for the base: the place answers what is saved before the
+ * keeps both sections under it, or *Save this lighting…* for the base: the place answers what is saved before the
  * dialog does. The sections come as the default slot, *Mask and blend* then
  * *Effect*; the header's own actions, *Stop* for the base and *Resume* for any
  * row, as `actions`.
@@ -23,7 +23,7 @@ defineProps<{
   swatch: string[] | null
   /** Under the title, for a new layer without an effect. */
   hint?: string
-  /** The saving button's words, *Save the layer…* or *Save the scene…*; none without them. */
+  /** The saving button's words, *Save the layer…* or *Save this lighting…*; none without them. */
   save?: string
 }>()
 

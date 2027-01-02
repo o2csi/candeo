@@ -2261,6 +2261,7 @@ pub fn run() {
             presets::update_preset,
             presets::rename_preset,
             presets::delete_preset,
+            scenes::files::export_lighting,
             scenes::files::export_scene,
             scenes::files::review_scene_file,
             scenes::files::import_scene,

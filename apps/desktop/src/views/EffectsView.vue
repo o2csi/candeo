@@ -81,7 +81,7 @@ const shut = { devices: ref(false), effects: ref(false) }
  *
  * ## Scenes: the whole lighting, picked like an effect
  *
- * *Your scenes* stands above the effects while the base is selected
+ * *Your lighting* stands above the effects while the base is selected
  * (`docs/design/scenes.md`). A picked scene takes the preview and the card
  * until it is applied, or something else is picked.
  */
@@ -167,7 +167,7 @@ import {
   reviewSceneFile,
   startPreviewScene,
   type SceneContent,
-  type SceneLayer,
+  type LeftOut,
   type ScenePreview,
   type SceneReview,
   type SceneUndo,
@@ -266,6 +266,7 @@ import { offeredAsLayer, valveGames } from '../composables/games'
 import {
   canApplyScene,
   canSaveScene,
+  keepRefusal,
   pickedScene,
   proposedScene,
   reviewItems,
@@ -369,6 +370,7 @@ const {
   loadScenes,
   sceneContent,
   saveScene,
+  exportLighting,
   updateScene,
   applyScene,
   undoScene,
@@ -3045,7 +3047,7 @@ const sceneLayers = computed(() =>
     : [],
 )
 
-/** *Save the scene…*: the base's card shows what is applied (§3). */
+/** *Save this lighting…*: the base's card shows what is applied (§3). */
 const canSaveSceneHere = computed(() =>
   canSaveScene({
     selection: selection.value,
@@ -3071,8 +3073,44 @@ async function askScene(update: string | null): Promise<void> {
   }
 }
 
-/** The layers a scene was just saved without, until closed. */
-const sceneLeft = ref<{ name: string; layers: readonly SceneLayer[] } | null>(null)
+/** The layers a lighting was just saved without, until closed or another target is picked. */
+const sceneLeft = ref<{ said: string; layers: readonly LeftOut[] } | null>(null)
+
+/** What the last file written from *Layers* lacks, while this view is open: until closed or the next one. */
+const fileLeft = ref<{ said: string; layers: readonly LeftOut[] } | null>(null)
+
+function leftLine(l: LeftOut): string {
+  const effect = effectName(l.effect) ?? nameOfKey(l.effect)
+  return `${t('scenes.layer', { n: l.place })} · ${effect} — ${message(l.reason)}`
+}
+
+/** Why the lighting kept for the target cannot leave it, by the two buttons of its layers' title. */
+const keepRefused = computed(() =>
+  keepRefusal({
+    hardware: firmwareRuns.value,
+    interrupted: Boolean(status.value?.interruption),
+    base: effectName(lastAppliedOn(target.value)) !== null,
+  }),
+)
+
+/** The lighting applied, in a file named after its effect; the gallery keeps nothing of it. */
+async function giveLighting(): Promise<void> {
+  const where = target.value
+  if (!where || working.value) return
+  problem.value = null
+  sceneFileSaid.value = null
+  working.value = true
+  try {
+    const { name, file, leftOut } = await exportLighting(where)
+    const whole = leftOut.length === 0
+    fileLeft.value = whole ? null : { said: t('scenes.exportedWithout', { name, file }), layers: leftOut }
+    if (whole) sceneFileSaid.value = t('scenes.exported', { name, file })
+  } catch (e) {
+    problem.value = e
+  } finally {
+    working.value = false
+  }
+}
 
 /** A scene changed under its name: its preview is no longer it. */
 function sceneChanged(): void {
@@ -3374,7 +3412,7 @@ const dialogContent = computed<DialogContent | null>(() => {
         ),
       submit: async (name) => {
         const left = await (update === null ? saveScene(name, where) : updateScene(name, where))
-        sceneLeft.value = left.length > 0 ? { name, layers: left } : null
+        sceneLeft.value = left.length > 0 ? { said: t('scenes.savedWithout', { name }), layers: left } : null
         sceneChanged()
         announce(update === null ? t('scenes.saved', { name }) : t('scenes.updated', { name }))
       },
@@ -3747,6 +3785,9 @@ onBeforeUnmount(() => {
                   :full="atLimit(stack)"
                   :waiting="waiting"
                   :base-swappable="swappableBase !== null"
+                  :keep-refused="keepRefused"
+                  @keep="askScene(null)"
+                  @share="giveLighting"
                   @select="selectRow"
                   @move="moveRow"
                   @drop="dropRow"
@@ -3876,6 +3917,9 @@ onBeforeUnmount(() => {
               :full="atLimit(stack)"
               :waiting="waiting"
               :base-swappable="swappableBase !== null"
+              :keep-refused="keepRefused"
+              @keep="askScene(null)"
+              @share="giveLighting"
               @select="selectRow"
               @move="moveRow"
               @drop="dropRow"
@@ -4163,10 +4207,12 @@ onBeforeUnmount(() => {
         {{ paramsError }}
       </FailureNote>
       <FailureNote v-if="sceneLeft" class="notice warn" @close="sceneLeft = null">
-        {{ t('scenes.savedWithout', { name: sceneLeft.name }) }}
-        <span v-for="(l, i) in sceneLeft.layers" :key="i" class="left-out">
-          {{ effectName(l.effect) ?? nameOfKey(l.effect) }} — {{ message(l.reason) }}
-        </span>
+        {{ sceneLeft.said }}
+        <span v-for="l in sceneLeft.layers" :key="l.place" class="left-out">{{ leftLine(l) }}</span>
+      </FailureNote>
+      <FailureNote v-if="fileLeft" class="notice warn" @close="fileLeft = null">
+        {{ fileLeft.said }}
+        <span v-for="l in fileLeft.layers" :key="l.place" class="left-out">{{ leftLine(l) }}</span>
       </FailureNote>
       <FailureNote v-if="sceneFileSaid" class="notice" @close="sceneFileSaid = null">
         {{ sceneFileSaid }}
