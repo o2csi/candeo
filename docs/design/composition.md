@@ -35,7 +35,7 @@ first four exist today.
 | **Overlay** | a layer a rule adds while it is under way, instead of interrupting the device | §3.6 |
 | **Saved layer** | a named layer, put back as a copy on any target | `savedLayers`, step 2 ([`layers-ui.md`](layers-ui.md) §5) |
 | **Saved mask** | named keys or lights, linked to the layers drawn through it | `savedMasks`, step 2 ([`layers-ui.md`](layers-ui.md) §5) |
-| **Scene** | a named base and its stack, put back later on any target | `scenes` ([`scenes.md`](scenes.md)) |
+| **Scene** | a named base and its stack, put back later on any target; *lighting* in the interface | `scenes` ([`scenes.md`](scenes.md)) |
 | **Saved setup** | effects assigned to several devices at once | [#367](https://github.com/o2csi/candeo/issues/367) |
 | **Spatial scene** | devices placed on one canvas, one animation sampled across them | not planned (#360) |
 

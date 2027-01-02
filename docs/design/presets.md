@@ -18,7 +18,7 @@ Status: implemented.
 | **Preset** | named settings for one effect, offered on every device and region | `presets` |
 | **Region** | a part of a device running its own effect | its definition, and `splitDevices` ([`regions.md`](regions.md)) |
 | **Composition** | several effects layered over one device or region | not built: #360, second increment, decided in [`composition.md`](composition.md) |
-| **Scene** | a target's effect, settings and layers under one name | `scenes` ([`scenes.md`](scenes.md)) |
+| **Scene** | a target's effect, settings and layers under one name; *lighting* in the interface | `scenes` ([`scenes.md`](scenes.md)) |
 | **Saved setup** | effects assigned to several devices at once | #367 |
 
 A preset is data: no code, no new runtime, no new effect. **Picking one changes

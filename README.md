@@ -16,7 +16,7 @@ account, no administrator rights, nothing sent anywhere.
 [![CI](https://img.shields.io/github/actions/workflow/status/o2csi/candeo/ci.yml?branch=main)](https://github.com/o2csi/candeo/actions/workflows/ci.yml)
 [![License: GPL v3](https://img.shields.io/badge/license-GPL--3.0--only-blue)](LICENSE)
 
-<img src="site/assets/gallery.png" width="850" alt="The Candeo gallery: the devices on the left, the scenes and the effects in the middle, and the effect selected drawn on a keyboard with its settings.">
+<img src="site/assets/gallery.png" width="850" alt="The Candeo gallery: the devices on the left, the saved lighting and the effects in the middle, and the effect selected drawn on a keyboard with its settings.">
 
 </div>
 
@@ -54,7 +54,7 @@ Brazilian Portuguese, simplified Chinese or Japanese. *Settings* changes it.
 Waves, rain, a starry night, a clock, scrolling text, ripples from the keys you
 press, fireworks on the beat. Each effect is drawn on a picture of your
 keyboard as you change its settings, and the settings you like are kept as
-presets. A whole lighting, layers included, is kept as a scene, and shared as a
+presets. A whole lighting, layers included, is kept under a name, and shared as a
 file. Your keyboard's own built-in effects are there too.
 
 ### Laptops, not only keyboards

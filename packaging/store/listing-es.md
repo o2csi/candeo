@@ -18,7 +18,7 @@ LO MÁS DESTACADO
 • Veintisiete efectos listos para usar: ondas que siguen tus pulsaciones, lluvia, una noche estrellada, relámpagos, un reloj que hace desfilar la hora por las teclas, cualquier texto que elijas desfilando igual, barras y destellos que bailan con la música que escuchas, una fila de estado para lo que cuentan tus otras herramientas… Ajusta cada uno mientras lo miras y guarda los ajustes que te gusten como preajustes, a un clic.
 • Cada tecla, su color: toda la matriz, degradados y los efectos integrados en el firmware de tu dispositivo.
 • Un dispositivo, varios efectos: divide las luces de un portátil en regiones, cada una con su efecto: el teclado baila con la música mientras la tapa muestra lo caliente que está el equipo.
-• Efectos sobre efectos: pon un segundo efecto sobre el que está en marcha, en las teclas que elijas: un espectro en las teclas de números, las teclas de movimiento en rojo sobre tus olas. Guarda una capa o un conjunto de teclas y vuelve a usarlos en cualquier teclado. O guarda toda la iluminación como escena: la recuperas con un clic y la compartes en un archivo.
+• Efectos sobre efectos: pon un segundo efecto sobre el que está en marcha, en las teclas que elijas: un espectro en las teclas de números, las teclas de movimiento en rojo sobre tus olas. Guarda una capa o un conjunto de teclas y vuelve a usarlos en cualquier teclado. O guarda toda la iluminación con un nombre: la recuperas con un clic y la compartes en un archivo.
 • Tus juegos en tu teclado: tu salud, la munición, los destellos y la bomba en Counter-Strike 2; la vida, el maná y los aturdimientos de tu héroe en Dota 2, sobre tu iluminación, en las teclas que elijas, o en su lugar, y solo tu iluminación después de la partida.
 • Tu equipo, de un vistazo: la carga del procesador y de la tarjeta gráfica, la memoria y las temperaturas pueden controlar cualquier ajuste o el brillo, o mostrarse como una barra a lo largo de las teclas de función, sobre tu iluminación.
 • Una iluminación que sigue tu día: la hora en punto, el teclado apagado de noche o cuando te ausentas, y tu efecto vuelve por sí solo. Una regla también puede iluminar unas teclas hasta que pulses una de ellas. Otra puede cambiar la iluminación mientras una aplicación esté en primer plano.
@@ -41,7 +41,7 @@ Código abierto, con licencia GPL-3.0.
 - Cada tecla su color, y los efectos del firmware de tu dispositivo
 - Divide un dispositivo en regiones, con un efecto en cada una
 - Superpón efectos, en las teclas que elijas
-- Guarda toda tu iluminación como escena y compártela en un archivo
+- Guarda toda tu iluminación con un nombre y compártela en un archivo
 - Counter-Strike 2 y Dota 2 en tu teclado
 - La carga y la temperatura del procesador y de la gráfica controlan la iluminación
 - Automatizaciones: la hora en punto, apagado de noche o cuando te ausentas

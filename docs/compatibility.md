@@ -9,7 +9,7 @@ What you made with 1.0 opens in every later 1.x:
 
 - your **effects**, written for version 1 of the
   [effects API](../packages/effects-api);
-- the **scenes** you share as `.candeo.json` files;
+- the **lighting** you share as `.candeo.json` files (a *scene* below);
 - your **device definitions**;
 - your **settings**, with the scenes and the rules they hold;
 - your **scripts that send signals**: everything
