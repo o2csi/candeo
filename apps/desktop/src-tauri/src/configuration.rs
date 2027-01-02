@@ -409,8 +409,9 @@ fn content(file: &Value) -> Option<Configuration> {
 }
 
 impl Configuration {
+    /// An effect is a file: unlike another name, no space around it is left aside.
     fn holds_each_once(&self) -> bool {
-        once(self.effects.iter().map(|e| same(&e.name)))
+        once(self.effects.iter().map(|e| e.name.to_lowercase()))
             && once(self.devices.iter().map(|d| (d.vid, d.pid)))
             && once(self.scenes.iter().map(|s| same(scene_name(s))))
             && once(self.presets.iter().map(preset_key))
@@ -808,8 +809,9 @@ fn export(store: &Store, folder: &Path) -> CmdResult<ExportedConfiguration> {
 
 /// Writes the configuration in a new file of the Downloads folder.
 ///
-/// Off the main thread: every effect of the folder is read.
-#[tauri::command(async)]
+/// On the main thread, as what renames or deletes an effect is: neither comes
+/// between the reading of the settings and that of the effects.
+#[tauri::command]
 pub fn export_configuration(app: AppHandle) -> CmdResult<ExportedConfiguration> {
     export(&storage::store(&app)?, &files::downloads(&app)?)
 }
@@ -1104,6 +1106,46 @@ mod tests {
     }
 
     #[test]
+    fn what_looks_like_another_item_and_is_not_is_kept() {
+        let preset = |effect: &str| json!({ "name": "Slow", "effect": effect, "values": {} });
+        let when = [
+            json!({ "kind": "signal", "name": "build", "equals": "red", "hold": false }),
+            json!({ "kind": "app", "name": "Code.exe" }),
+        ];
+        let (file, left) = written(&json!({
+            "presets": [preset("shipped:Aurora"), preset("shipped:Wave")],
+            "rules": [rule("Same", &when[0]), rule("Same", &when[0]), rule("Same", &when[1])],
+        }));
+        assert_eq!(left, []);
+        assert_eq!(file["presets"].as_array().unwrap().len(), 2);
+        assert_eq!(file["rules"].as_array().unwrap().len(), 3);
+        assert_eq!(file["rules"][1]["when"], when[0]);
+        assert_eq!(file["rules"][2]["when"], when[1]);
+
+        let bench = Bench::new(&json!({}));
+        bench.write("effects/Tide.ts", "1");
+        bench.write("effects/Tide\u{a0}.ts", "2");
+        let (text, _) = exported(&bench.store).unwrap();
+        assert_eq!(read(&text).unwrap().effects.len(), 2);
+    }
+
+    #[test]
+    fn a_model_nobody_controls_has_what_its_first_unit_has() {
+        let unit = |brightness: u8| json!({ "vid": 1, "pid": 2, "state": "ignored", "brightness": brightness });
+        let layer = |n: usize| json!({ "id": format!("l{n}"), "effect": format!("shipped:{n}") });
+        let (file, left) = written(&json!({
+            "devices": [unit(10), unit(20)],
+            "layers": [{ "vid": 1, "pid": 2, "stack": (1..=8).map(layer).collect::<Vec<_>>() }],
+        }));
+        assert_eq!(file["devices"][0]["brightness"], 10);
+        assert_eq!(file["devices"][0].get("controlled"), None);
+        // A target has seven at most.
+        assert_eq!(file["devices"][0]["layers"].as_array().unwrap().len(), 7);
+        assert_eq!(left.len(), 1);
+        assert_eq!((left[0].0, left[0].1.as_str()), (Kind::Layer, "8"));
+    }
+
+    #[test]
     fn on_a_device_only_what_cannot_be_read_is_left_out() {
         let (file, left) = written(&json!({
             "devices": [{ "vid": 1, "pid": 2, "state": "adopted", "orbit": 3 }],
@@ -1288,10 +1330,16 @@ mod tests {
             "show": { "effect": "shipped:Clock" } });
         let kept = json!({ "effect": "shipped:Aurora", "values": {} });
         let region = json!({ "region": "logo" });
+        let mask = |name: &str| json!({ "name": name, "keys": ["11"] });
+        let named = |name: &str| json!({ "name": name, "effect": "shipped:Fill", "values": {} });
+        let scene =
+            |name: &str| json!({ "name": name, "vid": 1, "pid": 2, "effect": "shipped:Fill" });
         let masked = json!({ "effect": "shipped:Fill", "mask": { "saved": "WASD" } });
         for good in [
             device(json!({ "settings": [kept], "regions": [region] })),
             json!({ "rules": [game] }),
+            json!({ "savedMasks": [mask("M")], "savedLayers": [named("L")],
+                "presets": [named("P")], "scenes": [scene("S")] }),
             json!({ "savedLayers": [{ "name": "L", "effect": "shipped:Fill", "mask": { "saved": "wasd" } }],
                 "savedMasks": [{ "name": "WASD", "keys": ["11"] }] }),
         ] {
@@ -1324,6 +1372,15 @@ mod tests {
             json!({ "savedLayers": [{ "name": "L", "effect": "shipped:Fill", "mask": { "saved": "WASD" } }] }),
             json!({ "savedMasks": [{ "name": "M", "keys": ["11"], "id": "m1" }] }),
             json!({ "savedMasks": [{ "name": "M" }] }),
+            json!({ "savedMasks": [mask("M"), mask(" m")] }),
+            json!({ "savedMasks": [mask(" ")] }),
+            json!({ "savedLayers": [named("L"), named("l ")] }),
+            json!({ "savedLayers": [named("")] }),
+            json!({ "presets": [named("P"), named("p")] }),
+            json!({ "presets": [named("")] }),
+            json!({ "presets": [{ "name": "P", "effect": "", "values": {} }] }),
+            json!({ "scenes": [scene("S"), scene("s ")] }),
+            json!({ "scenes": [scene("")] }),
             json!({ "savedMasks": [{ "name": "M", "lights": [1], "vid": 1 }] }),
             json!({ "rules": [game, game] }),
             json!({ "rules": [{ "devices": [{ "vid": 1, "pid": 2 }], "when": { "kind": "cron", "expr": "no" },

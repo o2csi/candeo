@@ -35,7 +35,8 @@ Status: the export is implemented; the import is not yet.
 
 - **Every part may be absent**, and means none.
 - **A preference is always written**, its default included: an import must be
-  able to bring a default back. `system` stays `system`.
+  able to bring a default back. `system` stays `system`. A language or a theme
+  only a newer version has is left out (§2).
 - **The person's effects are in, as text**: without them, most of the rest
   would show nothing. Built-in effects are those of the computer that imports.
 - **A device is a model**, without the fingerprint of its unit. Of two units of
@@ -76,7 +77,8 @@ Downloads folder, or the next free name: no file is replaced.
 One reader for both directions, as strict as for a shared lighting: a field it
 does not know, a value of another type, two items that are the same, a key
 written twice, or a layer naming a mask the file does not hold refuses the file.
-Two names differing by case or by the spaces around are the same. The keys of an
+Two names differing by case or by the spaces around are the same; for an
+effect, which is a file, by case alone. The keys of an
 effect's own settings are the effect's, and are not judged.
 
 `version` is read first: a file from a newer version says so, whatever else it
