@@ -425,7 +425,7 @@ dependencies = [
 
 [[package]]
 name = "candeo-compiler"
-version = "0.28.0"
+version = "0.29.0"
 dependencies = [
  "oxc",
  "oxc_sourcemap 9.0.0",
@@ -433,7 +433,7 @@ dependencies = [
 
 [[package]]
 name = "candeo-desktop"
-version = "0.28.0"
+version = "0.29.0"
 dependencies = [
  "base64 0.23.1",
  "candeo-compiler",
@@ -475,7 +475,7 @@ dependencies = [
 
 [[package]]
 name = "candeo-device"
-version = "0.28.0"
+version = "0.29.0"
 dependencies = [
  "candeo-protocol",
  "hidapi",
@@ -487,7 +487,7 @@ dependencies = [
 
 [[package]]
 name = "candeo-openrgb"
-version = "0.28.0"
+version = "0.29.0"
 dependencies = [
  "libc",
  "serde_json",
@@ -498,7 +498,7 @@ dependencies = [
 
 [[package]]
 name = "candeo-protocol"
-version = "0.28.0"
+version = "0.29.0"
 
 [[package]]
 name = "cargo-platform"
