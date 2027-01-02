@@ -968,6 +968,21 @@ The window, for its part, keeps what it had read: it is up to the window to forg
 held in memory after the call, otherwise the first slider movement would
 write them back.
 
+### `export_configuration() -> ExportedConfiguration`
+
+Writes the whole configuration in a new file of the Downloads folder, and never
+over one that exists
+([`docs/design/configuration-file.md`](../design/configuration-file.md)):
+
+```ts
+{ file: string, leftOut: { kind: string, name: string, device?: string }[] }
+```
+
+`leftOut` names each item the file goes without, because this version cannot read
+the whole of it. Refused, with nothing written, when the settings, the effects
+folder or one of the person's effects cannot be read, or past 16 MiB. The window
+first writes the settings moved just before.
+
 ### `remember_effect_params(device, region, effect, params)`
 
 Remembers an effect's settings **for one device** — or, on a split device, for

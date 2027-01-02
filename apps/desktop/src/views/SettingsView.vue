@@ -33,6 +33,7 @@ import {
   type LaunchAtLogin,
   type LogLevel,
 } from '../api/candeo'
+import type { ExportedConfiguration, LeftOut } from '../api/configuration'
 import { error, message } from '../api/journal'
 import AssistantsSettings from '../components/AssistantsSettings.vue'
 import FailureNote from '../components/FailureNote.vue'
@@ -50,7 +51,7 @@ import { useWelcome } from '../composables/welcome'
 import { LANGUAGES, showIn, t } from '../i18n'
 
 const { busy, refresh } = useDevice()
-const { dropAll } = useSettings()
+const { dropAll, exportConfiguration } = useSettings()
 const { forgetApplied } = useEffects()
 const { restart: restartWelcome, replay } = useWelcome()
 const { start: startTour } = useTour()
@@ -285,6 +286,27 @@ async function onValveGames(event: Event): Promise<void> {
  * Resets `settings.json`. Rust stops the loops, turns the backlight off and
  * closes the devices before writing, and touches no effect.
  */
+/** What the last export gave, until closed or the next one. */
+const exported = ref<ExportedConfiguration | null>(null)
+const exportProblem = ref<unknown>(null)
+
+async function giveConfiguration(): Promise<void> {
+  exported.value = null
+  exportProblem.value = null
+  working.value = true
+  try {
+    exported.value = await exportConfiguration()
+  } catch (e) {
+    exportProblem.value = e
+  } finally {
+    working.value = false
+  }
+}
+
+function leftLine({ kind, name, device = '' }: LeftOut): string {
+  return t(`settings.config.left.${kind}`, { name, device })
+}
+
 async function reset(): Promise<void> {
   problem.value = null
   working.value = true
@@ -514,6 +536,29 @@ onMounted(() => {
       <h2 id="config-title">{{ t('settings.config.title') }}</h2>
 
       <FailureNote v-if="problem" class="err" @close="problem = null">{{ problem }}</FailureNote>
+      <FailureNote
+        v-if="exportProblem"
+        class="err"
+        :failure="exportProblem"
+        @close="exportProblem = null"
+      />
+      <FailureNote
+        v-if="exported"
+        :class="exported.leftOut.length > 0 ? 'warn' : 'note'"
+        @close="exported = null"
+      >
+        <template v-if="exported.leftOut.length > 0">
+          {{ t('settings.config.exportedWithout', { file: exported.file }) }}
+          <span v-for="(item, i) in exported.leftOut" :key="i" class="left-out">
+            {{ leftLine(item) }}
+          </span>
+        </template>
+        <template v-else>{{ t('settings.config.exported', { file: exported.file }) }}</template>
+      </FailureNote>
+
+      <button class="ghost" :disabled="busy || working" @click="giveConfiguration">
+        {{ t('settings.config.export') }}
+      </button>
 
       <!--
         The button stays in place and enabled while the question is asked:
@@ -651,6 +696,11 @@ onMounted(() => {
   margin: 0;
   color: var(--bad);
   font-size: 12px;
+}
+
+/* One item a line. */
+.left-out {
+  display: block;
 }
 
 /* A warning, not an error: nothing is broken, but nothing will switch it off. */

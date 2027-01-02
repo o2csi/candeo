@@ -21,6 +21,7 @@ mod audio;
 mod automations;
 mod autostart;
 mod catalog;
+mod configuration;
 mod controlled_folders;
 mod failure;
 mod front;
@@ -2261,6 +2262,7 @@ pub fn run() {
             presets::update_preset,
             presets::rename_preset,
             presets::delete_preset,
+            configuration::export_configuration,
             scenes::files::export_lighting,
             scenes::files::export_scene,
             scenes::files::review_scene_file,

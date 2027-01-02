@@ -331,7 +331,7 @@ impl MaskRecord {
     /// What can be refused without a device: `saved` beside another field, a
     /// kind of mask this build does not know, a group nobody defined, a key
     /// that is no scancode.
-    fn check_shape(&self) -> Result<(), Failure> {
+    pub(crate) fn check_shape(&self) -> Result<(), Failure> {
         if self.saved.is_some() && (!self.engine().is_whole() || !self.unknown.is_empty()) {
             return Err(Failure::new("maskSavedNotAlone"));
         }
