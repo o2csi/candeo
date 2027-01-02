@@ -35,6 +35,9 @@ const sceneApi = vi.hoisted(() => ({
 }))
 vi.mock('../api/scenes', () => sceneApi)
 
+const configurationApi = vi.hoisted(() => ({ exportConfiguration: vi.fn() }))
+vi.mock('../api/configuration', () => configurationApi)
+
 const keyboard = { vid: 1, pid: 2 }
 const other = { vid: 1, pid: 3 }
 
@@ -924,6 +927,38 @@ describe('sendLive', () => {
 
     await vi.advanceTimersByTimeAsync(40)
     expect(send.mock.calls).toEqual([[{ opacity: 10 }], [{ opacity: 30 }]])
+  })
+})
+
+describe('the configuration', () => {
+  it('is exported once what was moved is written, on every device', async () => {
+    const given = { file: 'Candeo configuration.candeo.json', leftOut: [] }
+    configurationApi.exportConfiguration.mockResolvedValue(given)
+    const s = await fresh()
+    const { writing } = await import('./useSettings')
+    const [value, layer] = [deferred<void>(), deferred<void>()]
+    api.rememberEffectParams.mockReturnValue(value.promise)
+    s.adjust(keyboard, 'Wave', specs, 'speed', 1.5, false)
+    void writing({ ...other, region: 'lid' }, layer.promise)
+
+    const done = s.exportConfiguration()
+    await vi.advanceTimersByTimeAsync(0)
+    // Without waiting for the slider to rest.
+    expect(api.rememberEffectParams.mock.calls).toEqual([[keyboard, 'Wave', { speed: 1.5 }]])
+    value.resolve()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(configurationApi.exportConfiguration).not.toHaveBeenCalled()
+    layer.resolve()
+    expect(await done).toEqual(given)
+  })
+
+  it('is not exported when something moved could not be written', async () => {
+    configurationApi.exportConfiguration.mockClear()
+    const s = await fresh()
+    api.rememberEffectParams.mockRejectedValue(new Error('refused'))
+    s.adjust(keyboard, 'Wave', specs, 'speed', 1.5, false)
+    await expect(s.exportConfiguration()).rejects.toThrow('refused')
+    expect(configurationApi.exportConfiguration).not.toHaveBeenCalled()
   })
 })
 

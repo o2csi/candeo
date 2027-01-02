@@ -367,6 +367,11 @@ impl DeviceRecord {
             && self.unknown.is_empty()
     }
 
+    /// Whether a newer version keeps something here that this one cannot read.
+    pub(crate) fn holds_newer(&self) -> bool {
+        self.kept_state.is_some() || !self.unknown.is_empty()
+    }
+
     /// True if this entry designates the enumerated device.
     ///
     /// VID and PID must match; the serial is compared only if **both sides**
@@ -670,6 +675,12 @@ fn unknown_text<T: serde::de::DeserializeOwned>(value: &serde_json::Value) -> Op
 }
 
 impl Preferences {
+    /// Whether the choice at `key` is one a newer version wrote, at its default
+    /// here: see [`Kept`].
+    pub(crate) fn is_newer(&self, key: &str) -> bool {
+        self.kept.contains_key(key)
+    }
+
     /// Sets the theme. Returns true if the file must be written: a kept text is
     /// replaced even by the default already in effect.
     pub fn set_theme(&mut self, theme: Theme) -> bool {
@@ -2065,7 +2076,7 @@ pub(crate) fn free_name(base: &str, taken: &BTreeSet<String>) -> String {
 }
 
 /// SHA-256 of a source, in lowercase hexadecimal.
-fn sha256_hex(bytes: &[u8]) -> String {
+pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
     Sha256::digest(bytes)
         .iter()
         .map(|b| format!("{b:02x}"))
@@ -2296,6 +2307,34 @@ impl Store {
             }
         }
         Ok(effects)
+    }
+
+    /// The person's effects, with what each file holds. Where
+    /// [`Self::list_effects`] goes without a file it cannot read now, this
+    /// fails: a backup that lacks one must not pass for whole.
+    pub(crate) fn own_sources(&self) -> CmdResult<Vec<(String, Vec<u8>)>> {
+        self.names(Source::User)
+            .map_err(|e| {
+                tracing::warn!("effects folder not read for the export: {e}");
+                Failure::new("configurationEffectsUnreadable")
+            })?
+            .into_iter()
+            .filter_map(|name| {
+                let read = fs::read(self.source_path(&EffectKey::user(&name)));
+                match read {
+                    Ok(bytes) => Some(Ok((name, bytes))),
+                    // Deleted since it was listed.
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+                    Err(e) => {
+                        // The kind alone: an error's text can hold a path.
+                        tracing::warn!(kind = ?e.kind(), effect = name, "effect not read for the export");
+                        Some(Err(
+                            Failure::new("configurationEffectUnreadable").with("name", name)
+                        ))
+                    }
+                }
+            })
+            .collect()
     }
 
     /// One effect ready to run, as [`Self::list_effects`] gives it, without

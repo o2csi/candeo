@@ -108,7 +108,7 @@ struct Header {
 
 /// `value` as an object holding none but `known` fields; one that is `null` is
 /// absent.
-fn object(value: &Value, known: &[&str]) -> Option<Map<String, Value>> {
+pub(crate) fn object(value: &Value, known: &[&str]) -> Option<Map<String, Value>> {
     let mut object = value.as_object()?.clone();
     if !object.keys().all(|key| known.contains(&key.as_str())) {
         return None;
@@ -120,7 +120,7 @@ fn object(value: &Value, known: &[&str]) -> Option<Map<String, Value>> {
 /// Whether every value is one an effect can declare: a number, a text, a
 /// boolean or a colour. Nothing nests, so that a value cannot be too deep for
 /// `settings.json` to be read again.
-fn plain(values: Option<&Value>) -> bool {
+pub(crate) fn plain(values: Option<&Value>) -> bool {
     let is_colour = |value: &Value| {
         value.as_object().is_some_and(|colour| {
             colour.len() == 3
@@ -137,7 +137,12 @@ fn plain(values: Option<&Value>) -> bool {
     })
 }
 
-fn checked_layer(value: &Value) -> Option<Value> {
+/// The fields a layer's mask has in a shared scene: not `saved`, which names a
+/// mask of one computer.
+const MASK: [&str; 4] = ["group", "keys", "lights", "region"];
+
+/// A layer with no field but the format's, its mask holding none but `mask`.
+pub(crate) fn checked_layer(value: &Value, mask_fields: &[&str]) -> Option<Value> {
     let known = [
         "effect", "values", "bindings", "mask", "blend", "opacity", "follows",
     ];
@@ -147,8 +152,7 @@ fn checked_layer(value: &Value) -> Option<Value> {
         return None;
     }
     if let Some(mask) = layer.get_mut("mask") {
-        // Not `saved`: a saved mask is of one computer.
-        *mask = object(mask, &["group", "keys", "lights", "region"])?.into();
+        *mask = object(mask, mask_fields)?.into();
     }
     if let Some(follows) = layer.get_mut("follows") {
         *follows = object(follows, &["source", "floor"])?.into();
@@ -249,6 +253,11 @@ fn brought(value: &Value) -> Option<Brought> {
     })
 }
 
+/// The name and the fields of a scene the format can hold, or `None`.
+pub(crate) fn held(value: &Value) -> Option<(String, Value)> {
+    Some((checked(value)?.name, formed(value)?))
+}
+
 /// A scene the format can hold, or `None`, as it goes out. What comes in has the
 /// same fields, and is corrected besides ([`brought`]).
 fn checked(value: &Value) -> Option<SceneRecord> {
@@ -272,46 +281,80 @@ fn formed(value: &Value) -> Option<Value> {
         }
         *layers = list
             .iter()
-            .map(checked_layer)
+            .map(|layer| checked_layer(layer, &MASK))
             .collect::<Option<Vec<_>>>()?
             .into();
     }
     Some(scene.into())
 }
 
-/// The scene a file holds, or why it is refused.
-fn read(text: &str) -> CmdResult<Brought> {
-    let not_a_scene = || Failure::new("sceneFileInvalid");
-    if text.len() > MAX_BYTES {
-        return Err(too_large());
-    }
-    // An array would be read as the header's fields, in their order.
-    if !text.trim_start().starts_with('{') {
-        return Err(not_a_scene());
-    }
-    let header: Header = serde_json::from_str(text).map_err(|_| not_a_scene())?;
-    if header.candeo != "scene" {
-        return Err(not_a_scene());
-    }
-    match header.version.as_u64() {
-        Some(VERSION) => {}
-        // Before the rest is looked at: it may be written in a way this
-        // version has no word for.
-        Some(newer) if newer > VERSION => {
-            // Nested deeper than this version reads, it is not known to be one.
-            serde_json::from_str::<Value>(text).map_err(|_| not_a_scene())?;
-            return Err(Failure::new("sceneFileNewer"));
-        }
-        _ => return Err(not_a_scene()),
-    }
-    let Once(file) = serde_json::from_str(text).map_err(|_| not_a_scene())?;
-    object(&file, &["candeo", "version", "scene"])
-        .and_then(|file| brought(file.get("scene")?))
-        .ok_or_else(not_a_scene)
+/// A kind of file Candeo writes and reads.
+pub(crate) struct Format {
+    /// What its `candeo` field says.
+    pub kind: &'static str,
+    pub version: u64,
+    /// The largest file written or read, in bytes.
+    pub max_bytes: usize,
+    pub invalid: fn() -> Failure,
+    pub newer: fn() -> Failure,
+    pub too_large: fn() -> Failure,
 }
 
-fn too_large() -> Failure {
-    Failure::new("sceneFileTooLarge")
+impl Format {
+    /// The object a file of this kind holds, or why the file is refused.
+    pub(crate) fn open(&self, text: &str) -> CmdResult<Value> {
+        let not_one = || (self.invalid)();
+        if text.len() > self.max_bytes {
+            return Err((self.too_large)());
+        }
+        // An array would be read as the header's fields, in their order.
+        if !text.trim_start().starts_with('{') {
+            return Err(not_one());
+        }
+        let header: Header = serde_json::from_str(text).map_err(|_| not_one())?;
+        if header.candeo != self.kind {
+            return Err(not_one());
+        }
+        match header.version.as_u64() {
+            Some(version) if version == self.version => {}
+            // Before the rest is looked at: it may be written in a way this
+            // version has no word for.
+            Some(newer) if newer > self.version => {
+                // Nested deeper than this version reads, it is not known to be one.
+                serde_json::from_str::<Value>(text).map_err(|_| not_one())?;
+                return Err((self.newer)());
+            }
+            _ => return Err(not_one()),
+        }
+        let Once(file) = serde_json::from_str(text).map_err(|_| not_one())?;
+        Ok(file)
+    }
+
+    /// What a file of this kind is written as.
+    pub(crate) fn text(&self, file: &impl Serialize) -> CmdResult<String> {
+        let text = serde_json::to_string_pretty(file)
+            .map_err(|e| Failure::unexpected(format!("{} not serialisable: {e}", self.kind)))?;
+        if text.len() > self.max_bytes {
+            return Err((self.too_large)());
+        }
+        Ok(text)
+    }
+}
+
+const SCENE: Format = Format {
+    kind: "scene",
+    version: VERSION,
+    max_bytes: MAX_BYTES,
+    invalid: || Failure::new("sceneFileInvalid"),
+    newer: || Failure::new("sceneFileNewer"),
+    too_large: || Failure::new("sceneFileTooLarge"),
+};
+
+/// The scene a file holds, or why it is refused.
+fn read(text: &str) -> CmdResult<Brought> {
+    object(&SCENE.open(text)?, &["candeo", "version", "scene"])
+        .and_then(|file| brought(file.get("scene")?))
+        .ok_or_else(SCENE.invalid)
 }
 
 fn written(scene: &SceneRecord) -> CmdResult<String> {
@@ -320,20 +363,14 @@ fn written(scene: &SceneRecord) -> CmdResult<String> {
     if let Some(held) = held.as_object_mut().filter(|_| scene.values.is_empty()) {
         held.remove("values");
     }
-    let file = json!({ "candeo": "scene", "version": VERSION, "scene": held });
-    let text = serde_json::to_string_pretty(&file)
-        .map_err(|e| Failure::unexpected(format!("scene not serialisable: {e}")))?;
-    if text.len() > MAX_BYTES {
-        return Err(too_large());
-    }
-    Ok(text)
+    SCENE.text(&json!({ "candeo": SCENE.kind, "version": SCENE.version, "scene": held }))
 }
 
 // ---------------------------------------------------------------- the file
 
-/// The name of the `n`th file tried for a scene, valid on every system.
-fn file_name(scene: &str, n: u32) -> String {
-    let replaced: String = scene
+/// The name of the `n`th file tried for `name`, valid on every system.
+fn file_name(name: &str, n: u32) -> String {
+    let replaced: String = name
         .chars()
         .map(|c| {
             if c.is_control() || crate::storage::FORBIDDEN_CHARS.contains(&c) {
@@ -365,18 +402,18 @@ fn file_name(scene: &str, n: u32) -> String {
 /// failure, what is at the name created here is removed.
 pub(super) fn write_new(
     folder: &Path,
-    scene: &str,
+    name: &str,
     text: &str,
     write: impl Fn(&mut File, &[u8]) -> io::Result<()>,
 ) -> CmdResult<String> {
     let refused = |e: io::Error| {
         // The kind alone: an error's text can hold a path.
-        tracing::warn!(kind = ?e.kind(), "a scene's file could not be written");
+        tracing::warn!(kind = ?e.kind(), "a file could not be written in Downloads");
         Failure::new("sceneFileNotWritten")
     };
     let mut n = 1;
     let (name, mut file) = loop {
-        let name = file_name(scene, n);
+        let name = file_name(name, n);
         let new = OpenOptions::new()
             .write(true)
             .create_new(true)
@@ -494,14 +531,14 @@ pub(super) fn import(
 }
 
 /// Where files go.
-fn downloads(app: &AppHandle) -> CmdResult<PathBuf> {
+pub(crate) fn downloads(app: &AppHandle) -> CmdResult<PathBuf> {
     app.path()
         .download_dir()
         .map_err(|_| Failure::new("sceneFileNoFolder"))
 }
 
-/// Writes a scene's file, and answers its name.
-fn give(folder: &Path, name: &str, text: &str) -> CmdResult<String> {
+/// Writes a new file of `folder`, and answers its name.
+pub(crate) fn give(folder: &Path, name: &str, text: &str) -> CmdResult<String> {
     write_new(folder, name, text, |file, bytes| {
         file.write_all(bytes)?;
         file.sync_all()

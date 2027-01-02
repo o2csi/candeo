@@ -82,6 +82,8 @@ import type { ParamSpec, ParamValue, Rgb } from '@candeo/effects-api'
 
 import * as api from '../api/candeo'
 import type { Bindings, Dimming, EffectParams, PresetRecord, Settings } from '../api/candeo'
+import * as configurationApi from '../api/configuration'
+import type { ExportedConfiguration } from '../api/configuration'
 import type { LayerRecord, SavedLayerRecord, SavedMaskRecord, StackRecord } from '../api/layers'
 import { message } from '../api/journal'
 import * as sceneApi from '../api/scenes'
@@ -452,15 +454,19 @@ export function writing<T>(target: Target, command: Promise<T>): Promise<T> {
  */
 export const replacing = ref(false)
 
-/** Whether a table's key, `vid:pid`, `@region`, `#layer` or `/effect` after it, is this device's. */
-const isOf = (device: DeviceRef, k: string) => k.split(/[@#/]/, 1)[0] === modelKey(device)
+/**
+ * Whether a table's key, `vid:pid`, `@region`, `#layer` or `/effect` after it, is this device's;
+ * with none given, any is.
+ */
+const isOf = (device: DeviceRef | null, k: string) =>
+  !device || k.split(/[@#/]/, 1)[0] === modelKey(device)
 
 /**
- * Waits until everything moved on a device, on any of its regions, is written
- * and sent. Rejects when a write failed: the file is then not what the window
+ * Waits until everything moved on a device, on any of its regions, or on every
+ * device with `null`, is written and sent. Rejects when a write failed: the file is then not what the window
  * shows.
  */
-async function settled(device: DeviceRef): Promise<void> {
+async function settled(device: DeviceRef | null): Promise<void> {
   for (const [k, w] of [...writes]) {
     if (!isOf(device, k)) continue
     window.clearTimeout(w.timer)
@@ -471,7 +477,7 @@ async function settled(device: DeviceRef): Promise<void> {
   // All of them, a failure among them included: none may land once the caller
   // has given up and the lighting can be changed again.
   const answers = await Promise.allSettled([
-    ...(unconfirmed.get(modelKey(device)) ?? []),
+    ...[...unconfirmed].filter(([k]) => isOf(device, k)).flatMap(([, ours]) => [...ours]),
     ...live.map(([, s]) => sendRest(s)),
   ])
   const failed = answers.find((a) => a.status === 'rejected')
@@ -1292,6 +1298,12 @@ export function useSettings() {
     return onceSettled(target, sceneApi.exportLighting)
   }
 
+  /** Writes the whole configuration in a file, what was moved just before included. */
+  async function exportConfiguration(): Promise<ExportedConfiguration> {
+    await settled(null)
+    return configurationApi.exportConfiguration()
+  }
+
   /** Holds {@link replacing} while a command replaces a device's lighting whole. */
   async function whole<T>(command: Promise<T>): Promise<T> {
     replacing.value = true
@@ -1375,6 +1387,7 @@ export function useSettings() {
     saveScene,
     updateScene,
     exportLighting,
+    exportConfiguration,
     applyScene,
     undoScene,
     flush: flushAll,

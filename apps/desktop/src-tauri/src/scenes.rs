@@ -86,7 +86,7 @@ fn name_taken(name: &str) -> Failure {
 }
 
 /// An effect's own name, for a sentence: its key without its folder.
-fn effect_name(key: &str) -> &str {
+pub(crate) fn effect_name(key: &str) -> &str {
     key.split_once(':').map_or(key, |(_, name)| name)
 }
 
