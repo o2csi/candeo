@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * *Your layers*, above the effects in the gallery while the target is a layer
- * or *Add a layer* (`docs/design/layers-ui.md` §5.3); *Your scenes* while it is
+ * or *Add a layer* (`docs/design/layers-ui.md` §5.3); *Your lighting* while it is
  * the base (`docs/design/scenes.md`), without mask nor look.
  *
  * Each item: the effect's swatch framed in dashes — a layer, not an effect —

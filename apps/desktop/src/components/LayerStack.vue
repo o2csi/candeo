@@ -33,6 +33,8 @@ const props = defineProps<{
   waiting: boolean
   /** One of Candeo's effects runs as the base: a layer can trade places with it (§4.5). */
   baseSwappable: boolean
+  /** Why this lighting cannot be saved nor exported; `null` when it can. */
+  keepRefused: string | null
 }>()
 
 const emit = defineEmits<{
@@ -44,6 +46,9 @@ const emit = defineEmits<{
   swap: [id: string, follow: 'base' | 'layer']
   remove: [id: string]
   undo: []
+  /** Saves the whole lighting in the gallery, or writes it in a file. */
+  keep: []
+  share: []
 }>()
 
 const root = ref<HTMLElement | null>(null)
@@ -79,6 +84,26 @@ async function remove(id: string): Promise<void> {
   emit('remove', id)
   await nextTick()
   root.value?.querySelector<HTMLButtonElement>('.removed .undo')?.focus()
+}
+
+/** A floppy disk for the gallery, an arrow out of a tray for a file. */
+const acts = computed(() => [
+  {
+    id: 'keep' as const,
+    label: t('scenes.keep'),
+    icon: 'M2.5 3.5a1 1 0 0 1 1-1h7.2l2.8 2.8v7.2a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1zM5 2.5v3.2h5V2.5M4.8 13.5V9h6.4v4.5',
+  },
+  {
+    id: 'share' as const,
+    label: t('scenes.share'),
+    icon: 'M8 10V2M5 4.7 8 1.8l3 2.9M5.2 7H3.5v6.8h9V7h-1.7',
+  },
+])
+
+function onAct(act: 'keep' | 'share'): void {
+  if (props.keepRefused !== null) return
+  if (act === 'keep') emit('keep')
+  else emit('share')
 }
 
 /** What `dragging` holds while the base is dragged: no layer id is empty. */
@@ -125,7 +150,34 @@ function onDrop(onto: StackRowView): void {
 
 <template>
   <div ref="root" class="stack" role="group" :aria-label="t('layers.stackOf', { target })">
-    <p class="title">{{ t('layers.title') }}</p>
+    <div class="head">
+      <p class="title">{{ t('layers.title') }}</p>
+      <!-- `aria-disabled`: the focus still reaches them, and their name says why. -->
+      <button
+        v-for="act in acts"
+        :key="act.id"
+        type="button"
+        class="act"
+        :aria-disabled="keepRefused !== null || undefined"
+        :title="keepRefused ?? act.label"
+        :aria-label="keepRefused === null ? act.label : `${act.label} — ${keepRefused}`"
+        @click="onAct(act.id)"
+      >
+        <svg
+          viewBox="0 0 16 16"
+          width="14"
+          height="14"
+          aria-hidden="true"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.3"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        >
+          <path :d="act.icon" />
+        </svg>
+      </button>
+    </div>
 
     <p v-if="full" class="limit">{{ t('layers.limit') }}</p>
     <button
@@ -207,8 +259,34 @@ function onDrop(onto: StackRowView): void {
   border-top: 1px solid var(--line);
 }
 
+.head {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.act {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--r-sm);
+  color: var(--text-muted);
+}
+
+.act:hover {
+  color: var(--accent);
+}
+
+.act[aria-disabled='true'] {
+  color: var(--text-faint);
+  cursor: default;
+  opacity: 0.55;
+}
+
 .title {
-  margin: 0 4px 2px;
+  flex: 1;
+  margin: 0 4px;
   color: var(--text-faint);
   font-size: 10px;
   letter-spacing: 0.06em;

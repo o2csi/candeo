@@ -2717,6 +2717,48 @@ mod tests {
         }
     }
 
+    /// What the share button does, without the gallery: the file a scene saved
+    /// then exported would give, the layers left out said, nothing kept.
+    #[test]
+    fn a_lighting_is_exported_without_saving_it() {
+        let bench = Bench::new();
+        let aim = whole(deathstalker());
+        let DeviceRef { vid, pid } = aim.device;
+        bench.change(|s| {
+            s.saved_masks = of_json(json!([{ "id": "k1", "name": "Mine", "keys": ["1e"] }]))
+        });
+        let layers = json!([
+            { "id": "l1", "effect": "user:Other", "blend": "later" },
+            { "id": "l2", "effect": "user:Other", "values": { "r": 9 }, "mask": { "saved": "k1" } }
+        ]);
+        bench.light(&aim, "user:Paint", json!({ "r": 200 }), layers);
+        let before = bench.settings();
+
+        let now = |name: &str| files::exported_now(&before, &bench.store, &aim, name);
+        let (name, text, left_out) = now(" Paint ").unwrap();
+        assert_eq!(name, "Paint");
+        assert_eq!(
+            serde_json::from_str::<Value>(&text).unwrap(),
+            json!({ "candeo": "scene", "version": 1, "scene": {
+                "name": "Paint", "vid": vid, "pid": pid, "effect": "user:Paint",
+                "values": { "r": 200, "g": 20 },
+                "layers": [{ "effect": "user:Other", "values": { "r": 9, "g": 20 },
+                    "mask": { "keys": ["1e"] } }]
+            } })
+        );
+        let codes: Vec<_> = left_out
+            .iter()
+            .map(|r| r.reason.as_ref().unwrap().code)
+            .collect();
+        assert_eq!(codes, ["layerBlendUnknown"]);
+        assert!(bench.settings().scenes.is_empty());
+
+        assert_eq!(code(now(" ")), "sceneNameEmpty");
+        let bare = Bench::new();
+        let refused = files::exported_now(&bare.settings(), &bare.store, &aim, "Paint");
+        assert_eq!(code(refused), "sceneNoBase");
+    }
+
     /// Every field a scene's file can hold.
     fn full(name: &str) -> Value {
         json!({ "name": name, "vid": 5426, "pid": 658, "effect": "user:Paint",

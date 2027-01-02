@@ -28,6 +28,7 @@ const sceneApi = vi.hoisted(() => ({
   listScenes: vi.fn(),
   sceneContent: vi.fn(),
   saveScene: vi.fn(),
+  exportLighting: vi.fn(),
   updateScene: vi.fn(),
   applyScene: vi.fn(),
   undoScene: vi.fn(),
@@ -930,10 +931,11 @@ describe('scenes', () => {
   const calm = { name: 'Calm', effect: 'Wave', layers: 0 }
 
   /** Everything that reads or replaces the lighting kept for a device. */
-  const commands = ['save', 'update', 'apply'] as const
+  const commands = ['save', 'update', 'apply', 'share'] as const
 
   async function ready() {
     sceneApi.saveScene.mockResolvedValue({ scenes: [calm], leftOut: [] })
+    sceneApi.exportLighting.mockResolvedValue({ file: 'Wave.candeo.json', leftOut: [] })
     sceneApi.updateScene.mockResolvedValue({ scenes: [calm], leftOut: [] })
     sceneApi.applyScene.mockResolvedValue({ application: 1, name: 'Calm', device: keyboard })
     const s = await fresh()
@@ -942,8 +944,14 @@ describe('scenes', () => {
       save: () => s.saveScene('Calm', keyboard),
       update: () => s.updateScene('Calm', keyboard),
       apply: () => s.applyScene('Calm', keyboard),
+      share: () => s.exportLighting('Calm', keyboard),
     }
-    const called = { save: sceneApi.saveScene, update: sceneApi.updateScene, apply: sceneApi.applyScene }
+    const called = {
+      save: sceneApi.saveScene,
+      update: sceneApi.updateScene,
+      apply: sceneApi.applyScene,
+      share: sceneApi.exportLighting,
+    }
     return { s, writing, run, called }
   }
 

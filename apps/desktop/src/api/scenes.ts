@@ -39,6 +39,12 @@ export interface SavedScene {
   leftOut: SceneLayer[]
 }
 
+/** A target's lighting written in a file, and the layers it goes without. */
+export interface ExportedLighting {
+  file: string
+  leftOut: SceneLayer[]
+}
+
 export interface SceneDeletion {
   /** What puts it back. */
   deletion: number
@@ -117,6 +123,11 @@ export function restoreScene(deletion: number): Promise<ListedScene[]> {
 /** Writes a scene in a new file of the Downloads folder; answers the file's name. */
 export function exportScene(name: string): Promise<string> {
   return invoke('export_scene', { name })
+}
+
+/** Writes the lighting kept for a target in a new file of the Downloads folder; the gallery keeps nothing of it. */
+export function exportLighting(name: string, target: Target): Promise<ExportedLighting> {
+  return invoke('export_lighting', { name, ...at(target) })
 }
 
 /** Says what the text of a file brings: nothing is written. */
