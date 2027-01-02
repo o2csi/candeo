@@ -163,7 +163,7 @@ async function onSubmit(): Promise<void> {
                 <span v-for="line in item.choice.wrong" :key="line" class="sub">{{ line }}</span>
                 <span class="choices" role="radiogroup" :aria-label="item.label">
                   <label class="choice">
-                    <input class="sr-only" type="radio" :name="`${uid}-${item.label}`" :checked="!item.choice.out" @change="item.choice.choose(false)" />
+                    <input class="sr-only" type="radio" :name="`${uid}-${item.label}`" :checked="!item.choice.out" :disabled="busy" @change="item.choice.choose(false)" />
                     <svg class="tick" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
                     <path d="M2 6.5 4.8 9 10 3" />
                   </svg>
@@ -172,7 +172,7 @@ async function onSubmit(): Promise<void> {
                     </span>
                   </label>
                   <label class="choice">
-                    <input class="sr-only" type="radio" :name="`${uid}-${item.label}`" :checked="item.choice.out" @change="item.choice.choose(true)" />
+                    <input class="sr-only" type="radio" :name="`${uid}-${item.label}`" :checked="item.choice.out" :disabled="busy" @change="item.choice.choose(true)" />
                     <svg class="bad" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
                     <path d="M2.5 2.5l7 7M9.5 2.5l-7 7" />
                   </svg>

@@ -275,6 +275,7 @@ import {
   showsScenes,
   undoFor,
   drawsNothing,
+  ofTheFile,
   sceneImports,
   type ScenePick,
 } from '../composables/scenes'
@@ -3173,7 +3174,7 @@ const imports = sceneImports({
     if (dialog.value === null) dialog.value = { kind: 'importScene', ...file, without: [] }
   },
   refuse: (e, file) => {
-    if (dialog.value === null) dialog.value = { kind: 'importRefused', file, problem: e }
+    if (dialog.value === null && ofTheFile(e)) dialog.value = { kind: 'importRefused', file, problem: e }
     else problem.value = e
   },
   added: (list, notice) => {

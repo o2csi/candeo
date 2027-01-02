@@ -110,6 +110,12 @@ export function sceneItems(
   ]
 }
 
+/** Whether a refusal is about the file chosen: another one may do. */
+export function ofTheFile(problem: unknown): boolean {
+  const code = (problem as Partial<Failure> | null)?.code
+  return typeof code === 'string' && code.startsWith('sceneFile')
+}
+
 /** The largest file read, in bytes: `MAX_BYTES` of `src-tauri/src/scenes/files.rs`. */
 const MAX_FILE_BYTES = 1024 * 1024
 
@@ -203,27 +209,25 @@ export function sceneImports(view: ImportView) {
 
 /** What is wrong with a value, and what replaces it. A text from the file is cut: it can be as long as the file. */
 function repairText(repair: Repair): { wrong: string; fix: string } {
+  const found = cutName(repair.found, SAVED_NAME_MAX)
   switch (repair.field) {
     case 'opacity':
       return {
-        wrong: t('scenes.repair.opacity', { found: repair.found }),
+        wrong: t('scenes.repair.opacity', { found }),
         fix: t('scenes.repair.setOpacity', { set: repair.set }),
       }
     case 'floor':
       return {
-        wrong: t('scenes.repair.floor', { found: repair.found }),
+        wrong: t('scenes.repair.floor', { found }),
         fix: t('scenes.repair.setFloor', { set: repair.set }),
       }
     case 'blend':
       return {
-        wrong: t('scenes.repair.blend', { found: cutName(repair.found, SAVED_NAME_MAX) }),
+        wrong: t('scenes.repair.blend', { found }),
         fix: t('scenes.repair.setBlend', { blend: t('layers.blends.screen') }),
       }
     case 'follows':
-      return {
-        wrong: t('scenes.repair.follows', { found: cutName(repair.found, SAVED_NAME_MAX) }),
-        fix: t('scenes.repair.setFollows'),
-      }
+      return { wrong: t('scenes.repair.follows', { found }), fix: t('scenes.repair.setFollows') }
   }
 }
 

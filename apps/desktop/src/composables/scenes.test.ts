@@ -5,6 +5,7 @@ import {
   canApplyScene,
   canSaveScene,
   keepRefusal,
+  ofTheFile,
   pickedScene,
   proposedScene,
   reviewItems,
@@ -189,6 +190,16 @@ describe("a scene's file", () => {
     ])
   })
 
+  it('says which file its review refused, and whether another may do', async () => {
+    const invalid = { code: 'sceneFileInvalid', params: {} }
+    const { told, imports } = importView(true, () => Promise.reject(invalid))
+    await imports.choose(file(new TextEncoder().encode('a')))
+    expect(told).toEqual([['clear'], ['refuse', invalid, 'Calm.candeo.json']])
+    expect(ofTheFile(invalid)).toBe(true)
+    expect(ofTheFile({ code: 'settingsUnreadable', params: {} })).toBe(false)
+    expect(ofTheFile(new Error('sceneFileInvalid'))).toBe(false)
+  })
+
   it('adds the text reviewed, and says then shows the name it took', async () => {
     const scenes = [{ name: 'Calm (2)', effect: 'user:Rain', layers: 0 }]
     for (const target of [true, false]) {
@@ -307,14 +318,14 @@ describe("a scene's file", () => {
           effect: 'user:Snow',
           reason: { ...missing, params: { name: 'Snow' } },
           repairs: [
-            { field: 'opacity', found: 300, set: 100 },
-            { field: 'blend', found: 'later' },
+            { field: 'opacity', found: '300', set: 100 },
+            { field: 'blend', found: 'y'.repeat(65) },
           ],
         },
         {
           effect: 'shipped:Rain',
           repairs: [
-            { field: 'floor', found: -5, set: 0 },
+            { field: 'floor', found: '-5', set: 0 },
             { field: 'follows', found: 'x'.repeat(1000) },
           ],
         },
@@ -329,7 +340,7 @@ describe("a scene's file", () => {
       [true, true],
     ])
     expect(items[1].choice).toMatchObject({
-      wrong: ['Opacity of 300 %, outside 0 to 100', '“later” is not a blend Candeo knows'],
+      wrong: ['Opacity of 300 %, outside 0 to 100', `“${'y'.repeat(64)}” is not a blend Candeo knows`],
       fix: ['Set 100 %', 'Set Screen'],
       leave: 'Without this layer',
     })

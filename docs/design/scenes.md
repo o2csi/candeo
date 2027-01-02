@@ -174,15 +174,18 @@ it brings, and adds it.
   mask read without it can light everything. A value is what an effect's setting
   can hold — a number, a text, a boolean, a colour — so nothing nests deeper than
   `settings.json` can be read back.
-- **A value no layer can run with is corrected, and said.** The checks are the
-  ones a layer goes through on a device: an opacity outside 0 to 100, or a
-  `floor`, becomes the nearest of the two; an unknown `blend` is *screen*; a
-  `source` nothing gives is no longer followed. The review lists them, each layer
-  concerned with its correction, chosen in advance, or *Without this layer*. A
-  value of another type refuses the file. The file itself never changes. A mask
-  depends on the device: the preview judges it.
-- **A refusal is a dialog**, with the file's name, the reason, and *Choose
-  another file…*.
+- **A look no layer can run with is corrected, and said.** The checks are the
+  ones a layer goes through on a device: a whole `opacity` or `floor` outside 0 to
+  100 becomes the nearest of the two; an unknown `blend` is *screen*; a `source`
+  nothing gives is no longer followed. The review lists them, each layer concerned
+  with its correction, chosen in advance, or *Without this layer*. One of these
+  fields holding another type refuses the file, `null` being absent. The file
+  itself never changes. Masks and `bindings` are judged by the preview: the first
+  depend on the device, the second on the effect.
+- **A file refused when it is read opens a dialog**: its name, the reason, and
+  *Choose another file…*. With another dialog opened meanwhile, or when Candeo's
+  own settings are the problem, the view says it instead; what fails once *Import*
+  is pressed is said in the review.
 - **A `version` above 1 is said to come from a newer Candeo**, before the rest is
   judged. A change of the format raises it.
 - **No file is replaced**: the creation itself refuses a name that exists, then

@@ -83,7 +83,7 @@ export interface SceneUndo {
 
 /** A value no layer can run with, and what *Import* puts in its place. */
 export type Repair =
-  | { field: 'opacity' | 'floor'; found: number; set: number }
+  | { field: 'opacity' | 'floor'; found: string; set: number }
   /** An unknown blend becomes *Screen*; an unknown source is no longer followed. */
   | { field: 'blend' | 'follows'; found: string }
 

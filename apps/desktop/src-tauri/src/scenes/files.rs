@@ -160,12 +160,14 @@ fn checked_layer(value: &Value) -> Option<Value> {
 #[derive(Serialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase", tag = "field")]
 pub enum Repair {
+    /// `found` as the file writes it: a number of the window's cannot hold
+    /// every one.
     Opacity {
-        found: i64,
+        found: String,
         set: i64,
     },
     Floor {
-        found: i64,
+        found: String,
         set: i64,
     },
     /// An unknown blend: the layer takes the default one, *screen*.
@@ -178,14 +180,23 @@ pub enum Repair {
     },
 }
 
+/// A whole number no opacity can be, and the nearest that can.
+fn outside(value: Option<&Value>) -> Option<(String, i64)> {
+    let Value::Number(number) = value? else {
+        return None;
+    };
+    let past = || number.as_u64().map(|_| i64::MAX);
+    let near = number.as_i64().or_else(past)?;
+    let is_outside = opacity_of(Some(near)).is_err();
+    is_outside.then(|| (number.to_string(), near.clamp(0, 100)))
+}
+
 /// Corrects what a layer's look cannot have, by the checks the layers
 /// themselves go through, and says what was. A value of another type is not
 /// one to correct: the file is refused.
 fn repaired(layer: &mut Map<String, Value>) -> Vec<Repair> {
     let mut repairs = Vec::new();
-    let whole = |value: Option<&Value>| value.and_then(Value::as_i64);
-    if let Some(found) = whole(layer.get("opacity")).filter(|o| opacity_of(Some(*o)).is_err()) {
-        let set = found.clamp(0, 100);
+    if let Some((found, set)) = outside(layer.get("opacity")) {
         layer.insert("opacity".into(), set.into());
         repairs.push(Repair::Opacity { found, set });
     }
@@ -199,10 +210,9 @@ fn repaired(layer: &mut Map<String, Value>) -> Vec<Repair> {
     let Some(follows) = follows else {
         return repairs;
     };
-    let floor = whole(follows.get("floor")).filter(|f| !(0..=100).contains(f));
-    let set = floor.map(|f| f.clamp(0, 100));
-    if let Some(set) = set {
-        follows.insert("floor".into(), set.into());
+    let floor = outside(follows.get("floor"));
+    if let Some((_, set)) = &floor {
+        follows.insert("floor".into(), (*set).into());
     }
     // Only one that can be read: another is refused with the file.
     match Dimming::deserialize(&Value::from(follows.clone())) {
@@ -210,11 +220,7 @@ fn repaired(layer: &mut Map<String, Value>) -> Vec<Repair> {
             layer.remove("follows");
             repairs.push(Repair::Follows { found: read.source });
         }
-        _ => repairs.extend(
-            floor
-                .zip(set)
-                .map(|(found, set)| Repair::Floor { found, set }),
-        ),
+        _ => repairs.extend(floor.map(|(found, set)| Repair::Floor { found, set })),
     }
     repairs
 }
