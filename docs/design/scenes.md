@@ -174,15 +174,15 @@ it brings, and adds it.
   mask read without it can light everything. A value is what an effect's setting
   can hold — a number, a text, a boolean, a colour — so nothing nests deeper than
   `settings.json` can be read back.
-- **A look out of range is corrected, and said.** An `opacity` or a `floor`
+- **A look out of range is corrected, and said.** A whole `opacity` or `floor`
   outside 0 to 100 becomes the nearest of the two; an unknown `blend` is
-  *screen*; a `source` nothing gives is no longer followed, its `floor` going with
-  it. The review says what is corrected, each layer concerned with its
-  correction, chosen in advance, or *Without this layer*. Anything else than a
-  whole number of 64 bits, or than a text, in these fields refuses the file,
-  `null` being absent. The file itself never changes. Masks and `bindings` are
-  judged by the preview: the first depend on the device, the second on the
-  effect.
+  *screen*; a `source` nothing gives is no longer followed, its `floor` going
+  with it. The review says what is corrected, each layer concerned with its
+  correction, chosen in advance, or *Without this layer*. Anything else refuses
+  the file: a number that is not whole or does not fit in 64 bits, a `blend` or a
+  `source` that is not a text. `null` is absent. The file itself never changes.
+  Masks and `bindings` are judged by the preview: the first depend on the device,
+  the second on the effect.
 - **A file refused when it is read opens a dialog**: its name, the reason, and
   *Choose another file…*. With another dialog opened meanwhile, or when Candeo's
   own settings are the problem, the view says it instead; what fails once *Import*

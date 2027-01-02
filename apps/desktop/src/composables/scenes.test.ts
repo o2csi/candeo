@@ -295,14 +295,12 @@ describe("a scene's file", () => {
         label: 'Effect',
         value: 'Rain (one of your effects)',
         note: 'The effect “Rain” is no longer in the library.',
-        left: true,
       },
       { label: 'Layer 1', value: 'Rain' },
       {
         label: 'Layer 2',
         value: 'Snow (one of your effects)',
         note: 'The effect “Snow” is no longer in the library.',
-        left: true,
       },
       { label: 'Layer 3', value: 'Old' },
     ])
@@ -356,6 +354,27 @@ describe("a scene's file", () => {
     expect(leave.mock.calls).toEqual([
       [2, true],
       [3, false],
+    ])
+  })
+
+  it('marks what is left out alone, and cuts only what is too long', () => {
+    const gone = { ...missing, params: { name: 'Snow' } }
+    const review: SceneReview = {
+      name: 'Calm',
+      base: { effect: 'shipped:Rain' },
+      layers: [
+        { effect: 'shipped:Rain', repairs: [{ field: 'blend', found: 'later' }] },
+        { effect: 'user:Snow', reason: gone, repairs: [{ field: 'follows', found: 'x'.repeat(64) }] },
+      ],
+    }
+    const items = reviewItems(review, named, { without: [2], leave: () => {} }).slice(2)
+    expect(items.map(({ left, note, choice }) => [left, note, choice?.wrong])).toEqual([
+      [false, undefined, ['“later” is not a blend Candeo knows']],
+      [
+        true,
+        'The effect “Snow” is no longer in the library.',
+        [`The opacity follows “${'x'.repeat(64)}”, which Candeo does not know`],
+      ],
     ])
   })
 })

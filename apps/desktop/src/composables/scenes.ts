@@ -250,7 +250,8 @@ export function reviewItems(
     value: effect.startsWith('user:')
       ? t('scenes.yours', { effect: effectName(effect) })
       : effectName(effect),
-    ...(reason ? { note: message(reason), left: true } : {}),
+    // Said, and taken in all the same: it is there once its effect is.
+    ...(reason ? { note: message(reason) } : {}),
   })
   return [
     {
@@ -268,7 +269,6 @@ export function reviewItems(
       const texts = layer.repairs.map(repairText)
       return {
         ...item,
-        // Whether it is taken in: a missing effect, said beside, does not prevent it.
         left: out,
         choice: {
           wrong: texts.map((r) => r.wrong),
